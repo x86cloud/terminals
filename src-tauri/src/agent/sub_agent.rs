@@ -1,14 +1,23 @@
 use crate::agent::model::{ChatMessage, ModelProfile};
 use crate::agent::react::{run_react_loop, ReactRunConfig, DEFAULT_SUBAGENT_MAX_TURNS};
 use crate::agent::tool::ToolRegistry;
+use crate::agent::tools_conn::ConnManagers;
 use crate::agent::tools_docker::{DockerCliTool, DockerComposeTool, DockerExecTool};
+use crate::agent::tools_k8s::{K8sCliTool, K8sExecTool, K8sYamlTool};
+use crate::agent::tools_mongo::{MongoQueryTool, MongoSchemaTool};
 use crate::agent::tools_mysql::{MysqlSchemaTool, MysqlSqlTool};
+use crate::agent::tools_postgres::{PostgresSchemaTool, PostgresSqlTool};
+use crate::agent::tools_redis::RedisCommandTool;
 use crate::agent::tools_ssh::SshExecTool;
 use crate::agent::types::{RunCancel, StepCollector, StepNode, SubAgentInfo, SubAgentReport};
 use crate::agent::AgentRuntime;
 use crate::container::docker::manager::DockerManager;
+use crate::container::k8s::manager::K8sManager;
 use crate::core::Store;
+use crate::db::mongo::{detect_topology, server_version, MongoManager};
 use crate::db::mysql::MysqlManager;
+use crate::db::postgres::PostgresManager;
+use crate::db::redis::RedisManager;
 use crate::ssh::SshManager;
 use async_trait::async_trait;
 use chrono::Local;
@@ -539,6 +548,619 @@ impl SubAgent for DockerSubAgent {
     }
 }
 
+// ============================================================================
+// Kubernetes Sub-Agent
+// ============================================================================
+
+pub struct K8sSubAgent {
+    pub server_id: String,
+    pub info: SubAgentInfo,
+    pub k8s: Arc<K8sManager>,
+    pub store: Arc<Store>,
+    pub runtime: Arc<AgentRuntime>,
+    pub main_profile: ModelProfile,
+    pub user_goal: String,
+    pub plan_summary: Arc<RwLock<String>>,
+}
+
+impl K8sSubAgent {
+    pub fn new(
+        server_id: String,
+        info: SubAgentInfo,
+        k8s: Arc<K8sManager>,
+        store: Arc<Store>,
+        runtime: Arc<AgentRuntime>,
+        main_profile: ModelProfile,
+        user_goal: String,
+        plan_summary: Arc<RwLock<String>>,
+    ) -> Self {
+        Self {
+            server_id,
+            info,
+            k8s,
+            store,
+            runtime,
+            main_profile,
+            user_goal,
+            plan_summary,
+        }
+    }
+}
+
+#[async_trait]
+impl SubAgent for K8sSubAgent {
+    fn agent_id(&self) -> String {
+        self.info.agent_id.clone()
+    }
+
+    fn session_id(&self) -> &str {
+        &self.server_id
+    }
+
+    fn kind(&self) -> &'static str {
+        "k8s"
+    }
+
+    fn display(&self) -> SubAgentInfo {
+        self.info.clone()
+    }
+
+    fn tools(&self) -> Arc<ToolRegistry> {
+        let reg = ToolRegistry::new();
+        reg.register(Arc::new(K8sCliTool {
+            server_id: self.server_id.clone(),
+            k8s: self.k8s.clone(),
+        }));
+        reg.register(Arc::new(K8sExecTool {
+            server_id: self.server_id.clone(),
+            k8s: self.k8s.clone(),
+            runtime: self.runtime.clone(),
+            main_profile: self.main_profile.clone(),
+            user_goal: self.user_goal.clone(),
+            plan_summary: self.plan_summary.clone(),
+        }));
+        reg.register(Arc::new(K8sYamlTool {
+            server_id: self.server_id.clone(),
+            k8s: self.k8s.clone(),
+            store: self.store.clone(),
+            runtime: self.runtime.clone(),
+            main_profile: self.main_profile.clone(),
+            user_goal: self.user_goal.clone(),
+            plan_summary: self.plan_summary.clone(),
+        }));
+        Arc::new(reg)
+    }
+
+    fn system_prompt(&self, memory: &SubAgentMemory) -> String {
+        let now_str = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+        let probe_block = memory
+            .probed_info
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("（暂未探测 Kubernetes 集群信息）");
+
+        let history_block = if memory.past_reports.is_empty() {
+            "（本次对话中尚无历史派发记录）".to_string()
+        } else {
+            memory.past_reports.join("\n")
+        };
+
+        format!(
+            "你是多层智能体系统中的底层【Kubernetes 集群管理与 YAML 编排子 Agent】（{}）。\n\
+            当前时间：{}\n\
+            目标集群：{}（端点：{} | 上下文/命名空间：{}）\n\n\
+            【集群探测信息】\n{}\n\n\
+            【本对话历史任务记忆（已压缩）】\n{}\n\n\
+            【可用工具与工作规范】\n\
+            1. 你只负责在当前绑定的 Kubernetes 集群上通过 `k8s_cli`、`k8s_exec` 与 `k8s_yaml` 完成主 Agent 派发的任务，严禁臆测未实际查询的集群状态或输出。\n\
+            2. 只读探查：查询节点、命名空间、Pod/Deployment/Service/Ingress/ConfigMap/Secret(仅元信息与key名称，自动脱敏)/PVC、Pod 日志与资源 YAML 时，统一使用 `k8s_cli`（只读免审批）。\n\
+            3. Pod 内执行：需要在 Pod 容器内执行命令排查问题时使用 `k8s_exec`，并如实评估 `risk_self`。\n\
+            4. YAML 编排留痕（重要）：任何资源创建、更新或删除都**必须**通过 `k8s_yaml`（`list` / `apply` / `delete`）执行！\n\
+               - 创建/更新：`action='apply'`，提供完整 `yaml_content` 与 `name`，系统会自动在本地持久化部署记录并实时同步到 K8s 客户端界面；\n\
+               - 删除：`action='delete'`，可传入 `record_id`、`yaml_content` 或（`kind` + `name`），系统会保留完整 YAML 快照并将记录标记为 `not_deployed` 留痕审计。\n\
+            5. 完成任务后，你的最终回复必须严格输出为一个合法 JSON 对象：\n\
+            {{\n  \"status\": \"success | partial | failed\",\n  \"summary\": \"一句话总结执行过程与结果\",\n  \"commands\": [\"执行过的关键操作 1\", \"...\"],\n  \"keyOutput\": \"最核心的集群状态、YAML 变更记录或日志摘要\",\n  \"conclusion\": \"面向主 Agent 的明确结论与建议\"\n}}",
+            self.agent_id(),
+            now_str,
+            self.info.name,
+            self.info.host,
+            self.info.user,
+            probe_block,
+            history_block
+        )
+    }
+
+    async fn probe(&self, cancel: &RunCancel) -> Result<String, String> {
+        let cli = self.k8s.get_client(&self.server_id).await?;
+        let probe_fut = cli.get_overview();
+        let ov = tokio::select! {
+            _ = cancel.notify.notified() => return Err("探测已取消".to_string()),
+            res = probe_fut => res?,
+        };
+        let ov_json = serde_json::to_string(&ov).unwrap_or_default();
+        Ok(format!(
+            "namespace={}\nk8s_overview={}",
+            cli.default_namespace, ov_json
+        ))
+    }
+
+    fn extract_badge_info(&self, probed: &str) -> Option<String> {
+        let mut ns = String::new();
+        let mut ver = String::new();
+        for line in probed.lines() {
+            let t = line.trim();
+            if let Some(v) = t.strip_prefix("namespace=") {
+                ns = v.trim().to_string();
+            } else if let Some(v) = t.strip_prefix("k8s_overview=") {
+                if let Ok(json_val) = serde_json::from_str::<serde_json::Value>(v) {
+                    for key in ["serverVersion", "server_version", "version", "k8sVersion", "gitVersion"] {
+                        if let Some(sv) = json_val.get(key).and_then(|x| x.as_str()) {
+                            if !sv.trim().is_empty() {
+                                ver = sv.trim().to_string();
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !ver.is_empty() && !ns.is_empty() {
+            return Some(format!("K8s {} · ns: {}", ver, ns));
+        }
+        if !ver.is_empty() {
+            return Some(format!("K8s {}", ver));
+        }
+        None
+    }
+}
+
+// ============================================================================
+// Redis Sub-Agent
+// ============================================================================
+
+pub struct RedisSubAgent {
+    pub server_id: String,
+    pub info: SubAgentInfo,
+    pub redis: Arc<RedisManager>,
+    pub runtime: Arc<AgentRuntime>,
+    pub main_profile: ModelProfile,
+    pub user_goal: String,
+    pub plan_summary: Arc<RwLock<String>>,
+}
+
+impl RedisSubAgent {
+    pub fn new(
+        server_id: String,
+        info: SubAgentInfo,
+        redis: Arc<RedisManager>,
+        runtime: Arc<AgentRuntime>,
+        main_profile: ModelProfile,
+        user_goal: String,
+        plan_summary: Arc<RwLock<String>>,
+    ) -> Self {
+        Self {
+            server_id,
+            info,
+            redis,
+            runtime,
+            main_profile,
+            user_goal,
+            plan_summary,
+        }
+    }
+}
+
+#[async_trait]
+impl SubAgent for RedisSubAgent {
+    fn agent_id(&self) -> String {
+        self.info.agent_id.clone()
+    }
+
+    fn session_id(&self) -> &str {
+        &self.server_id
+    }
+
+    fn kind(&self) -> &'static str {
+        "redis"
+    }
+
+    fn display(&self) -> SubAgentInfo {
+        self.info.clone()
+    }
+
+    fn tools(&self) -> Arc<ToolRegistry> {
+        let reg = ToolRegistry::new();
+        reg.register(Arc::new(RedisCommandTool {
+            server_id: self.server_id.clone(),
+            redis: self.redis.clone(),
+            runtime: self.runtime.clone(),
+            main_profile: self.main_profile.clone(),
+            user_goal: self.user_goal.clone(),
+            plan_summary: self.plan_summary.clone(),
+        }));
+        Arc::new(reg)
+    }
+
+    fn system_prompt(&self, memory: &SubAgentMemory) -> String {
+        let now_str = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+        let probe_block = memory
+            .probed_info
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("（暂未探测 Redis 实例信息）");
+
+        let history_block = if memory.past_reports.is_empty() {
+            "（本次对话中尚无历史派发记录）".to_string()
+        } else {
+            memory.past_reports.join("\n")
+        };
+
+        format!(
+            "你是多层智能体系统中的底层【Redis 缓存与键值数据库子 Agent】（{}）。\n\
+            当前时间：{}\n\
+            目标实例：{}（{}:{} | {}）\n\n\
+            【实例探测信息】\n{}\n\n\
+            【本对话历史任务记忆（已压缩）】\n{}\n\n\
+            【可用工具与工作规范】\n\
+            1. 你只负责在当前绑定的 Redis 实例上通过 `redis_command` 执行命令完成主 Agent 派发的任务，严禁臆测未实际查询的键值或状态。\n\
+            2. 严禁在生产库随意使用阻塞全表扫描的通配符 `KEYS *`（除非明确被要求且确认），检索键列表时优先使用增量游标 `SCAN 0 MATCH <pattern> COUNT 100`！\n\
+            3. 只读命令（`INFO`、`SCAN`、`GET`、`HGETALL`、`TYPE`、`TTL`、`DBSIZE` 等）自动放行；写操作与高危操作（如 `DEL`、`FLUSHDB`、`EVAL`、`CONFIG SET`）会触发相应审批。\n\
+            4. 完成任务后，你的最终回复必须严格输出为一个合法 JSON 对象：\n\
+            {{\n  \"status\": \"success | partial | failed\",\n  \"summary\": \"一句话总结执行过程与结果\",\n  \"commands\": [\"执行过的 Redis 命令 1\", \"...\"],\n  \"keyOutput\": \"最核心的返回结果或关键指标摘要\",\n  \"conclusion\": \"面向主 Agent 的明确结论与建议\"\n}}",
+            self.agent_id(),
+            now_str,
+            self.info.name,
+            self.info.host,
+            self.info.port,
+            self.info.os_info,
+            probe_block,
+            history_block
+        )
+    }
+
+    async fn probe(&self, cancel: &RunCancel) -> Result<String, String> {
+        let entry = self.redis.get(&self.server_id).await?;
+        let mut cmd = redis::cmd("INFO");
+        cmd.arg("server");
+        let val = tokio::select! {
+            _ = cancel.notify.notified() => return Err("探测已取消".to_string()),
+            res = entry.exec_cmd(&cmd) => res?,
+        };
+        let info_text = crate::db::redis::value_to_string(&val);
+        let mut version = String::new();
+        let mut mode = String::new();
+        for line in info_text.lines() {
+            if let Some(v) = line.trim().strip_prefix("redis_version:") {
+                version = v.trim().to_string();
+            } else if let Some(v) = line.trim().strip_prefix("redis_mode:") {
+                mode = v.trim().to_string();
+            }
+        }
+        Ok(format!("redis_version={}\nredis_mode={}", version, mode))
+    }
+
+    fn extract_badge_info(&self, probed: &str) -> Option<String> {
+        let mut ver = String::new();
+        let mut mode = String::new();
+        for line in probed.lines() {
+            if let Some(v) = line.trim().strip_prefix("redis_version=") {
+                ver = v.trim().to_string();
+            } else if let Some(v) = line.trim().strip_prefix("redis_mode=") {
+                mode = v.trim().to_string();
+            }
+        }
+        if !ver.is_empty() {
+            if !mode.is_empty() {
+                return Some(format!("Redis {} ({})", ver, mode));
+            }
+            return Some(format!("Redis {}", ver));
+        }
+        None
+    }
+}
+
+// ============================================================================
+// PostgreSQL Sub-Agent
+// ============================================================================
+
+pub struct PostgresSubAgent {
+    pub server_id: String,
+    pub info: SubAgentInfo,
+    pub postgres: Arc<PostgresManager>,
+    pub runtime: Arc<AgentRuntime>,
+    pub main_profile: ModelProfile,
+    pub user_goal: String,
+    pub plan_summary: Arc<RwLock<String>>,
+}
+
+impl PostgresSubAgent {
+    pub fn new(
+        server_id: String,
+        info: SubAgentInfo,
+        postgres: Arc<PostgresManager>,
+        runtime: Arc<AgentRuntime>,
+        main_profile: ModelProfile,
+        user_goal: String,
+        plan_summary: Arc<RwLock<String>>,
+    ) -> Self {
+        Self {
+            server_id,
+            info,
+            postgres,
+            runtime,
+            main_profile,
+            user_goal,
+            plan_summary,
+        }
+    }
+}
+
+#[async_trait]
+impl SubAgent for PostgresSubAgent {
+    fn agent_id(&self) -> String {
+        self.info.agent_id.clone()
+    }
+
+    fn session_id(&self) -> &str {
+        &self.server_id
+    }
+
+    fn kind(&self) -> &'static str {
+        "postgres"
+    }
+
+    fn display(&self) -> SubAgentInfo {
+        self.info.clone()
+    }
+
+    fn tools(&self) -> Arc<ToolRegistry> {
+        let reg = ToolRegistry::new();
+        reg.register(Arc::new(PostgresSchemaTool {
+            server_id: self.server_id.clone(),
+            postgres: self.postgres.clone(),
+        }));
+        reg.register(Arc::new(PostgresSqlTool {
+            server_id: self.server_id.clone(),
+            postgres: self.postgres.clone(),
+            runtime: self.runtime.clone(),
+            main_profile: self.main_profile.clone(),
+            user_goal: self.user_goal.clone(),
+            plan_summary: self.plan_summary.clone(),
+        }));
+        Arc::new(reg)
+    }
+
+    fn system_prompt(&self, memory: &SubAgentMemory) -> String {
+        let now_str = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+        let probe_block = memory
+            .probed_info
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("（暂未探测 PostgreSQL 实例信息）");
+
+        let history_block = if memory.past_reports.is_empty() {
+            "（本次对话中尚无历史派发记录）".to_string()
+        } else {
+            memory.past_reports.join("\n")
+        };
+
+        format!(
+            "你是多层智能体系统中的底层【PostgreSQL 数据库运维与查询子 Agent】（{}）。\n\
+            当前时间：{}\n\
+            目标实例：{}（{}@{}:{}）\n\n\
+            【实例探测信息】\n{}\n\n\
+            【本对话历史任务记忆（已压缩）】\n{}\n\n\
+            【可用工具与工作规范】\n\
+            1. 你只负责在当前绑定的 PostgreSQL 实例上通过 `postgres_schema` 与 `postgres_sql` 完成主 Agent 派发的任务，严禁臆测未实际执行的查询结果。\n\
+            2. 探查表结构、索引、约束、DDL 与数据库列表时，优先使用 `postgres_schema`（只读免审批）。\n\
+            3. 执行 SQL 时注意 PostgreSQL 存在 Schema 命名空间（默认 `public`），可在 `postgres_sql` 中指定 `schema` 或在 SQL 中使用 `schema.table` 限定；查询语句应尽量加 `LIMIT`。\n\
+            4. 完成任务后，你的最终回复必须严格输出为一个合法 JSON 对象：\n\
+            {{\n  \"status\": \"success | partial | failed\",\n  \"summary\": \"一句话总结执行过程与结果\",\n  \"commands\": [\"执行过的 SQL 或动作 1\", \"...\"],\n  \"keyOutput\": \"最核心的查询结果表格或关键发现摘要\",\n  \"conclusion\": \"面向主 Agent 的明确结论与建议\"\n}}",
+            self.agent_id(),
+            now_str,
+            self.info.name,
+            self.info.user,
+            self.info.host,
+            self.info.port,
+            probe_block,
+            history_block
+        )
+    }
+
+    async fn probe(&self, cancel: &RunCancel) -> Result<String, String> {
+        let mut db_name = "postgres".to_string();
+        for conn in self.postgres.list_connections().await {
+            if conn.get("id").and_then(|v| v.as_str()) == Some(self.server_id.as_str()) {
+                if let Some(d) = conn.get("database").and_then(|v| v.as_str()) {
+                    if !d.trim().is_empty() {
+                        db_name = d.trim().to_string();
+                    }
+                }
+            }
+        }
+        let client = self.postgres.get_client(&self.server_id, &db_name).await?;
+        let row = tokio::select! {
+            _ = cancel.notify.notified() => return Err("探测已取消".to_string()),
+            res = client.query_one("SELECT version(), current_database()", &[]) => res.map_err(|e| e.to_string())?,
+        };
+        let ver: String = row.try_get(0).unwrap_or_default();
+        let cur_db: String = row.try_get(1).unwrap_or_default();
+        Ok(format!("pg_version={}\ncurrent_database={}", ver, cur_db))
+    }
+
+    fn extract_badge_info(&self, probed: &str) -> Option<String> {
+        let mut ver = String::new();
+        let mut db = String::new();
+        for line in probed.lines() {
+            if let Some(v) = line.trim().strip_prefix("pg_version=") {
+                // e.g. "PostgreSQL 16.2 on x86_64..." -> "PG 16.2"
+                if let Some(num) = v.split_whitespace().nth(1) {
+                    ver = format!("PG {}", num);
+                }
+            } else if let Some(d) = line.trim().strip_prefix("current_database=") {
+                db = d.trim().to_string();
+            }
+        }
+        if !ver.is_empty() {
+            if !db.is_empty() {
+                return Some(format!("{} · db: {}", ver, db));
+            }
+            return Some(ver);
+        }
+        None
+    }
+}
+
+// ============================================================================
+// MongoDB Sub-Agent
+// ============================================================================
+
+pub struct MongoSubAgent {
+    pub server_id: String,
+    pub info: SubAgentInfo,
+    pub mongo: Arc<MongoManager>,
+    pub runtime: Arc<AgentRuntime>,
+    pub main_profile: ModelProfile,
+    pub user_goal: String,
+    pub plan_summary: Arc<RwLock<String>>,
+}
+
+impl MongoSubAgent {
+    pub fn new(
+        server_id: String,
+        info: SubAgentInfo,
+        mongo: Arc<MongoManager>,
+        runtime: Arc<AgentRuntime>,
+        main_profile: ModelProfile,
+        user_goal: String,
+        plan_summary: Arc<RwLock<String>>,
+    ) -> Self {
+        Self {
+            server_id,
+            info,
+            mongo,
+            runtime,
+            main_profile,
+            user_goal,
+            plan_summary,
+        }
+    }
+}
+
+#[async_trait]
+impl SubAgent for MongoSubAgent {
+    fn agent_id(&self) -> String {
+        self.info.agent_id.clone()
+    }
+
+    fn session_id(&self) -> &str {
+        &self.server_id
+    }
+
+    fn kind(&self) -> &'static str {
+        "mongo"
+    }
+
+    fn display(&self) -> SubAgentInfo {
+        self.info.clone()
+    }
+
+    fn tools(&self) -> Arc<ToolRegistry> {
+        let reg = ToolRegistry::new();
+        reg.register(Arc::new(MongoSchemaTool {
+            server_id: self.server_id.clone(),
+            mongo: self.mongo.clone(),
+        }));
+        reg.register(Arc::new(MongoQueryTool {
+            server_id: self.server_id.clone(),
+            mongo: self.mongo.clone(),
+            runtime: self.runtime.clone(),
+            main_profile: self.main_profile.clone(),
+            user_goal: self.user_goal.clone(),
+            plan_summary: self.plan_summary.clone(),
+        }));
+        Arc::new(reg)
+    }
+
+    fn system_prompt(&self, memory: &SubAgentMemory) -> String {
+        let now_str = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+        let probe_block = memory
+            .probed_info
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("（暂未探测 MongoDB 实例信息）");
+
+        let history_block = if memory.past_reports.is_empty() {
+            "（本次对话中尚无历史派发记录）".to_string()
+        } else {
+            memory.past_reports.join("\n")
+        };
+
+        format!(
+            "你是多层智能体系统中的底层【MongoDB 文档数据库运维与查询子 Agent】（{}）。\n\
+            当前时间：{}\n\
+            目标实例：{}（{}:{}）\n\n\
+            【实例探测信息】\n{}\n\n\
+            【本对话历史任务记忆（已压缩）】\n{}\n\n\
+            【可用工具与工作规范】\n\
+            1. 你只负责在当前绑定的 MongoDB 实例上通过 `mongo_schema` 与 `mongo_query` 完成主 Agent 派发的任务，严禁臆测未实际执行的查询结果。\n\
+            2. 探查数据库、集合列表、集合统计/索引以及抽样字段结构时，优先使用 `mongo_schema`（只读免审批）。\n\
+            3. 使用 `mongo_query` 执行结构化 JSON 操作（`find`、`count`、`distinct`、`explain`、`aggregate` 等只读操作直接放行；写入、删改或删库/删集合操作会触发相应风险审批）。\n\
+            4. 完成任务后，你的最终回复必须严格输出为一个合法 JSON 对象：\n\
+            {{\n  \"status\": \"success | partial | failed\",\n  \"summary\": \"一句话总结执行过程与结果\",\n  \"commands\": [\"执行过的 MongoDB 操作 1\", \"...\"],\n  \"keyOutput\": \"最核心的文档摘要、统计数据或执行计划\",\n  \"conclusion\": \"面向主 Agent 的明确结论与建议\"\n}}",
+            self.agent_id(),
+            now_str,
+            self.info.name,
+            self.info.host,
+            self.info.port,
+            probe_block,
+            history_block
+        )
+    }
+
+    async fn probe(&self, cancel: &RunCancel) -> Result<String, String> {
+        let entry = self.mongo.must_mongo(&self.server_id).await?;
+        let probe_fut = async {
+            let ver = server_version(&entry.client).await;
+            let hello = entry
+                .client
+                .database("admin")
+                .run_command(mongodb::bson::doc! { "hello": 1 })
+                .await
+                .ok();
+            let topo = hello
+                .as_ref()
+                .map(detect_topology)
+                .unwrap_or_else(|| "standalone".to_string());
+            (ver, topo)
+        };
+        let (ver, topo) = tokio::select! {
+            _ = cancel.notify.notified() => return Err("探测已取消".to_string()),
+            res = probe_fut => res,
+        };
+        Ok(format!("mongo_version={}\ntopology={}", ver, topo))
+    }
+
+    fn extract_badge_info(&self, probed: &str) -> Option<String> {
+        let mut ver = String::new();
+        let mut topo = String::new();
+        for line in probed.lines() {
+            if let Some(v) = line.trim().strip_prefix("mongo_version=") {
+                ver = v.trim().to_string();
+            } else if let Some(t) = line.trim().strip_prefix("topology=") {
+                topo = t.trim().to_string();
+            }
+        }
+        if !ver.is_empty() {
+            if !topo.is_empty() {
+                return Some(format!("Mongo {} ({})", ver, topo));
+            }
+            return Some(format!("Mongo {}", ver));
+        }
+        None
+    }
+}
+
 pub fn extract_pretty_os(probed: &str) -> Option<String> {
     for line in probed.lines() {
         let trimmed = line.trim();
@@ -597,9 +1219,7 @@ pub fn parse_subagent_report(raw: &str, commands_fallback: Vec<String>) -> SubAg
 pub async fn execute_subagent_task(
     sub_agent: &dyn SubAgent,
     runtime: &Arc<AgentRuntime>,
-    ssh: &Arc<SshManager>,
-    mysql: &Arc<MysqlManager>,
-    docker: &Arc<DockerManager>,
+    conns: &ConnManagers,
     app: Option<AppHandle>,
     conversation_id: &str,
     sub_run_id: &str,
@@ -621,7 +1241,7 @@ pub async fn execute_subagent_task(
             if let Some(badge) = sub_agent.extract_badge_info(&probed) {
                 runtime.set_probed_os(&agent_id, badge);
                 if let Some(ref handle) = app {
-                    runtime.emit_subagents_sync(handle, ssh, mysql, docker).await;
+                    runtime.emit_subagents_sync(handle, conns).await;
                 }
             }
             mem.probed_info = Some(probed);

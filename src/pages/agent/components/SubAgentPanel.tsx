@@ -11,13 +11,6 @@ interface Props {
     onCollapse: () => void
 }
 
-const COMING_PROTOCOLS: Array<{ kind: ConnType; label: string }> = [
-    { kind: 'redis', label: 'Redis Agent' },
-    { kind: 'postgres', label: 'PostgreSQL Agent' },
-    { kind: 'mongo', label: 'MongoDB Agent' },
-    { kind: 'k8s', label: 'Kubernetes Agent' },
-]
-
 export default function SubAgentPanel({ subagents, onToggle, onCollapse }: Props) {
     const { t } = useTranslation('agent')
     const enabledCount = subagents.filter((a) => a.enabled).length
@@ -101,23 +94,6 @@ export default function SubAgentPanel({ subagents, onToggle, onCollapse }: Props
                             ))}
                         </div>
                     )}
-                </div>
-
-                <div>
-                    <div className={s.subSectionLabel}>{t('subPanel.sectionOther')}</div>
-                    <div className={s.subList}>
-                        {COMING_PROTOCOLS.map((p) => (
-                            <div key={p.kind} className={`${s.subItem} ${s.disabledProto}`}>
-                                <div className={s.subItemInfo}>
-                                    <span style={{ marginTop: 2, flexShrink: 0 }}>
-                                        <ClientIcon kind={p.kind} size={14} />
-                                    </span>
-                                    <span className={s.subItemName}>{p.label}</span>
-                                </div>
-                                <span className={s.comingTag}>{t('subPanel.comingSoon')}</span>
-                            </div>
-                        ))}
-                    </div>
                 </div>
             </div>
         </aside>

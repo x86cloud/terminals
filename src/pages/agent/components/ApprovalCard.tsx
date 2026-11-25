@@ -96,7 +96,17 @@ export default function ApprovalCard({
                                         ? t('approval.dockerExecPendingTitle')
                                         : approvalKind === 'docker_compose'
                                           ? t('approval.dockerComposePendingTitle')
-                                          : t('approval.pendingTitle')
+                                          : approvalKind === 'k8s_exec'
+                                            ? t('approval.k8sExecPendingTitle')
+                                            : approvalKind === 'k8s_yaml'
+                                              ? t('approval.k8sYamlPendingTitle')
+                                              : approvalKind === 'redis_cmd'
+                                                ? t('approval.redisCmdPendingTitle')
+                                                : approvalKind === 'postgres_sql'
+                                                  ? t('approval.postgresSqlPendingTitle')
+                                                  : approvalKind === 'mongo_query'
+                                                    ? t('approval.mongoQueryPendingTitle')
+                                                    : t('approval.pendingTitle')
                             : resolvedLabel}
                     </span>
                 </div>
@@ -131,12 +141,15 @@ export default function ApprovalCard({
                         <pre className={s.approvalPreview}>{preview}</pre>
                     )}
                 </>
-            ) : approvalKind === 'docker_compose' ? (
+            ) : approvalKind === 'docker_compose' || approvalKind === 'k8s_yaml' ? (
                 <>
                     <div className={s.approvalCmd}>{command}</div>
                     {filePath && (
                         <div className={s.approvalFileMeta}>
-                            <span>Project: {filePath}</span>
+                            <span>
+                                {approvalKind === 'k8s_yaml' ? 'Target: ' : 'Project: '}
+                                {filePath}
+                            </span>
                         </div>
                     )}
                     {preview !== undefined && preview !== '' && (
@@ -146,14 +159,32 @@ export default function ApprovalCard({
                         </pre>
                     )}
                 </>
-            ) : approvalKind === 'docker_exec' ? (
+            ) : approvalKind === 'docker_exec' || approvalKind === 'k8s_exec' ? (
                 <>
-                    <div className={s.approvalCmd}>{`docker exec ${filePath ? `[${filePath}] ` : ''}${command}`}</div>
+                    <div className={s.approvalCmd}>
+                        {approvalKind === 'k8s_exec'
+                            ? command
+                            : `docker exec ${filePath ? `[${filePath}] ` : ''}${command}`}
+                    </div>
+                </>
+            ) : approvalKind === 'mongo_query' ? (
+                <>
+                    <div className={s.approvalCmd}>{command}</div>
+                    {preview !== undefined && preview !== '' && (
+                        <pre className={s.approvalPreview}>
+                            {preview}
+                            {previewTruncated ? '\n...' : ''}
+                        </pre>
+                    )}
                 </>
             ) : (
                 command && (
                     <div className={s.approvalCmd}>
-                        {approvalKind === 'mysql_sql' ? `sql> ${command}` : `$ ${command}`}
+                        {approvalKind === 'mysql_sql' || approvalKind === 'postgres_sql'
+                            ? `sql> ${command}`
+                            : approvalKind === 'redis_cmd'
+                              ? `redis> ${command}`
+                              : `$ ${command}`}
                     </div>
                 )
             )}

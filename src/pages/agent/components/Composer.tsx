@@ -25,7 +25,7 @@ interface Props {
     onExternalDraftConsumed?: () => void
 }
 
-const MENTION_EXTRACT_RE = /@((?:ssh|mysql):[^\s]+)/g
+const MENTION_EXTRACT_RE = /@((?:ssh|mysql|docker|k8s|redis|postgres|mongo):[^\s]+)/g
 
 function getWorkspaceLeafName(dir: string): string {
     const parts = dir.trim().replace(/[\\/]+$/, '').split(/[\\/]/)
@@ -204,7 +204,7 @@ export default function Composer({
                                     <strong>{agent.name}</strong>
                                 </span>
                                 <span className={s.subItemHost}>
-                                    {agent.user}@{agent.host}
+                                    {agent.user ? `${agent.user}@` : ''}{agent.host}{agent.port ? `:${agent.port}` : ''}
                                 </span>
                             </button>
                         ))}

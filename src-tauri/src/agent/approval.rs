@@ -1948,3 +1948,748 @@ pub async fn authorize_docker_compose(
         Err(format!("用户拒绝执行 Compose {} 操作", action))
     }
 }
+
+fn merge_risk(computed: RiskLevel, risk_self: &str) -> RiskLevel {
+    let self_lvl = match risk_self.trim().to_ascii_lowercase().as_str() {
+        "danger" => RiskLevel::Danger,
+        "modify" => RiskLevel::Modify,
+        _ => RiskLevel::Read,
+    };
+    match (computed, self_lvl) {
+        (RiskLevel::Danger, _) | (_, RiskLevel::Danger) => RiskLevel::Danger,
+        (RiskLevel::Modify, _) | (_, RiskLevel::Modify) => RiskLevel::Modify,
+        _ => RiskLevel::Read,
+    }
+}
+
+struct GuardedAction<'a> {
+    kind: &'a str,
+    action_label: &'a str,
+    risk: RiskLevel,
+    session_key: &'a str,
+    prefix: &'a str,
+    cmd_display: &'a str,
+    file_path: &'a str,
+    preview: Option<&'a str>,
+    reason: &'a str,
+    deny_error: String,
+}
+
+async fn authorize_guarded_action(
+    runtime: &AgentRuntime,
+    main_profile: &ModelProfile,
+    user_goal: &str,
+    plan_summary: &str,
+    ctx: &ToolCtx,
+    spec: GuardedAction<'_>,
+) -> Result<(), String> {
+    if spec.risk == RiskLevel::Read {
+        return Ok(());
+    }
+
+    let settings = runtime.get_settings();
+    if !settings.ai_enable_permission_guard
+        && (spec.risk == RiskLevel::Modify || !settings.ai_block_high_risk_commands)
+    {
+        return Ok(());
+    }
+
+    let mut main_verdict_text: Option<String> = None;
+
+    if spec.risk == RiskLevel::Modify {
+        if runtime.is_always_allowed(&ctx.conversation_id, spec.session_key, spec.prefix) {
+            let approval_id = format!("appr_{}", Uuid::new_v4());
+            ctx.collector.push(
+                &ctx.run_id,
+                StepNode {
+                    id: approval_id.clone(),
+                    run_id: ctx.run_id.clone(),
+                    parent_run_id: ctx.parent_run_id.clone(),
+                    agent_id: ctx.agent_id.clone(),
+                    kind: "approval".to_string(),
+                    title: format!("已自动放行{}（始终允许）: {}", spec.action_label, spec.cmd_display),
+                    status: "completed".to_string(),
+                    data: json!({
+                        "approvalId": approval_id,
+                        "stepId": ctx.step_id,
+                        "kind": spec.kind,
+                        "command": spec.cmd_display,
+                        "filePath": spec.file_path,
+                        "preview": spec.preview,
+                        "risk": spec.risk.as_str(),
+                        "reason": spec.reason,
+                        "decision": "always",
+                        "by": "whitelist",
+                    }),
+                    duration_ms: 0,
+                    children: Vec::new(),
+                },
+            );
+            emit_agent_event(
+                ctx.app.as_ref(),
+                &ctx.conversation_id,
+                &ctx.run_id,
+                ctx.parent_run_id.as_deref(),
+                &ctx.agent_id,
+                "approval_resolved",
+                json!({
+                    "approvalId": approval_id,
+                    "stepId": ctx.step_id,
+                    "decision": "always",
+                    "by": "whitelist",
+                }),
+            );
+            return Ok(());
+        }
+
+        let start = Instant::now();
+        let verdict = request_main_agent_approval(
+            main_profile,
+            user_goal,
+            plan_summary,
+            &ctx.agent_id,
+            spec.cmd_display,
+            spec.reason,
+            spec.risk,
+            ctx,
+        )
+        .await;
+        let elapsed_ms = start.elapsed().as_millis() as u64;
+
+        if ctx.cancel.is_cancelled() {
+            return Err("任务已取消".to_string());
+        }
+
+        match verdict.decision.as_str() {
+            "approve" => {
+                let approval_id = format!("appr_{}", Uuid::new_v4());
+                ctx.collector.push(
+                    &ctx.run_id,
+                    StepNode {
+                        id: approval_id.clone(),
+                        run_id: ctx.run_id.clone(),
+                        parent_run_id: ctx.parent_run_id.clone(),
+                        agent_id: ctx.agent_id.clone(),
+                        kind: "approval".to_string(),
+                        title: format!("主 Agent 已批准{}: {}", spec.action_label, spec.cmd_display),
+                        status: "completed".to_string(),
+                        data: json!({
+                            "approvalId": approval_id,
+                            "stepId": ctx.step_id,
+                            "kind": spec.kind,
+                            "command": spec.cmd_display,
+                            "filePath": spec.file_path,
+                            "preview": spec.preview,
+                            "risk": spec.risk.as_str(),
+                            "reason": spec.reason,
+                            "mainVerdict": verdict.reason,
+                            "decision": "allow",
+                            "by": "main",
+                        }),
+                        duration_ms: elapsed_ms,
+                        children: Vec::new(),
+                    },
+                );
+                emit_agent_event(
+                    ctx.app.as_ref(),
+                    &ctx.conversation_id,
+                    &ctx.run_id,
+                    ctx.parent_run_id.as_deref(),
+                    &ctx.agent_id,
+                    "approval_resolved",
+                    json!({
+                        "approvalId": approval_id,
+                        "stepId": ctx.step_id,
+                        "decision": "allow",
+                        "by": "main",
+                        "reason": verdict.reason,
+                    }),
+                );
+                return Ok(());
+            }
+            "reject" => {
+                let approval_id = format!("appr_{}", Uuid::new_v4());
+                ctx.collector.push(
+                    &ctx.run_id,
+                    StepNode {
+                        id: approval_id.clone(),
+                        run_id: ctx.run_id.clone(),
+                        parent_run_id: ctx.parent_run_id.clone(),
+                        agent_id: ctx.agent_id.clone(),
+                        kind: "approval".to_string(),
+                        title: format!("主 Agent 已拒绝{}: {}", spec.action_label, spec.cmd_display),
+                        status: "failed".to_string(),
+                        data: json!({
+                            "approvalId": approval_id,
+                            "stepId": ctx.step_id,
+                            "kind": spec.kind,
+                            "command": spec.cmd_display,
+                            "filePath": spec.file_path,
+                            "preview": spec.preview,
+                            "risk": spec.risk.as_str(),
+                            "reason": spec.reason,
+                            "mainVerdict": verdict.reason,
+                            "decision": "deny",
+                            "by": "main",
+                        }),
+                        duration_ms: elapsed_ms,
+                        children: Vec::new(),
+                    },
+                );
+                emit_agent_event(
+                    ctx.app.as_ref(),
+                    &ctx.conversation_id,
+                    &ctx.run_id,
+                    ctx.parent_run_id.as_deref(),
+                    &ctx.agent_id,
+                    "approval_resolved",
+                    json!({
+                        "approvalId": approval_id,
+                        "stepId": ctx.step_id,
+                        "decision": "deny",
+                        "by": "main",
+                        "reason": verdict.reason,
+                    }),
+                );
+                return Err(format!("主 Agent 审批拒绝: {}", verdict.reason));
+            }
+            _ => {
+                main_verdict_text = Some(verdict.reason);
+            }
+        }
+    }
+
+    let approval_id = format!("appr_{}", Uuid::new_v4());
+    let can_always = spec.risk == RiskLevel::Modify;
+    let rx = runtime.register_pending_approval(&approval_id, &ctx.conversation_id, &ctx.agent_id);
+    runtime.set_agent_awaiting_approval(
+        ctx.app.as_ref(),
+        &ctx.conversation_id,
+        &ctx.run_id,
+        &ctx.agent_id,
+        true,
+    );
+
+    ctx.collector.push(
+        &ctx.run_id,
+        StepNode {
+            id: approval_id.clone(),
+            run_id: ctx.run_id.clone(),
+            parent_run_id: ctx.parent_run_id.clone(),
+            agent_id: ctx.agent_id.clone(),
+            kind: "approval".to_string(),
+            title: format!("待用户审批{}: {}", spec.action_label, spec.cmd_display),
+            status: "waiting".to_string(),
+            data: json!({
+                "approvalId": approval_id,
+                "stepId": ctx.step_id,
+                "kind": spec.kind,
+                "command": spec.cmd_display,
+                "filePath": spec.file_path,
+                "preview": spec.preview,
+                "risk": spec.risk.as_str(),
+                "reason": spec.reason,
+                "mainVerdict": main_verdict_text,
+                "canAlwaysAllow": can_always,
+            }),
+            duration_ms: 0,
+            children: Vec::new(),
+        },
+    );
+
+    emit_agent_event(
+        ctx.app.as_ref(),
+        &ctx.conversation_id,
+        &ctx.run_id,
+        ctx.parent_run_id.as_deref(),
+        &ctx.agent_id,
+        "approval_request",
+        json!({
+            "approvalId": approval_id,
+            "stepId": ctx.step_id,
+            "kind": spec.kind,
+            "command": spec.cmd_display,
+            "filePath": spec.file_path,
+            "preview": spec.preview,
+            "risk": spec.risk.as_str(),
+            "reason": spec.reason,
+            "mainVerdict": main_verdict_text,
+            "canAlwaysAllow": can_always,
+        }),
+    );
+
+    let wait_start = Instant::now();
+    let decision = rx
+        .await
+        .map_err(|_| "等待审批通道被关闭（运行可能已被取消）".to_string())?;
+    let wait_ms = wait_start.elapsed().as_millis() as u64;
+
+    let (approved, dec_str) = match decision {
+        ApprovalDecision::Allow => (true, "allow"),
+        ApprovalDecision::Always => {
+            if can_always {
+                runtime.add_always_allow(&ctx.conversation_id, spec.session_key, spec.prefix);
+            }
+            (true, "always")
+        }
+        ApprovalDecision::Deny => (false, "deny"),
+    };
+
+    runtime.set_agent_awaiting_approval(
+        ctx.app.as_ref(),
+        &ctx.conversation_id,
+        &ctx.run_id,
+        &ctx.agent_id,
+        false,
+    );
+
+    ctx.collector.push(
+        &ctx.run_id,
+        StepNode {
+            id: approval_id.clone(),
+            run_id: ctx.run_id.clone(),
+            parent_run_id: ctx.parent_run_id.clone(),
+            agent_id: ctx.agent_id.clone(),
+            kind: "approval".to_string(),
+            title: if approved {
+                format!("用户已批准{}: {}", spec.action_label, spec.cmd_display)
+            } else {
+                format!("用户已拒绝{}: {}", spec.action_label, spec.cmd_display)
+            },
+            status: if approved { "completed" } else { "failed" }.to_string(),
+            data: json!({
+                "approvalId": approval_id,
+                "stepId": ctx.step_id,
+                "kind": spec.kind,
+                "command": spec.cmd_display,
+                "filePath": spec.file_path,
+                "preview": spec.preview,
+                "risk": spec.risk.as_str(),
+                "reason": spec.reason,
+                "mainVerdict": main_verdict_text,
+                "canAlwaysAllow": can_always,
+                "decision": dec_str,
+                "by": "user",
+            }),
+            duration_ms: wait_ms,
+            children: Vec::new(),
+        },
+    );
+
+    emit_agent_event(
+        ctx.app.as_ref(),
+        &ctx.conversation_id,
+        &ctx.run_id,
+        ctx.parent_run_id.as_deref(),
+        &ctx.agent_id,
+        "approval_resolved",
+        json!({
+            "approvalId": approval_id,
+            "stepId": ctx.step_id,
+            "decision": dec_str,
+            "by": "user",
+        }),
+    );
+
+    if approved {
+        Ok(())
+    } else {
+        Err(spec.deny_error)
+    }
+}
+
+/// Authorization gate for `k8s_exec`.
+pub async fn authorize_k8s_exec(
+    runtime: &AgentRuntime,
+    main_profile: &ModelProfile,
+    user_goal: &str,
+    plan_summary: &str,
+    server_id: &str,
+    namespace: &str,
+    pod: &str,
+    command: &str,
+    reason: &str,
+    risk_self: &str,
+    ctx: &ToolCtx,
+) -> Result<(), String> {
+    let risk = classify_command_risk(command, risk_self);
+    let prefix = normalize_cmd_prefix(command);
+    let session_key = format!("k8s:{}:{}:{}", server_id, namespace, pod);
+    let cmd_display = format!("kubectl exec -n {} {} -- {}", namespace, pod, command);
+    let file_path = format!("{}/{}", namespace, pod);
+    authorize_guarded_action(
+        runtime,
+        main_profile,
+        user_goal,
+        plan_summary,
+        ctx,
+        GuardedAction {
+            kind: "k8s_exec",
+            action_label: "Pod 执行",
+            risk,
+            session_key: &session_key,
+            prefix: &prefix,
+            cmd_display: &cmd_display,
+            file_path: &file_path,
+            preview: None,
+            reason,
+            deny_error: "用户拒绝执行该 Pod 命令".to_string(),
+        },
+    )
+    .await
+}
+
+/// Authorization gate for `k8s_yaml` (`list` -> Read, `apply` -> Modify, `delete` -> Danger).
+pub async fn authorize_k8s_yaml(
+    runtime: &AgentRuntime,
+    main_profile: &ModelProfile,
+    user_goal: &str,
+    plan_summary: &str,
+    server_id: &str,
+    action: &str,
+    name: &str,
+    namespace: &str,
+    yaml_content: Option<&str>,
+    reason: &str,
+    ctx: &ToolCtx,
+) -> Result<(), String> {
+    let risk = match action {
+        "list" => RiskLevel::Read,
+        "apply" => RiskLevel::Modify,
+        _ => RiskLevel::Danger,
+    };
+    let prefix = format!("k8s_yaml:{}", action);
+    let session_key = format!("k8s:yaml:{}", server_id);
+    let cmd_display = format!("kubectl {} {} (ns: {})", action, name, namespace);
+    let file_path = format!("{}/{}", namespace, name);
+    authorize_guarded_action(
+        runtime,
+        main_profile,
+        user_goal,
+        plan_summary,
+        ctx,
+        GuardedAction {
+            kind: "k8s_yaml",
+            action_label: "K8s YAML 操作",
+            risk,
+            session_key: &session_key,
+            prefix: &prefix,
+            cmd_display: &cmd_display,
+            file_path: &file_path,
+            preview: yaml_content,
+            reason,
+            deny_error: format!("用户拒绝执行 K8s YAML {} 操作", action),
+        },
+    )
+    .await
+}
+
+fn split_redis_tokens(command_line: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    let mut escape = false;
+    for ch in command_line.chars() {
+        if escape {
+            cur.push(ch);
+            escape = false;
+            continue;
+        }
+        if ch == '\\' && quote != Some('\'') {
+            escape = true;
+            continue;
+        }
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            } else {
+                cur.push(ch);
+            }
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+            continue;
+        }
+        if ch.is_whitespace() {
+            if !cur.is_empty() {
+                tokens.push(std::mem::take(&mut cur));
+            }
+            continue;
+        }
+        cur.push(ch);
+    }
+    if !cur.is_empty() {
+        tokens.push(cur);
+    }
+    tokens
+}
+
+pub fn classify_redis_risk(command_line: &str, risk_self: &str) -> RiskLevel {
+    let tokens = split_redis_tokens(command_line);
+    let cmd = tokens.first().map(|s| s.to_ascii_uppercase()).unwrap_or_default();
+    let sub = tokens.get(1).map(|s| s.to_ascii_uppercase()).unwrap_or_default();
+    let computed = match cmd.as_str() {
+        "" => RiskLevel::Read,
+        "PING" | "ECHO" | "INFO" | "DBSIZE" | "TIME" | "LASTSAVE" | "ROLE" | "TYPE" | "TTL"
+        | "PTTL" | "EXISTS" | "GET" | "MGET" | "GETRANGE" | "STRLEN" | "BITCOUNT" | "BITPOS"
+        | "GETBIT" | "SCAN" | "HGET" | "HMGET" | "HGETALL" | "HKEYS" | "HVALS" | "HLEN"
+        | "HEXISTS" | "HSCAN" | "LRANGE" | "LLEN" | "LINDEX" | "LPOS" | "SMEMBERS" | "SCARD"
+        | "SISMEMBER" | "SMISMEMBER" | "SRANDMEMBER" | "SSCAN" | "ZRANGE" | "ZRANGEBYSCORE"
+        | "ZRANGEBYLEX" | "ZREVRANGE" | "ZREVRANGEBYSCORE" | "ZSCORE" | "ZMSCORE" | "ZRANK"
+        | "ZREVRANK" | "ZCARD" | "ZCOUNT" | "ZLEXCOUNT" | "ZSCAN" | "XLEN" | "XRANGE"
+        | "XREVRANGE" | "XINFO" | "PFCOUNT" | "GEOPOS" | "GEODIST" | "GEOHASH" | "GEOSEARCH"
+        | "GEORADIUS_RO" | "GEORADIUSBYMEMBER_RO" | "DUMP" | "SELECT" => RiskLevel::Read,
+        "CONFIG" => {
+            if sub == "GET" {
+                RiskLevel::Read
+            } else {
+                RiskLevel::Danger
+            }
+        }
+        "CLIENT" => match sub.as_str() {
+            "LIST" | "INFO" | "GETNAME" | "ID" => RiskLevel::Read,
+            "KILL" | "PAUSE" | "UNBLOCK" => RiskLevel::Danger,
+            _ => RiskLevel::Modify,
+        },
+        "CLUSTER" => match sub.as_str() {
+            "INFO" | "NODES" | "SLOTS" | "SHARDS" | "KEYSLOT" | "COUNTKEYSINSLOT"
+            | "GETKEYSINSLOT" => RiskLevel::Read,
+            _ => RiskLevel::Danger,
+        },
+        "SLOWLOG" => match sub.as_str() {
+            "GET" | "LEN" => RiskLevel::Read,
+            _ => RiskLevel::Danger,
+        },
+        "MEMORY" => match sub.as_str() {
+            "USAGE" | "STATS" | "DOCTOR" | "MALLOC-STATS" => RiskLevel::Read,
+            _ => RiskLevel::Danger,
+        },
+        "OBJECT" => match sub.as_str() {
+            "ENCODING" | "IDLETIME" | "REFCOUNT" | "FREQ" => RiskLevel::Read,
+            _ => RiskLevel::Modify,
+        },
+        "PUBSUB" | "COMMAND" => RiskLevel::Read,
+        "ACL" => match sub.as_str() {
+            "LIST" | "WHOAMI" | "USERS" | "GETUSER" | "CAT" | "LOG" => RiskLevel::Read,
+            _ => RiskLevel::Danger,
+        },
+        "LATENCY" => {
+            if sub == "RESET" {
+                RiskLevel::Modify
+            } else {
+                RiskLevel::Read
+            }
+        }
+        "KEYS" => {
+            let pat = tokens.get(1).map(|s| s.as_str()).unwrap_or("");
+            if pat.contains('*') || pat.contains('?') {
+                RiskLevel::Danger
+            } else {
+                RiskLevel::Read
+            }
+        }
+        "FLUSHDB" | "FLUSHALL" | "SHUTDOWN" | "DEBUG" | "EVAL" | "EVALSHA" | "EVAL_RO"
+        | "EVALSHA_RO" | "FCALL" | "FCALL_RO" | "SCRIPT" | "FUNCTION" | "REPLICAOF"
+        | "SLAVEOF" | "FAILOVER" | "MODULE" | "RESTORE" | "MIGRATE" | "SWAPDB"
+        | "BGREWRITEAOF" | "BGWRITEAOF" | "BGSAVE" | "SAVE" | "SYNC" | "PSYNC" => RiskLevel::Danger,
+        _ => RiskLevel::Modify,
+    };
+    merge_risk(computed, risk_self)
+}
+
+pub async fn authorize_redis_command(
+    runtime: &AgentRuntime,
+    main_profile: &ModelProfile,
+    user_goal: &str,
+    plan_summary: &str,
+    server_id: &str,
+    command_line: &str,
+    reason: &str,
+    risk_self: &str,
+    ctx: &ToolCtx,
+) -> Result<(), String> {
+    let risk = classify_redis_risk(command_line, risk_self);
+    let cmd_word = split_redis_tokens(command_line)
+        .into_iter()
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let prefix = format!("redis:{}", cmd_word);
+    let session_key = format!("redis:{}", server_id);
+    authorize_guarded_action(
+        runtime,
+        main_profile,
+        user_goal,
+        plan_summary,
+        ctx,
+        GuardedAction {
+            kind: "redis_cmd",
+            action_label: "Redis 命令",
+            risk,
+            session_key: &session_key,
+            prefix: &prefix,
+            cmd_display: command_line,
+            file_path: "redis",
+            preview: None,
+            reason,
+            deny_error: "用户拒绝执行该 Redis 命令".to_string(),
+        },
+    )
+    .await
+}
+
+pub fn classify_pg_sql_risk(sql: &str, risk_self: &str) -> RiskLevel {
+    let base = classify_sql_risk(sql, risk_self);
+    let cleaned = strip_leading_sql_comments(sql);
+    let upper = cleaned.trim_start().to_ascii_uppercase();
+    let first_word = upper.split_whitespace().next().unwrap_or("");
+    let pg_extra = if matches!(
+        first_word,
+        "DROP" | "TRUNCATE" | "REINDEX" | "CLUSTER" | "COPY"
+    ) || upper.starts_with("VACUUM FULL")
+        || upper.starts_with("ALTER SYSTEM")
+        || upper.starts_with("GRANT ")
+        || upper.starts_with("REVOKE ")
+        || upper.starts_with("CREATE EXTENSION")
+        || upper.starts_with("DROP EXTENSION")
+    {
+        RiskLevel::Danger
+    } else if upper.starts_with("EXPLAIN ANALYZE")
+        || upper.starts_with("EXPLAIN (ANALYZE")
+        || upper.starts_with("VACUUM")
+        || upper.starts_with("ANALYZE")
+        || upper.starts_with("REFRESH ")
+        || upper.starts_with("DO ")
+        || upper.starts_with("CALL ")
+        || upper.starts_with("CREATE ")
+        || upper.starts_with("ALTER ")
+    {
+        RiskLevel::Modify
+    } else {
+        RiskLevel::Read
+    };
+    let merged = match (base, pg_extra) {
+        (RiskLevel::Danger, _) | (_, RiskLevel::Danger) => RiskLevel::Danger,
+        (RiskLevel::Modify, _) | (_, RiskLevel::Modify) => RiskLevel::Modify,
+        _ => RiskLevel::Read,
+    };
+    merge_risk(merged, risk_self)
+}
+
+pub async fn authorize_postgres_sql(
+    runtime: &AgentRuntime,
+    main_profile: &ModelProfile,
+    user_goal: &str,
+    plan_summary: &str,
+    server_id: &str,
+    database: &str,
+    sql: &str,
+    reason: &str,
+    risk_self: &str,
+    ctx: &ToolCtx,
+) -> Result<(), String> {
+    let risk = classify_pg_sql_risk(sql, risk_self);
+    let prefix = normalize_sql_prefix(sql);
+    let session_key = format!("postgres:{}:{}", server_id, database);
+    let file_path = if database.is_empty() { "postgres" } else { database };
+    authorize_guarded_action(
+        runtime,
+        main_profile,
+        user_goal,
+        plan_summary,
+        ctx,
+        GuardedAction {
+            kind: "postgres_sql",
+            action_label: "PostgreSQL SQL",
+            risk,
+            session_key: &session_key,
+            prefix: &prefix,
+            cmd_display: sql,
+            file_path,
+            preview: None,
+            reason,
+            deny_error: "用户拒绝执行该 PostgreSQL 语句".to_string(),
+        },
+    )
+    .await
+}
+
+pub fn classify_mongo_op_risk(
+    op: &str,
+    filter_json: Option<&str>,
+    pipeline_json: Option<&str>,
+    risk_self: &str,
+) -> RiskLevel {
+    let op_lower = op.trim().to_ascii_lowercase();
+    let computed = match op_lower.as_str() {
+        "find" | "count" | "distinct" | "explain" => RiskLevel::Read,
+        "aggregate" => {
+            let p = pipeline_json.unwrap_or("");
+            if p.contains("\"$out\"") || p.contains("\"$merge\"") {
+                RiskLevel::Modify
+            } else {
+                RiskLevel::Read
+            }
+        }
+        "drop_index" | "drop_collection" | "drop_database" => RiskLevel::Danger,
+        "delete_many" => {
+            let trimmed = filter_json.unwrap_or("{}").trim();
+            let compact: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
+            if compact.is_empty() || compact == "{}" {
+                RiskLevel::Danger
+            } else {
+                RiskLevel::Modify
+            }
+        }
+        _ => RiskLevel::Modify,
+    };
+    merge_risk(computed, risk_self)
+}
+
+pub async fn authorize_mongo_op(
+    runtime: &AgentRuntime,
+    main_profile: &ModelProfile,
+    user_goal: &str,
+    plan_summary: &str,
+    server_id: &str,
+    database: &str,
+    collection: &str,
+    op: &str,
+    filter_json: Option<&str>,
+    pipeline_json: Option<&str>,
+    payload_preview: Option<&str>,
+    reason: &str,
+    risk_self: &str,
+    ctx: &ToolCtx,
+) -> Result<(), String> {
+    let risk = classify_mongo_op_risk(op, filter_json, pipeline_json, risk_self);
+    let prefix = format!("mongo:{}", op.trim().to_ascii_lowercase());
+    let session_key = format!("mongo:{}:{}", server_id, database);
+    let target = if collection.is_empty() {
+        database.to_string()
+    } else {
+        format!("{}.{}", database, collection)
+    };
+    let cmd_display = format!("db.{}.{}({})", target, op, filter_json.unwrap_or(""));
+    authorize_guarded_action(
+        runtime,
+        main_profile,
+        user_goal,
+        plan_summary,
+        ctx,
+        GuardedAction {
+            kind: "mongo_query",
+            action_label: "MongoDB 操作",
+            risk,
+            session_key: &session_key,
+            prefix: &prefix,
+            cmd_display: &cmd_display,
+            file_path: &target,
+            preview: payload_preview,
+            reason,
+            deny_error: format!("用户拒绝执行 MongoDB {} 操作", op),
+        },
+    )
+    .await
+}

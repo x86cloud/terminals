@@ -10,7 +10,11 @@ use std::time::Instant;
 use tauri::State;
 
 #[tauri::command]
-pub async fn redis_connect(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+pub async fn redis_connect(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<bool, String> {
     let cfg = state
         .store
         .get(&id)
@@ -24,6 +28,10 @@ pub async fn redis_connect(state: State<'_, AppState>, id: String) -> Result<boo
         "Redis 连接成功: ID={}, 主机={}:{}",
         id, cfg.host, cfg.port
     ));
+    state
+        .agent
+        .emit_subagents_sync(&app, &state.conn_managers())
+        .await;
     Ok(true)
 }
 
@@ -40,9 +48,18 @@ pub async fn redis_test_connection(cfg: ServerConfig) -> Result<serde_json::Valu
 }
 
 #[tauri::command]
-pub async fn redis_close(state: State<'_, AppState>, id: String) -> Result<(), String> {
+pub async fn redis_close(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
     storage::log_info(format!("关闭 Redis 连接: ID={}", id));
     state.redis.close(&id).await;
+    state.agent.on_proto_disconnected(&app, "redis", &id).await;
+    state
+        .agent
+        .emit_subagents_sync(&app, &state.conn_managers())
+        .await;
     Ok(())
 }
 

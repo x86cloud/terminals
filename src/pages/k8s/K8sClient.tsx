@@ -141,6 +141,28 @@ export default function K8sClient({ session }: Props) {
         fetchOverviewAndNs()
     }, [session.serverId])
 
+    useEffect(() => {
+        let disposed = false
+        let unlisten: (() => void) | undefined
+        import('@tauri-apps/api/event').then(({ listen }) => {
+            listen<{ serverId?: string }>('k8s:mutate', (event) => {
+                if (!event.payload?.serverId || event.payload.serverId === session.serverId) {
+                    fetchOverviewAndNs()
+                }
+            }).then((u) => {
+                if (disposed) {
+                    u()
+                } else {
+                    unlisten = u
+                }
+            })
+        })
+        return () => {
+            disposed = true
+            unlisten?.()
+        }
+    }, [session.serverId])
+
     const tabOptions = [
         {
             label: (

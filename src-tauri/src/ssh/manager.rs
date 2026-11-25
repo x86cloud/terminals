@@ -584,7 +584,7 @@ impl SshManager {
                         .await;
                     app_state
                         .agent
-                        .emit_subagents_sync(&app_clone, &app_state.ssh, &app_state.mysql, &app_state.docker)
+                        .emit_subagents_sync(&app_clone, &app_state.conn_managers())
                         .await;
                 }
             }

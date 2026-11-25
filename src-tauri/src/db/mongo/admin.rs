@@ -19,7 +19,11 @@ use tauri::{AppHandle, Emitter, State};
 use tokio::sync::oneshot;
 
 #[tauri::command]
-pub async fn mongo_connect(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+pub async fn mongo_connect(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<bool, String> {
     let cfg = state
         .store
         .get(&id)
@@ -33,13 +37,26 @@ pub async fn mongo_connect(state: State<'_, AppState>, id: String) -> Result<boo
         "MongoDB 连接成功: ID={}, 主机={}:{}",
         id, cfg.host, cfg.port
     ));
+    state
+        .agent
+        .emit_subagents_sync(&app, &state.conn_managers())
+        .await;
     Ok(true)
 }
 
 #[tauri::command]
-pub async fn mongo_close(state: State<'_, AppState>, id: String) -> Result<(), String> {
+pub async fn mongo_close(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
     storage::log_info(format!("关闭 MongoDB 连接: ID={}", id));
     state.mongo.close(&id).await;
+    state.agent.on_proto_disconnected(&app, "mongo", &id).await;
+    state
+        .agent
+        .emit_subagents_sync(&app, &state.conn_managers())
+        .await;
     Ok(())
 }
 

@@ -73,7 +73,7 @@ fn build_main_system_prompt(
         .collect();
 
     let agents_block = if enabled_lines.is_empty() {
-        "（当前暂无已启用的子 Agent；如任务需要操作远端 SSH 主机、MySQL 数据库或 Docker 容器，可提示用户在右侧面板开启对应连接，或通过 `list_agents` 复查）".to_string()
+        "（当前暂无已启用的子 Agent；如任务需要操作远端 SSH 主机、MySQL/Redis/PostgreSQL/MongoDB 数据库、Docker 容器或 Kubernetes 集群，可提示用户在右侧面板开启对应连接，或通过 `list_agents` 复查）".to_string()
     } else {
         enabled_lines.join("\n")
     };
@@ -128,8 +128,8 @@ fn build_main_system_prompt(
         "当前时间：{}\n\n\
         可用能力与基本约束：\n\
         - 根据用户需求自主决定直接回答或调用已挂载工具（联网检索 `web_search` / `web_fetch`、知识库 `wiki_*`、本地工作目录 `local_*`、连接管理 `conn_list` / `conn_create` / `conn_activate`、子 Agent 调度 `list_agents` / `dispatch_task` 等）。\n\
-        - 需要查看、新建或激活服务器/数据库/容器连接时，优先使用 `conn_list`（已脱敏）、`conn_create`（缺失密码或私钥时可先通过 `ask_user` 询问用户）、`conn_activate`（激活 SSH/MySQL/Docker 后可自动开启子 Agent 授权）；\n\
-        - 不直接连接远端服务器；仅当任务确实需要操作远端主机、数据库或容器时，通过 `dispatch_task` 委派给已启用的子 Agent（派发前可先调用 `list_agents` 确认）。\n\
+        - 需要查看、新建或激活服务器/数据库/容器/K8s 连接时，优先使用 `conn_list`（已脱敏）、`conn_create`（缺失密码或私钥时可先通过 `ask_user` 询问用户）、`conn_activate`（激活 SSH/MySQL/Redis/PostgreSQL/MongoDB/Docker/K8s 后可自动开启子 Agent 授权）；\n\
+        - 不直接连接远端服务器；仅当任务确实需要操作远端主机、数据库、容器或 Kubernetes 集群时，通过 `dispatch_task` 委派给已启用的子 Agent（派发前可先调用 `list_agents` 确认）。\n\
         - 如实基于工具实际返回结果作答，不编造未经观测的数据、输出或结论；若工具或子 Agent 执行失败或被拒绝，如实说明。",
         now_str
     ));
@@ -143,8 +143,8 @@ fn build_main_system_prompt(
 pub async fn start_chat_run(
     app: AppHandle,
     runtime: Arc<AgentRuntime>,
-    ssh: Arc<SshManager>,
-    mysql: Arc<MysqlManager>,
+    _ssh: Arc<SshManager>,
+    _mysql: Arc<MysqlManager>,
     wiki: Arc<WikiManager>,
     conns: ConnManagers,
     req: ChatSendRequest,
@@ -228,7 +228,7 @@ pub async fn start_chat_run(
         Err(_) => String::new(),
     };
 
-    let subagents = runtime.list_subagents(&ssh, &mysql, &conns.docker).await;
+    let subagents = runtime.list_subagents(&conns).await;
     let system_prompt = build_main_system_prompt(
         &base_prompt,
         &mode,
@@ -246,16 +246,11 @@ pub async fn start_chat_run(
     let registry = ToolRegistry::new();
     registry.register(Arc::new(ListAgentsTool {
         runtime: runtime.clone(),
-        ssh: ssh.clone(),
-        mysql: mysql.clone(),
-        docker: conns.docker.clone(),
+        conns: conns.clone(),
     }));
     registry.register(Arc::new(DispatchTaskTool {
         runtime: runtime.clone(),
-        ssh: ssh.clone(),
-        mysql: mysql.clone(),
-        docker: conns.docker.clone(),
-        store: conns.store.clone(),
+        conns: conns.clone(),
         main_profile: main_profile.clone(),
         sub_profile,
         user_goal: text.clone(),

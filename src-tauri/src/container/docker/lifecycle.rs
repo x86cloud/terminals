@@ -15,7 +15,7 @@ pub async fn docker_connect(app: tauri::AppHandle, state: State<'_, AppState>, i
         cfg.id, cfg.name
     ));
     state.docker.connect(cfg).await?;
-    state.agent.emit_subagents_sync(&app, &state.ssh, &state.mysql, &state.docker).await;
+    state.agent.emit_subagents_sync(&app, &state.conn_managers()).await;
     Ok(true)
 }
 
@@ -24,7 +24,7 @@ pub async fn docker_close(app: tauri::AppHandle, state: State<'_, AppState>, id:
     storage::log_info(format!("关闭 Docker 连接: ServerID={}", id));
     state.docker.disconnect(&id).await?;
     state.agent.on_docker_disconnected(&app, &id).await;
-    state.agent.emit_subagents_sync(&app, &state.ssh, &state.mysql, &state.docker).await;
+    state.agent.emit_subagents_sync(&app, &state.conn_managers()).await;
     Ok(())
 }
 

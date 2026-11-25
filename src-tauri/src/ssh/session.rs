@@ -35,7 +35,7 @@ pub async fn ssh_connect(
     storage::log_info(format!("SSH 连接成功: SessionID={}", info.id));
     state
         .agent
-        .emit_subagents_sync(&app, &state.ssh, &state.mysql, &state.docker)
+        .emit_subagents_sync(&app, &state.conn_managers())
         .await;
     Ok(info)
 }
@@ -57,7 +57,7 @@ pub async fn ssh_connect_with_config(
     let info = state.ssh.connect(app.clone(), cfg, cols, rows).await?;
     state
         .agent
-        .emit_subagents_sync(&app, &state.ssh, &state.mysql, &state.docker)
+        .emit_subagents_sync(&app, &state.conn_managers())
         .await;
     Ok(info)
 }
@@ -99,7 +99,7 @@ pub async fn ssh_disconnect(
     state.agent.on_ssh_disconnected(&app, &session_id).await;
     state
         .agent
-        .emit_subagents_sync(&app, &state.ssh, &state.mysql, &state.docker)
+        .emit_subagents_sync(&app, &state.conn_managers())
         .await;
     let _ = app.emit("session:closed", &session_id);
     Ok(())
@@ -133,7 +133,7 @@ pub async fn ssh_reconnect(
     storage::log_info(format!("SSH 原地重连成功: SessionID={}", info.id));
     state
         .agent
-        .emit_subagents_sync(&app, &state.ssh, &state.mysql, &state.docker)
+        .emit_subagents_sync(&app, &state.conn_managers())
         .await;
     Ok(info)
 }

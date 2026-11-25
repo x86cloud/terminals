@@ -1,12 +1,12 @@
 use crate::agent::model::ModelProfile;
-use crate::agent::sub_agent::{execute_subagent_task, DockerSubAgent, MysqlSubAgent, SshSubAgent, SubAgent};
+use crate::agent::sub_agent::{
+    execute_subagent_task, DockerSubAgent, K8sSubAgent, MongoSubAgent, MysqlSubAgent,
+    PostgresSubAgent, RedisSubAgent, SshSubAgent, SubAgent,
+};
 use crate::agent::tool::{AgentTool, ToolCtx, ToolResult};
+use crate::agent::tools_conn::ConnManagers;
 use crate::agent::types::{emit_agent_event, PlanStep, StepNode, SubAgentReport};
 use crate::agent::AgentRuntime;
-use crate::container::docker::manager::DockerManager;
-use crate::core::Store;
-use crate::db::mysql::MysqlManager;
-use crate::ssh::SshManager;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::{Arc, RwLock};
@@ -19,9 +19,7 @@ use uuid::Uuid;
 
 pub struct ListAgentsTool {
     pub runtime: Arc<AgentRuntime>,
-    pub ssh: Arc<SshManager>,
-    pub mysql: Arc<MysqlManager>,
-    pub docker: Arc<DockerManager>,
+    pub conns: ConnManagers,
 }
 
 #[async_trait]
@@ -31,7 +29,7 @@ impl AgentTool for ListAgentsTool {
     }
 
     fn description(&self) -> &str {
-        "List currently enabled and online sub-agents that can be dispatched (including SSH hosts, MySQL instances, and Docker containers with names, endpoints, OS/version info, and status)."
+        "List currently enabled and online sub-agents that can be dispatched (including SSH hosts, MySQL, Redis, PostgreSQL, MongoDB, Docker, and Kubernetes clusters with names, endpoints, version/environment info, and status)."
     }
 
     fn parameters_schema(&self) -> Value {
@@ -46,7 +44,7 @@ impl AgentTool for ListAgentsTool {
     }
 
     async fn execute(&self, _ctx: &ToolCtx, _arguments: &str) -> ToolResult {
-        let all = self.runtime.list_subagents(&self.ssh, &self.mysql, &self.docker).await;
+        let all = self.runtime.list_subagents(&self.conns).await;
         let enabled: Vec<_> = all.into_iter().filter(|a| a.enabled).collect();
         ToolResult::success(json!({
             "count": enabled.len(),
@@ -61,10 +59,7 @@ impl AgentTool for ListAgentsTool {
 
 pub struct DispatchTaskTool {
     pub runtime: Arc<AgentRuntime>,
-    pub ssh: Arc<SshManager>,
-    pub mysql: Arc<MysqlManager>,
-    pub docker: Arc<DockerManager>,
-    pub store: Arc<Store>,
+    pub conns: ConnManagers,
     pub main_profile: ModelProfile,
     pub sub_profile: ModelProfile,
     pub user_goal: String,
@@ -78,8 +73,8 @@ impl AgentTool for DispatchTaskTool {
     }
 
     fn description(&self) -> &str {
-        "Dispatch a sub-task to a specified enabled sub-agent (supports SSH `ssh:<id>` and MySQL `mysql:<id>`, and multiple sub-agents can be called in parallel in the same turn). \
-        Each sub-agent runs in an isolated context with remote command or SQL execution capabilities and returns a structured report (status/summary/commands/keyOutput/conclusion)."
+        "Dispatch a sub-task to a specified enabled sub-agent (supports `ssh:<id>`, `mysql:<id>`, `redis:<id>`, `postgres:<id>`, `mongo:<id>`, `docker:<id>`, and `k8s:<id>`, and multiple sub-agents can be called in parallel in the same turn). \
+        Each sub-agent runs in an isolated context with protocol-specific inspection and execution tools and returns a structured report (status/summary/commands/keyOutput/conclusion)."
     }
 
     fn parameters_schema(&self) -> Value {
@@ -88,7 +83,7 @@ impl AgentTool for DispatchTaskTool {
             "properties": {
                 "agent_id": {
                     "type": "string",
-                    "description": "Target sub-agent ID, e.g. ssh:<sessionId> or mysql:<serverId>"
+                    "description": "Target sub-agent ID, e.g. ssh:<id>, mysql:<id>, redis:<id>, postgres:<id>, mongo:<id>, docker:<id>, or k8s:<id>"
                 },
                 "task": {
                     "type": "string",
@@ -146,9 +141,10 @@ impl AgentTool for DispatchTaskTool {
             return ToolResult::err("agent_id 与 task 均不能为空");
         }
 
-        let is_ssh = agent_id.starts_with("ssh:");
-        let is_mysql = agent_id.starts_with("mysql:");
-        if !is_ssh && !is_mysql {
+        let supported = ["ssh:", "mysql:", "docker:", "k8s:", "redis:", "postgres:", "mongo:"]
+            .iter()
+            .any(|prefix| agent_id.starts_with(prefix));
+        if !supported {
             return ToolResult::err(format!("不支持的子 Agent 类型: {}", agent_id));
         }
 
@@ -159,7 +155,7 @@ impl AgentTool for DispatchTaskTool {
             ));
         }
 
-        let all = self.runtime.list_subagents(&self.ssh, &self.mysql, &self.docker).await;
+        let all = self.runtime.list_subagents(&self.conns).await;
         let Some(agent_info) = all.into_iter().find(|a| a.agent_id == agent_id) else {
             return ToolResult::err(format!("子 Agent {} 不在线或连接已断开", agent_id));
         };
@@ -224,7 +220,7 @@ impl AgentTool for DispatchTaskTool {
             Box::new(SshSubAgent::new(
                 sid.to_string(),
                 agent_info.clone(),
-                self.ssh.clone(),
+                self.conns.ssh.clone(),
                 self.runtime.clone(),
                 self.main_profile.clone(),
                 self.user_goal.clone(),
@@ -234,7 +230,7 @@ impl AgentTool for DispatchTaskTool {
             Box::new(MysqlSubAgent::new(
                 sid.to_string(),
                 agent_info.clone(),
-                self.mysql.clone(),
+                self.conns.mysql.clone(),
                 self.runtime.clone(),
                 self.main_profile.clone(),
                 self.user_goal.clone(),
@@ -244,20 +240,51 @@ impl AgentTool for DispatchTaskTool {
             Box::new(DockerSubAgent::new(
                 sid.to_string(),
                 agent_info.clone(),
-                self.docker.clone(),
-                self.store.clone(),
+                self.conns.docker.clone(),
+                self.conns.store.clone(),
                 self.runtime.clone(),
                 self.main_profile.clone(),
                 self.user_goal.clone(),
                 self.plan_summary.clone(),
                 ctx.app.clone(),
             ))
-        } else {
-            let sid = agent_id.strip_prefix("mysql:").unwrap_or(&agent_info.session_id);
-            Box::new(MysqlSubAgent::new(
+        } else if let Some(sid) = agent_id.strip_prefix("k8s:") {
+            Box::new(K8sSubAgent::new(
                 sid.to_string(),
                 agent_info.clone(),
-                self.mysql.clone(),
+                self.conns.k8s.clone(),
+                self.conns.store.clone(),
+                self.runtime.clone(),
+                self.main_profile.clone(),
+                self.user_goal.clone(),
+                self.plan_summary.clone(),
+            ))
+        } else if let Some(sid) = agent_id.strip_prefix("redis:") {
+            Box::new(RedisSubAgent::new(
+                sid.to_string(),
+                agent_info.clone(),
+                self.conns.redis.clone(),
+                self.runtime.clone(),
+                self.main_profile.clone(),
+                self.user_goal.clone(),
+                self.plan_summary.clone(),
+            ))
+        } else if let Some(sid) = agent_id.strip_prefix("postgres:") {
+            Box::new(PostgresSubAgent::new(
+                sid.to_string(),
+                agent_info.clone(),
+                self.conns.postgres.clone(),
+                self.runtime.clone(),
+                self.main_profile.clone(),
+                self.user_goal.clone(),
+                self.plan_summary.clone(),
+            ))
+        } else {
+            let sid = agent_id.strip_prefix("mongo:").unwrap_or(&agent_info.session_id);
+            Box::new(MongoSubAgent::new(
+                sid.to_string(),
+                agent_info.clone(),
+                self.conns.mongo.clone(),
                 self.runtime.clone(),
                 self.main_profile.clone(),
                 self.user_goal.clone(),
@@ -269,9 +296,7 @@ impl AgentTool for DispatchTaskTool {
         let run_res = execute_subagent_task(
             sub_agent.as_ref(),
             &self.runtime,
-            &self.ssh,
-            &self.mysql,
-            &self.docker,
+            &self.conns,
             ctx.app.clone(),
             &ctx.conversation_id,
             &sub_run_id,

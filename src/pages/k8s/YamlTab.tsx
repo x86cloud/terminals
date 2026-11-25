@@ -132,6 +132,28 @@ export default function YamlTab({ serverId, currentNamespace, onNavigateToResour
     fetchRecords()
   }, [serverId])
 
+  useEffect(() => {
+    let disposed = false
+    let unlisten: (() => void) | undefined
+    import('@tauri-apps/api/event').then(({ listen }) => {
+      listen<{ serverId?: string }>('k8s:mutate', (event) => {
+        if (!event.payload?.serverId || event.payload.serverId === serverId) {
+          fetchRecords()
+        }
+      }).then((u) => {
+        if (disposed) {
+          u()
+        } else {
+          unlisten = u
+        }
+      })
+    })
+    return () => {
+      disposed = true
+      unlisten?.()
+    }
+  }, [serverId])
+
   // 打开新建抽屉
   const handleOpenCreateDrawer = () => {
     setCurrentRecord(null)

@@ -8,9 +8,13 @@ pub mod tool;
 pub mod tools;
 pub mod tools_conn;
 pub mod tools_docker;
+pub mod tools_k8s;
 pub mod tools_local;
 pub mod tools_main;
+pub mod tools_mongo;
 pub mod tools_mysql;
+pub mod tools_postgres;
+pub mod tools_redis;
 pub mod tools_ssh;
 pub mod tools_wiki;
 pub mod types;
@@ -25,10 +29,8 @@ pub use types::{
     SubAgentReport,
 };
 
-use crate::container::docker::manager::DockerManager;
+use crate::agent::tools_conn::ConnManagers;
 use crate::core::{AiModelItem, AppSettings};
-use crate::db::mysql::MysqlManager;
-use crate::ssh::SshManager;
 use crate::AppState;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -455,15 +457,14 @@ impl AgentRuntime {
         }
     }
 
-    pub async fn list_subagents(
-        &self,
-        ssh: &SshManager,
-        mysql: &MysqlManager,
-        docker: &DockerManager,
-    ) -> Vec<SubAgentInfo> {
-        let sessions = ssh.list_sessions().await;
-        let mysql_sessions = mysql.list_sessions().await;
-        let docker_conns = docker.list_connections().await;
+    pub async fn list_subagents(&self, conns: &ConnManagers) -> Vec<SubAgentInfo> {
+        let sessions = conns.ssh.list_sessions().await;
+        let mysql_sessions = conns.mysql.list_sessions().await;
+        let docker_conns = conns.docker.list_connections().await;
+        let k8s_conns = conns.k8s.list_connections().await;
+        let redis_conns = conns.redis.list_connections().await;
+        let pg_conns = conns.postgres.list_connections().await;
+        let mongo_conns = conns.mongo.list_connections().await;
         let probed_map = self
             .probed_os
             .read()
@@ -540,7 +541,12 @@ impl AgentRuntime {
             if id.is_empty() {
                 continue;
             }
-            let name = d.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).unwrap_or(&id).to_string();
+            let name = d
+                .get("name")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&id)
+                .to_string();
             let target = d.get("target").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let agent_id = format!("docker:{}", id);
             let enabled = self.is_agent_enabled(&agent_id);
@@ -563,17 +569,165 @@ impl AgentRuntime {
                 status,
             });
         }
+        for k in k8s_conns {
+            let id = k.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if id.is_empty() {
+                continue;
+            }
+            let name = k
+                .get("name")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&id)
+                .to_string();
+            let target = k.get("target").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let context = k.get("context").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let ns = k.get("namespace").and_then(|v| v.as_str()).unwrap_or("default").to_string();
+            let agent_id = format!("k8s:{}", id);
+            let enabled = self.is_agent_enabled(&agent_id);
+            let status = self.compute_agent_status(&agent_id);
+            let mut os_info = probed_map
+                .get(&agent_id)
+                .or_else(|| probed_map.get(&id))
+                .cloned()
+                .unwrap_or_default();
+            if os_info.is_empty() && !ns.is_empty() {
+                os_info = format!("ns: {}", ns);
+            }
+            out.push(SubAgentInfo {
+                agent_id,
+                session_id: id,
+                kind: "k8s".to_string(),
+                name,
+                user: if context.is_empty() { ns } else { context },
+                host: if target.is_empty() { "k8s".to_string() } else { target },
+                port: 0,
+                os_info,
+                enabled,
+                status,
+            });
+        }
+        for r in redis_conns {
+            let id = r.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if id.is_empty() {
+                continue;
+            }
+            let name = r
+                .get("name")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&id)
+                .to_string();
+            let host = r.get("host").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let port = r.get("port").and_then(|v| v.as_u64()).unwrap_or(6379) as u16;
+            let user = r.get("user").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let db = r.get("db").and_then(|v| v.as_i64()).unwrap_or(0);
+            let agent_id = format!("redis:{}", id);
+            let enabled = self.is_agent_enabled(&agent_id);
+            let status = self.compute_agent_status(&agent_id);
+            let mut os_info = probed_map
+                .get(&agent_id)
+                .or_else(|| probed_map.get(&id))
+                .cloned()
+                .unwrap_or_default();
+            if os_info.is_empty() {
+                os_info = format!("db{}", db);
+            }
+            out.push(SubAgentInfo {
+                agent_id,
+                session_id: id,
+                kind: "redis".to_string(),
+                name,
+                user,
+                host,
+                port: port as i32,
+                os_info,
+                enabled,
+                status,
+            });
+        }
+        for p in pg_conns {
+            let id = p.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if id.is_empty() {
+                continue;
+            }
+            let name = p
+                .get("name")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&id)
+                .to_string();
+            let host = p.get("host").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let port = p.get("port").and_then(|v| v.as_u64()).unwrap_or(5432) as u16;
+            let user = p.get("user").and_then(|v| v.as_str()).unwrap_or("postgres").to_string();
+            let database = p.get("database").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let agent_id = format!("postgres:{}", id);
+            let enabled = self.is_agent_enabled(&agent_id);
+            let status = self.compute_agent_status(&agent_id);
+            let mut os_info = probed_map
+                .get(&agent_id)
+                .or_else(|| probed_map.get(&id))
+                .cloned()
+                .unwrap_or_default();
+            if !database.trim().is_empty() {
+                if os_info.is_empty() {
+                    os_info = format!("db: {}", database.trim());
+                } else if !os_info.contains(&database) {
+                    os_info = format!("{} · db: {}", os_info, database.trim());
+                }
+            }
+            out.push(SubAgentInfo {
+                agent_id,
+                session_id: id,
+                kind: "postgres".to_string(),
+                name,
+                user,
+                host,
+                port: port as i32,
+                os_info,
+                enabled,
+                status,
+            });
+        }
+        for m in mongo_conns {
+            let id = m.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if id.is_empty() {
+                continue;
+            }
+            let name = m
+                .get("name")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&id)
+                .to_string();
+            let host = m.get("host").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let port = m.get("port").and_then(|v| v.as_u64()).unwrap_or(27017) as u16;
+            let agent_id = format!("mongo:{}", id);
+            let enabled = self.is_agent_enabled(&agent_id);
+            let status = self.compute_agent_status(&agent_id);
+            let os_info = probed_map
+                .get(&agent_id)
+                .or_else(|| probed_map.get(&id))
+                .cloned()
+                .unwrap_or_default();
+            out.push(SubAgentInfo {
+                agent_id,
+                session_id: id,
+                kind: "mongo".to_string(),
+                name,
+                user: String::new(),
+                host,
+                port: port as i32,
+                os_info,
+                enabled,
+                status,
+            });
+        }
         out
     }
 
-    pub async fn emit_subagents_sync(
-        &self,
-        app: &AppHandle,
-        ssh: &SshManager,
-        mysql: &MysqlManager,
-        docker: &DockerManager,
-    ) {
-        let list = self.list_subagents(ssh, mysql, docker).await;
+    pub async fn emit_subagents_sync(&self, app: &AppHandle, conns: &ConnManagers) {
+        let list = self.list_subagents(conns).await;
         emit_agent_event(
             Some(app),
             "",
@@ -588,9 +742,7 @@ impl AgentRuntime {
     pub async fn set_subagent_enabled(
         &self,
         app: &AppHandle,
-        ssh: &SshManager,
-        mysql: &MysqlManager,
-        docker: &DockerManager,
+        conns: &ConnManagers,
         agent_id: &str,
         enabled: bool,
     ) -> Result<Vec<SubAgentInfo>, String> {
@@ -604,7 +756,7 @@ impl AgentRuntime {
         if !enabled {
             self.cancel_agent_tasks(agent_id);
         }
-        let list = self.list_subagents(ssh, mysql, docker).await;
+        let list = self.list_subagents(conns).await;
         let status = self.compute_agent_status(agent_id);
         emit_agent_event(
             Some(app),
@@ -629,6 +781,27 @@ impl AgentRuntime {
             json!({ "subagents": list }),
         );
         Ok(list)
+    }
+
+    pub async fn on_proto_disconnected(&self, app: &AppHandle, kind: &str, session_id: &str) {
+        let agent_id = format!("{}:{}", kind, session_id);
+        if let Ok(mut guard) = self.enabled_agents.write() {
+            guard.remove(&agent_id);
+        }
+        self.cancel_agent_tasks(&agent_id);
+        emit_agent_event(
+            Some(app),
+            "",
+            "",
+            None,
+            &agent_id,
+            "subagent_status",
+            json!({
+                "agentId": agent_id,
+                "status": "offline",
+                "enabled": false,
+            }),
+        );
     }
 
     pub async fn on_ssh_disconnected(&self, app: &AppHandle, session_id: &str) {
@@ -954,7 +1127,7 @@ pub async fn agent_ask_user_respond(
 
 #[tauri::command]
 pub async fn agent_list_subagents(state: State<'_, AppState>) -> Result<Vec<SubAgentInfo>, String> {
-    Ok(state.agent.list_subagents(&state.ssh, &state.mysql, &state.docker).await)
+    Ok(state.agent.list_subagents(&state.conn_managers()).await)
 }
 
 #[tauri::command]
@@ -966,7 +1139,7 @@ pub async fn agent_set_subagent_enabled(
 ) -> Result<Vec<SubAgentInfo>, String> {
     state
         .agent
-        .set_subagent_enabled(&app, &state.ssh, &state.mysql, &state.docker, &agent_id, enabled)
+        .set_subagent_enabled(&app, &state.conn_managers(), &agent_id, enabled)
         .await
 }
 

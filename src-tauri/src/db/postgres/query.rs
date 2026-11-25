@@ -27,6 +27,7 @@ pub async fn postgres_test_connection(cfg: ServerConfig) -> Result<Value, String
 
 #[tauri::command]
 pub async fn postgres_connect(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     server_id: String,
 ) -> Result<bool, String> {
@@ -47,6 +48,10 @@ pub async fn postgres_connect(
                 "PostgreSQL 连接成功: ServerID={}, 主机={}:{}",
                 server_id, cfg.host, cfg.port
             ));
+            state
+                .agent
+                .emit_subagents_sync(&app, &state.conn_managers())
+                .await;
             Ok(ok)
         }
         Err(e) => {
@@ -61,11 +66,20 @@ pub async fn postgres_connect(
 
 #[tauri::command]
 pub async fn postgres_close(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     server_id: String,
 ) -> Result<(), String> {
     storage::log_info(format!("关闭 PostgreSQL 连接: ServerID={}", server_id));
     state.postgres.close(&server_id).await;
+    state
+        .agent
+        .on_proto_disconnected(&app, "postgres", &server_id)
+        .await;
+    state
+        .agent
+        .emit_subagents_sync(&app, &state.conn_managers())
+        .await;
     Ok(())
 }
 

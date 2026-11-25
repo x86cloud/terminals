@@ -37,6 +37,21 @@ pub struct AppState {
     pub wiki: Arc<wiki::WikiManager>,
 }
 
+impl AppState {
+    pub fn conn_managers(&self) -> agent::tools_conn::ConnManagers {
+        agent::tools_conn::ConnManagers {
+            store: self.store.clone(),
+            ssh: self.ssh.clone(),
+            mysql: self.mysql.clone(),
+            redis: self.redis.clone(),
+            postgres: self.postgres.clone(),
+            mongo: self.mongo.clone(),
+            docker: self.docker.clone(),
+            k8s: self.k8s.clone(),
+        }
+    }
+}
+
 fn restore_main_window(app: &tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.show();

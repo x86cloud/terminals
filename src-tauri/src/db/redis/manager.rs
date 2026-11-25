@@ -340,6 +340,8 @@ impl RedisManager {
                     "host": rc.cfg.host,
                     "port": rc.cfg.port,
                     "mode": rc.mode,
+                    "db": rc.cfg.db,
+                    "user": rc.cfg.redis_username,
                 })
             })
             .collect()

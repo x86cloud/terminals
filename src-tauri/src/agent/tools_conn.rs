@@ -727,7 +727,11 @@ impl AgentTool for ConnActivateTool {
         let ct = cfg.normalized_type().to_string();
         let target_display = format_target_display(&cfg);
         let auth_summary = build_auth_summary(&cfg);
-        let extra_note = if (ct == "ssh" || ct == "mysql") && enable_subagent {
+        let extra_note = if matches!(
+            ct.as_str(),
+            "ssh" | "mysql" | "docker" | "k8s" | "redis" | "postgres" | "mongo"
+        ) && enable_subagent
+        {
             "激活后将自动开启子 Agent 调度授权".to_string()
         } else {
             String::new()
@@ -777,12 +781,10 @@ impl AgentTool for ConnActivateTool {
                 if enable_subagent {
                     let _ = self
                         .runtime
-                        .set_subagent_enabled(app, &self.conns.ssh, &self.conns.mysql, &self.conns.docker, &agent_id, true)
+                        .set_subagent_enabled(app, &self.conns, &agent_id, true)
                         .await;
                 } else {
-                    self.runtime
-                        .emit_subagents_sync(app, &self.conns.ssh, &self.conns.mysql, &self.conns.docker)
-                        .await;
+                    self.runtime.emit_subagents_sync(app, &self.conns).await;
                 }
 
                 let _ = app.emit(
@@ -822,12 +824,10 @@ impl AgentTool for ConnActivateTool {
                 if enable_subagent {
                     let _ = self
                         .runtime
-                        .set_subagent_enabled(app, &self.conns.ssh, &self.conns.mysql, &self.conns.docker, &agent_id, true)
+                        .set_subagent_enabled(app, &self.conns, &agent_id, true)
                         .await;
                 } else {
-                    self.runtime
-                        .emit_subagents_sync(app, &self.conns.ssh, &self.conns.mysql, &self.conns.docker)
-                        .await;
+                    self.runtime.emit_subagents_sync(app, &self.conns).await;
                 }
 
                 let _ = app.emit(
@@ -860,11 +860,22 @@ impl AgentTool for ConnActivateTool {
                     "db": cfg.db,
                     "connected": true,
                 });
+                let agent_id = format!("redis:{}", cfg.id);
+                if enable_subagent {
+                    let _ = self
+                        .runtime
+                        .set_subagent_enabled(app, &self.conns, &agent_id, true)
+                        .await;
+                } else {
+                    self.runtime.emit_subagents_sync(app, &self.conns).await;
+                }
                 let _ = app.emit("conn:activated", json!({ "kind": "redis", "session": session_info }));
                 ToolResult::success(json!({
                     "activated": true,
                     "kind": "redis",
                     "serverId": cfg.id,
+                    "agentId": agent_id,
+                    "agentEnabled": self.runtime.is_agent_enabled(&agent_id),
                     "target": target_display,
                 }))
             }
@@ -881,11 +892,22 @@ impl AgentTool for ConnActivateTool {
                     "database": cfg.postgres_database,
                     "connected": true,
                 });
+                let agent_id = format!("postgres:{}", cfg.id);
+                if enable_subagent {
+                    let _ = self
+                        .runtime
+                        .set_subagent_enabled(app, &self.conns, &agent_id, true)
+                        .await;
+                } else {
+                    self.runtime.emit_subagents_sync(app, &self.conns).await;
+                }
                 let _ = app.emit("conn:activated", json!({ "kind": "postgres", "session": session_info }));
                 ToolResult::success(json!({
                     "activated": true,
                     "kind": "postgres",
                     "serverId": cfg.id,
+                    "agentId": agent_id,
+                    "agentEnabled": self.runtime.is_agent_enabled(&agent_id),
                     "target": target_display,
                 }))
             }
@@ -902,11 +924,22 @@ impl AgentTool for ConnActivateTool {
                     "database": cfg.mongo_database,
                     "connected": true,
                 });
+                let agent_id = format!("mongo:{}", cfg.id);
+                if enable_subagent {
+                    let _ = self
+                        .runtime
+                        .set_subagent_enabled(app, &self.conns, &agent_id, true)
+                        .await;
+                } else {
+                    self.runtime.emit_subagents_sync(app, &self.conns).await;
+                }
                 let _ = app.emit("conn:activated", json!({ "kind": "mongo", "session": session_info }));
                 ToolResult::success(json!({
                     "activated": true,
                     "kind": "mongo",
                     "serverId": cfg.id,
+                    "agentId": agent_id,
+                    "agentEnabled": self.runtime.is_agent_enabled(&agent_id),
                     "target": target_display,
                 }))
             }
@@ -927,12 +960,10 @@ impl AgentTool for ConnActivateTool {
                 if enable_subagent {
                     let _ = self
                         .runtime
-                        .set_subagent_enabled(app, &self.conns.ssh, &self.conns.mysql, &self.conns.docker, &agent_id, true)
+                        .set_subagent_enabled(app, &self.conns, &agent_id, true)
                         .await;
                 } else {
-                    self.runtime
-                        .emit_subagents_sync(app, &self.conns.ssh, &self.conns.mysql, &self.conns.docker)
-                        .await;
+                    self.runtime.emit_subagents_sync(app, &self.conns).await;
                 }
                 let _ = app.emit("conn:activated", json!({ "kind": "docker", "session": session_info }));
                 ToolResult::success(json!({
@@ -957,11 +988,22 @@ impl AgentTool for ConnActivateTool {
                     "namespace": client.default_namespace,
                     "connected": true,
                 });
+                let agent_id = format!("k8s:{}", cfg.id);
+                if enable_subagent {
+                    let _ = self
+                        .runtime
+                        .set_subagent_enabled(app, &self.conns, &agent_id, true)
+                        .await;
+                } else {
+                    self.runtime.emit_subagents_sync(app, &self.conns).await;
+                }
                 let _ = app.emit("conn:activated", json!({ "kind": "k8s", "session": session_info }));
                 ToolResult::success(json!({
                     "activated": true,
                     "kind": "k8s",
                     "serverId": cfg.id,
+                    "agentId": agent_id,
+                    "agentEnabled": self.runtime.is_agent_enabled(&agent_id),
                     "target": target_display,
                 }))
             }

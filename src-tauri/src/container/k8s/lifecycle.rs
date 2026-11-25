@@ -6,7 +6,11 @@ use serde_json::Value;
 use tauri::State;
 
 #[tauri::command]
-pub async fn k8s_connect(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+pub async fn k8s_connect(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<bool, String> {
     let cfg = state
         .store
         .get(&id)
@@ -16,13 +20,27 @@ pub async fn k8s_connect(state: State<'_, AppState>, id: String) -> Result<bool,
         cfg.id, cfg.name
     ));
     state.k8s.connect(cfg).await?;
+    state
+        .agent
+        .emit_subagents_sync(&app, &state.conn_managers())
+        .await;
     Ok(true)
 }
 
 #[tauri::command]
-pub async fn k8s_close(state: State<'_, AppState>, id: String) -> Result<(), String> {
+pub async fn k8s_close(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
     storage::log_info(format!("关闭 K8s 连接: ServerID={}", id));
-    state.k8s.disconnect(&id).await
+    state.k8s.disconnect(&id).await?;
+    state.agent.on_proto_disconnected(&app, "k8s", &id).await;
+    state
+        .agent
+        .emit_subagents_sync(&app, &state.conn_managers())
+        .await;
+    Ok(())
 }
 
 #[tauri::command]
