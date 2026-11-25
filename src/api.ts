@@ -71,6 +71,8 @@ import type {
     K8sApplyResult,
     K8sOrchestrationRecord,
     K8sDeleteResult,
+    K8sAiGenerateYamlReq,
+    K8sAiYamlResult,
     AppVersionInfo,
     UpdateCheckResult,
     ConfigIOResult,
@@ -1641,6 +1643,10 @@ export const API = {
         }).then((r) => r || []),
     k8sDeleteOrchestrationRecordOnly: (recordId: string): Promise<void> =>
         invoke<void>('k8s_delete_orchestration_record_only', { recordId }),
+    k8sAiGenerateYaml: (req: K8sAiGenerateYamlReq): Promise<K8sAiYamlResult> =>
+        invoke<K8sAiYamlResult>('k8s_ai_generate_yaml', { req }),
+    k8sAiCancelYaml: (requestId: string): Promise<void> =>
+        invoke<void>('k8s_ai_cancel_yaml', { requestId }),
 
     // 11. AI Agent (Multi-Layer Orchestration)
     agentGetStatus: (): Promise<AgentStatusInfo> =>

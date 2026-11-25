@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import {
   Table,
   Space,
@@ -34,9 +34,12 @@ import {
   MoreHorizontal,
   Search,
   ExternalLink,
+  Sparkles,
+  Undo2,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
+import K8sYamlAiPanel from './components/K8sYamlAiPanel'
 import { API } from '@/api'
 import { copyText } from '@/utils'
 import type { K8sOrchestrationRecord } from '@/types'
@@ -102,6 +105,47 @@ export default function YamlTab({ serverId, currentNamespace, onNavigateToResour
   const [formName, setFormName] = useState('')
   const [formYaml, setFormYaml] = useState('')
   const [saving, setSaving] = useState(false)
+  const [aiPanelOpen, setAiPanelOpen] = useState(false)
+  const [aiGenerating, setAiGenerating] = useState(false)
+  const [preAiSnapshot, setPreAiSnapshot] = useState<{
+    formYaml: string
+    formName: string
+  } | null>(null)
+
+  const defaultTargetNs =
+    currentNamespace && currentNamespace !== '_all' ? currentNamespace : 'default'
+
+  const hasCustomYaml = useMemo(() => {
+    const trimmed = formYaml.trim()
+    return Boolean(
+      currentRecord ||
+        (trimmed && trimmed !== DEFAULT_ORCHESTRATION_TEMPLATE(defaultTargetNs).trim())
+    )
+  }, [currentRecord, formYaml, defaultTargetNs])
+
+  const handleAiBeginGenerate = useCallback(() => {
+    setPreAiSnapshot({ formYaml, formName })
+    const canAutoRename = !currentRecord && !formName.trim()
+    return { canAutoRename }
+  }, [formYaml, formName, currentRecord])
+
+  const handleAiStreamUpdate = useCallback(
+    (nextYaml: string, nextStackName?: string, canAutoRename?: boolean) => {
+      setFormYaml(nextYaml)
+      if (canAutoRename && nextStackName) {
+        setFormName(nextStackName)
+      }
+    },
+    []
+  )
+
+  const handleUndoAi = () => {
+    if (!preAiSnapshot || aiGenerating) return
+    setFormYaml(preAiSnapshot.formYaml)
+    setFormName(preAiSnapshot.formName)
+    setPreAiSnapshot(null)
+    message.info(t('k8s:yaml.aiUndoSuccess', { defaultValue: '已回退至 AI 生成前的内容' }))
+  }
 
   // 下线资源二次确认模态框
   const [offlineModal, setOfflineModal] = useState<{
@@ -160,6 +204,9 @@ export default function YamlTab({ serverId, currentNamespace, onNavigateToResour
     setFormName('')
     const targetNs = currentNamespace && currentNamespace !== '_all' ? currentNamespace : 'default'
     setFormYaml(DEFAULT_ORCHESTRATION_TEMPLATE(targetNs))
+    setAiPanelOpen(false)
+    setAiGenerating(false)
+    setPreAiSnapshot(null)
     setDrawerOpen(true)
   }
 
@@ -168,6 +215,9 @@ export default function YamlTab({ serverId, currentNamespace, onNavigateToResour
     setCurrentRecord(rec)
     setFormName(rec.name)
     setFormYaml(rec.yamlContent || '')
+    setAiPanelOpen(false)
+    setAiGenerating(false)
+    setPreAiSnapshot(null)
     setDrawerOpen(true)
   }
 
@@ -665,12 +715,13 @@ export default function YamlTab({ serverId, currentNamespace, onNavigateToResour
         }
         width={860}
         open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
+        onClose={() => !saving && !aiGenerating && setDrawerOpen(false)}
         extra={
           <Space size={8}>
             <Button
               size="small"
               icon={<RotateCcw size={12} />}
+              disabled={saving || aiGenerating}
               onClick={() => setFormYaml('')}
             >
               {t('common:clear')}
@@ -694,13 +745,14 @@ export default function YamlTab({ serverId, currentNamespace, onNavigateToResour
         }
         footer={
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, padding: '6px 0' }}>
-            <Button onClick={() => setDrawerOpen(false)} disabled={saving}>
+            <Button onClick={() => setDrawerOpen(false)} disabled={saving || aiGenerating}>
               {t('common:cancel')}
             </Button>
             <Button
               type="primary"
               icon={<Play size={13} />}
               loading={saving}
+              disabled={aiGenerating}
               style={{
                 background: 'var(--ok, #52c41a)',
                 borderColor: 'var(--ok, #52c41a)',
@@ -731,9 +783,51 @@ export default function YamlTab({ serverId, currentNamespace, onNavigateToResour
 
           {/* YAML 编辑器 */}
           <div style={{ flex: 1, minHeight: 480, display: 'flex', flexDirection: 'column' }}>
-            <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 6 }}>
-              {t('k8s:yaml.yamlFileRequired')}<span style={{ color: 'var(--danger, #ff4d4f)' }}>*</span>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: 6,
+              }}
+            >
+              <span style={{ fontSize: 13, fontWeight: 500 }}>
+                {t('k8s:yaml.yamlFileRequired')}<span style={{ color: 'var(--danger, #ff4d4f)' }}>*</span>
+              </span>
+              <Space size={8}>
+                {preAiSnapshot && !aiGenerating && (
+                  <Button
+                    size="small"
+                    icon={<Undo2 size={12} />}
+                    onClick={handleUndoAi}
+                  >
+                    {t('k8s:yaml.aiUndoBtn', { defaultValue: '回退生成前内容' })}
+                  </Button>
+                )}
+                <Button
+                  size="small"
+                  type={aiPanelOpen ? 'primary' : 'default'}
+                  ghost={aiPanelOpen}
+                  icon={<Sparkles size={12} />}
+                  disabled={saving || aiGenerating}
+                  onClick={() => setAiPanelOpen((v) => !v)}
+                >
+                  {t('k8s:yaml.aiGenerateBtn')}
+                </Button>
+              </Space>
             </div>
+            <K8sYamlAiPanel
+              open={aiPanelOpen}
+              serverId={serverId}
+              initialNamespace={defaultTargetNs}
+              hasCustomYaml={hasCustomYaml}
+              currentYaml={formYaml}
+              currentName={formName}
+              onBeginGenerate={handleAiBeginGenerate}
+              onStreamUpdate={handleAiStreamUpdate}
+              onGeneratingChange={setAiGenerating}
+              onClose={() => setAiPanelOpen(false)}
+            />
             <CodeEditor
               value={formYaml}
               onChange={setFormYaml}

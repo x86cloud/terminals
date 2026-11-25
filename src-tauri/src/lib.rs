@@ -540,6 +540,8 @@ pub fn run() {
             k8s::k8s_apply_orchestration,
             k8s::k8s_offline_orchestration,
             k8s::k8s_delete_orchestration_record_only,
+            k8s::k8s_ai_generate_yaml,
+            k8s::k8s_ai_cancel_yaml,
             // 11. AI Agent (Multi-Layer Orchestration)
             agent::agent_get_status,
             agent::agent_chat_send,

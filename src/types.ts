@@ -1592,6 +1592,25 @@ export interface K8sDeleteResult {
     message?: string
 }
 
+export interface K8sAiGenerateYamlReq {
+    requestId: string
+    serverId: string
+    namespace: string
+    prompt: string
+    selectedKinds: string[]
+    selectedConfigMaps: string[]
+    selectedSecrets: string[]
+    selectedPvcs: string[]
+    mode: 'create' | 'modify'
+    currentYaml: string
+    currentName: string
+}
+
+export interface K8sAiYamlResult {
+    stackName: string
+    yamlContent: string
+}
+
 export interface AppVersionInfo {
     version: string
     gitCommit: string
