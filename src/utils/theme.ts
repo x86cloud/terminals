@@ -9,6 +9,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     dbDefaultLimit: '50',
     globalFontFamily: 'system',
     closeAction: 'ask',
+    tabWindowCloseAction: 'restore',
     language: 'system',
 }
 

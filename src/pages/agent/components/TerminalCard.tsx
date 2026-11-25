@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronRight, Copy, Check, Terminal } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { copyText } from '@/utils'
@@ -24,8 +24,14 @@ export default function TerminalCard({
     status,
 }: Props) {
     const { t } = useTranslation('agent')
-    const [open, setOpen] = useState(true)
+    const [open, setOpen] = useState(status === 'running')
     const [copied, setCopied] = useState(false)
+
+    useEffect(() => {
+        if (status === 'running') {
+            setOpen(true)
+        }
+    }, [status])
 
     const badgeClass =
         status === 'running'

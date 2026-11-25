@@ -584,7 +584,7 @@ impl SshManager {
                         .await;
                     app_state
                         .agent
-                        .emit_subagents_sync(&app_clone, &app_state.ssh, &app_state.mysql)
+                        .emit_subagents_sync(&app_clone, &app_state.ssh, &app_state.mysql, &app_state.docker)
                         .await;
                 }
             }
@@ -741,9 +741,7 @@ impl SshManager {
             let mut guard = s.buf_state.lock().map_err(|e| e.to_string())?;
             guard.attached = true;
             if !guard.buffer.is_empty() {
-                let encoded = BASE64.encode(&guard.buffer);
-                guard.buffer.clear();
-                Some(encoded)
+                Some(BASE64.encode(&guard.buffer))
             } else {
                 None
             }
@@ -1253,16 +1251,19 @@ pub fn emit_or_buffer_terminal_data(
         return;
     }
     let attached = if let Ok(mut guard) = buf_state.lock() {
-        if !guard.attached {
-            if guard.buffer.len() < MAX_TERMINAL_BUFFER {
-                let remaining = MAX_TERMINAL_BUFFER - guard.buffer.len();
-                let slice = &data[..data.len().min(remaining)];
-                guard.buffer.extend_from_slice(slice);
-            }
-            false
+        if data.len() >= MAX_TERMINAL_BUFFER {
+            guard.buffer.clear();
+            guard
+                .buffer
+                .extend_from_slice(&data[data.len() - MAX_TERMINAL_BUFFER..]);
         } else {
-            true
+            if guard.buffer.len() + data.len() > MAX_TERMINAL_BUFFER {
+                let excess = (guard.buffer.len() + data.len()) - MAX_TERMINAL_BUFFER;
+                guard.buffer.drain(0..excess);
+            }
+            guard.buffer.extend_from_slice(data);
         }
+        guard.attached
     } else {
         true
     };

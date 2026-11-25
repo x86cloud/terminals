@@ -92,7 +92,11 @@ export default function ApprovalCard({
                                     ? t('approval.connCreatePendingTitle')
                                     : approvalKind === 'conn_activate'
                                       ? t('approval.connActivatePendingTitle')
-                                      : t('approval.pendingTitle')
+                                      : approvalKind === 'docker_exec'
+                                        ? t('approval.dockerExecPendingTitle')
+                                        : approvalKind === 'docker_compose'
+                                          ? t('approval.dockerComposePendingTitle')
+                                          : t('approval.pendingTitle')
                             : resolvedLabel}
                     </span>
                 </div>
@@ -126,6 +130,25 @@ export default function ApprovalCard({
                     {preview !== undefined && preview !== '' && (
                         <pre className={s.approvalPreview}>{preview}</pre>
                     )}
+                </>
+            ) : approvalKind === 'docker_compose' ? (
+                <>
+                    <div className={s.approvalCmd}>{command}</div>
+                    {filePath && (
+                        <div className={s.approvalFileMeta}>
+                            <span>Project: {filePath}</span>
+                        </div>
+                    )}
+                    {preview !== undefined && preview !== '' && (
+                        <pre className={s.approvalPreview}>
+                            {preview}
+                            {previewTruncated ? '\n...' : ''}
+                        </pre>
+                    )}
+                </>
+            ) : approvalKind === 'docker_exec' ? (
+                <>
+                    <div className={s.approvalCmd}>{`docker exec ${filePath ? `[${filePath}] ` : ''}${command}`}</div>
                 </>
             ) : (
                 command && (

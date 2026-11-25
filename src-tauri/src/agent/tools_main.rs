@@ -1,8 +1,10 @@
 use crate::agent::model::ModelProfile;
-use crate::agent::sub_agent::{execute_subagent_task, MysqlSubAgent, SshSubAgent, SubAgent};
+use crate::agent::sub_agent::{execute_subagent_task, DockerSubAgent, MysqlSubAgent, SshSubAgent, SubAgent};
 use crate::agent::tool::{AgentTool, ToolCtx, ToolResult};
 use crate::agent::types::{emit_agent_event, PlanStep, StepNode, SubAgentReport};
 use crate::agent::AgentRuntime;
+use crate::container::docker::manager::DockerManager;
+use crate::core::Store;
 use crate::db::mysql::MysqlManager;
 use crate::ssh::SshManager;
 use async_trait::async_trait;
@@ -19,6 +21,7 @@ pub struct ListAgentsTool {
     pub runtime: Arc<AgentRuntime>,
     pub ssh: Arc<SshManager>,
     pub mysql: Arc<MysqlManager>,
+    pub docker: Arc<DockerManager>,
 }
 
 #[async_trait]
@@ -28,7 +31,7 @@ impl AgentTool for ListAgentsTool {
     }
 
     fn description(&self) -> &str {
-        "List currently enabled and online sub-agents that can be dispatched (including SSH hosts and MySQL instances with names, endpoints, OS/version info, and status)."
+        "List currently enabled and online sub-agents that can be dispatched (including SSH hosts, MySQL instances, and Docker containers with names, endpoints, OS/version info, and status)."
     }
 
     fn parameters_schema(&self) -> Value {
@@ -43,7 +46,7 @@ impl AgentTool for ListAgentsTool {
     }
 
     async fn execute(&self, _ctx: &ToolCtx, _arguments: &str) -> ToolResult {
-        let all = self.runtime.list_subagents(&self.ssh, &self.mysql).await;
+        let all = self.runtime.list_subagents(&self.ssh, &self.mysql, &self.docker).await;
         let enabled: Vec<_> = all.into_iter().filter(|a| a.enabled).collect();
         ToolResult::success(json!({
             "count": enabled.len(),
@@ -60,6 +63,8 @@ pub struct DispatchTaskTool {
     pub runtime: Arc<AgentRuntime>,
     pub ssh: Arc<SshManager>,
     pub mysql: Arc<MysqlManager>,
+    pub docker: Arc<DockerManager>,
+    pub store: Arc<Store>,
     pub main_profile: ModelProfile,
     pub sub_profile: ModelProfile,
     pub user_goal: String,
@@ -154,7 +159,7 @@ impl AgentTool for DispatchTaskTool {
             ));
         }
 
-        let all = self.runtime.list_subagents(&self.ssh, &self.mysql).await;
+        let all = self.runtime.list_subagents(&self.ssh, &self.mysql, &self.docker).await;
         let Some(agent_info) = all.into_iter().find(|a| a.agent_id == agent_id) else {
             return ToolResult::err(format!("子 Agent {} 不在线或连接已断开", agent_id));
         };
@@ -225,6 +230,28 @@ impl AgentTool for DispatchTaskTool {
                 self.user_goal.clone(),
                 self.plan_summary.clone(),
             ))
+        } else if let Some(sid) = agent_id.strip_prefix("mysql:") {
+            Box::new(MysqlSubAgent::new(
+                sid.to_string(),
+                agent_info.clone(),
+                self.mysql.clone(),
+                self.runtime.clone(),
+                self.main_profile.clone(),
+                self.user_goal.clone(),
+                self.plan_summary.clone(),
+            ))
+        } else if let Some(sid) = agent_id.strip_prefix("docker:") {
+            Box::new(DockerSubAgent::new(
+                sid.to_string(),
+                agent_info.clone(),
+                self.docker.clone(),
+                self.store.clone(),
+                self.runtime.clone(),
+                self.main_profile.clone(),
+                self.user_goal.clone(),
+                self.plan_summary.clone(),
+                ctx.app.clone(),
+            ))
         } else {
             let sid = agent_id.strip_prefix("mysql:").unwrap_or(&agent_info.session_id);
             Box::new(MysqlSubAgent::new(
@@ -244,6 +271,7 @@ impl AgentTool for DispatchTaskTool {
             &self.runtime,
             &self.ssh,
             &self.mysql,
+            &self.docker,
             ctx.app.clone(),
             &ctx.conversation_id,
             &sub_run_id,

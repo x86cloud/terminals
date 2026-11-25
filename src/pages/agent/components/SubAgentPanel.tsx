@@ -15,7 +15,6 @@ const COMING_PROTOCOLS: Array<{ kind: ConnType; label: string }> = [
     { kind: 'redis', label: 'Redis Agent' },
     { kind: 'postgres', label: 'PostgreSQL Agent' },
     { kind: 'mongo', label: 'MongoDB Agent' },
-    { kind: 'docker', label: 'Docker Agent' },
     { kind: 'k8s', label: 'Kubernetes Agent' },
 ]
 
@@ -76,9 +75,9 @@ export default function SubAgentPanel({ subagents, onToggle, onCollapse }: Props
                                             </div>
                                             <span
                                                 className={s.subItemHost}
-                                                title={`${agent.user}@${agent.host}:${agent.port}`}
+                                                title={agent.user ? `${agent.user}@${agent.host}:${agent.port}` : `${agent.host}${agent.port ? `:${agent.port}` : ''}`}
                                             >
-                                                {agent.user}@{agent.host}:{agent.port}
+                                                {agent.user ? `${agent.user}@` : ''}{agent.host}{agent.port ? `:${agent.port}` : ''}
                                             </span>
                                             {agent.osInfo && (
                                                 <span className={s.subItemStatusText} title={agent.osInfo}>

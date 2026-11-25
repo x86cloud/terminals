@@ -20,7 +20,9 @@
     "windowSectionTitle": "系统与窗口行为",
     "windowSectionDesc": "控制窗口关闭、最小化与后台驻留行为。",
     "closeActionTitle": "关闭主窗口时",
-    "closeActionDesc": "设置点击标题栏右上角关闭按钮或快捷键时的默认响应行为"
+    "closeActionDesc": "设置点击标题栏右上角关闭按钮或快捷键时的默认响应行为",
+    "tabWindowCloseActionTitle": "关闭独立子窗口时",
+    "tabWindowCloseActionDesc": "设置关闭由 Tab 拆出的独立子窗口时，还原回主窗口标签页还是直接关闭并断开连接"
   },
   "options": {
     "lang": {
@@ -45,6 +47,10 @@
       "ask": "每次询问 (Ask Every Time)",
       "minimize": "最小化到系统托盘，后台运行",
       "quit": "直接退出程序 (Exit App)"
+    },
+    "tabWindowCloseAction": {
+      "restore": "还原回主窗口标签页",
+      "close": "关闭窗口并断开连接"
     }
   },
   "aiAgent": {

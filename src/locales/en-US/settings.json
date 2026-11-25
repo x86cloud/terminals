@@ -20,7 +20,9 @@
     "windowSectionTitle": "System & Window Behavior",
     "windowSectionDesc": "Control window close, minimize, and background running behavior.",
     "closeActionTitle": "When Closing Main Window",
-    "closeActionDesc": "Action when clicking the close button or pressing close shortcut"
+    "closeActionDesc": "Action when clicking the close button or pressing close shortcut",
+    "tabWindowCloseActionTitle": "When Closing Detached Tab Window",
+    "tabWindowCloseActionDesc": "Choose whether closing a detached tab window restores it back to a main window tab or disconnects it"
   },
   "options": {
     "lang": {
@@ -45,6 +47,10 @@
       "ask": "Ask Every Time",
       "minimize": "Minimize to system tray, run in background",
       "quit": "Quit Application"
+    },
+    "tabWindowCloseAction": {
+      "restore": "Restore to Main Window Tab",
+      "close": "Close Window & Disconnect"
     }
   },
   "aiAgent": {

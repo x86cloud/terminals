@@ -188,9 +188,27 @@ export async function disconnectHelper(kind: ConnType, id: string): Promise<void
     }
 }
 
+export function getTabKey(kind: string, id?: string | null): string {
+    if (kind === 'devtools' || kind === 'api' || kind === 'agent' || kind === 'wiki') {
+        return kind
+    }
+    return `${kind}:${id || ''}`
+}
+
+export function getDetachedWindowLabel(kind: string, id?: string | null): string {
+    const raw = getTabKey(kind, id)
+    const safe = raw.replace(/[^a-zA-Z0-9_-]/g, '_')
+    return `tab-${safe}`
+}
+
+export function getDetachedSessionStorageKey(kind: string, id?: string | null): string {
+    return `xt_detached_session_${getTabKey(kind, id)}`
+}
+
 export function getAllOpenTabs(
     sessions: SessionsState,
-    tools: ToolsState
+    tools: ToolsState,
+    detachedKeys?: Set<string>
 ): ActiveTarget[] {
     const openTabs: ActiveTarget[] = []
     if (tools.agent.open) openTabs.push({ kind: 'agent', id: null })
@@ -199,13 +217,14 @@ export function getAllOpenTabs(
         const sList = sessions[k]
         if (sList && sList.length) {
             for (const s of sList) {
+                if (detachedKeys?.has(getTabKey(k, s.id))) continue
                 openTabs.push({ kind: k, id: s.id })
             }
         }
     }
-    if (tools.devtools.open) openTabs.push({ kind: 'devtools', id: null })
-    if (tools.api.open) openTabs.push({ kind: 'api', id: null })
-    if (tools.wiki.open) openTabs.push({ kind: 'wiki', id: null })
+    if (tools.devtools.open && !detachedKeys?.has('devtools')) openTabs.push({ kind: 'devtools', id: null })
+    if (tools.api.open && !detachedKeys?.has('api')) openTabs.push({ kind: 'api', id: null })
+    if (tools.wiki.open && !detachedKeys?.has('wiki')) openTabs.push({ kind: 'wiki', id: null })
     return openTabs
 }
 

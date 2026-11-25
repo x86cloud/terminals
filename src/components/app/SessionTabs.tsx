@@ -9,7 +9,16 @@ import s from './SessionTabs.module.less'
 
 export default function SessionTabs() {
     const { t } = useTranslation('sidebar')
-    const { sessions, tools, activeTarget, activateTab, closeSession, closeTool } = useSession()
+    const {
+        sessions,
+        tools,
+        activeTarget,
+        detachedKeys,
+        activateTab,
+        closeSession,
+        closeTool,
+        detachTab,
+    } = useSession()
 
     const activeKey = useMemo(() => {
         if (!activeTarget) return ''
@@ -31,10 +40,12 @@ export default function SessionTabs() {
                 dotOn: tools.agent.awaitingApproval,
                 dotStatus: tools.agent.awaitingApproval ? 'reconnecting' : undefined,
                 closable: false,
+                detachable: false,
             })
         }
 
         sessions.ssh.forEach((s) => {
+            if (detachedKeys.has(`ssh:${s.id}`)) return
             const dotStatus =
                 s.reconnectState ?? (s.connected ? 'connected' : 'disconnected')
             list.push({
@@ -44,118 +55,138 @@ export default function SessionTabs() {
                 dotOn: s.connected,
                 dotStatus,
                 closable: true,
+                detachable: true,
             })
         })
 
         sessions.docker.forEach((s) => {
+            if (detachedKeys.has(`docker:${s.id}`)) return
             list.push({
                 key: `docker:${s.id}`,
                 label: s.title,
                 icon: <ClientIcon kind="docker" size={14} />,
                 dotOn: s.connected,
                 closable: true,
+                detachable: true,
             })
         })
 
         sessions.k8s.forEach((s) => {
+            if (detachedKeys.has(`k8s:${s.id}`)) return
             list.push({
                 key: `k8s:${s.id}`,
                 label: s.title,
                 icon: <ClientIcon kind="k8s" size={14} />,
                 dotOn: s.connected,
                 closable: true,
+                detachable: true,
             })
         })
 
         sessions.redis.forEach((s) => {
+            if (detachedKeys.has(`redis:${s.id}`)) return
             list.push({
                 key: `redis:${s.id}`,
                 label: `${s.title} · DB${s.db}`,
                 icon: <ClientIcon kind="redis" size={14} />,
                 dotOn: true,
                 closable: true,
+                detachable: true,
             })
         })
 
         sessions.mysql.forEach((s) => {
+            if (detachedKeys.has(`mysql:${s.id}`)) return
             list.push({
                 key: `mysql:${s.id}`,
                 label: s.database ? `${s.title} · ${s.database}` : s.title,
                 icon: <ClientIcon kind="mysql" size={14} />,
                 dotOn: true,
                 closable: true,
+                detachable: true,
             })
         })
 
         sessions.postgres.forEach((s) => {
+            if (detachedKeys.has(`postgres:${s.id}`)) return
             list.push({
                 key: `postgres:${s.id}`,
                 label: s.database ? `${s.title} · ${s.database}` : s.title,
                 icon: <ClientIcon kind="postgres" size={14} />,
                 dotOn: true,
                 closable: true,
+                detachable: true,
             })
         })
 
         sessions.mqtt.forEach((s) => {
+            if (detachedKeys.has(`mqtt:${s.id}`)) return
             list.push({
                 key: `mqtt:${s.id}`,
                 label: s.title || `${s.host}:${s.port}`,
                 icon: <ClientIcon kind="mqtt" size={14} />,
                 dotOn: true,
                 closable: true,
+                detachable: true,
             })
         })
 
         sessions.mongo.forEach((s) => {
+            if (detachedKeys.has(`mongo:${s.id}`)) return
             list.push({
                 key: `mongo:${s.id}`,
                 label: s.database ? `${s.title} · ${s.database}` : s.title,
                 icon: <ClientIcon kind="mongo" size={14} />,
                 dotOn: true,
                 closable: true,
+                detachable: true,
             })
         })
 
         sessions.sqlite.forEach((s) => {
+            if (detachedKeys.has(`sqlite:${s.id}`)) return
             list.push({
                 key: `sqlite:${s.id}`,
                 label: s.title,
                 icon: <ClientIcon kind="sqlite" size={14} />,
                 dotOn: true,
                 closable: true,
+                detachable: true,
             })
         })
 
-        if (tools.devtools.open) {
+        if (tools.devtools.open && !detachedKeys.has('devtools')) {
             list.push({
                 key: 'devtools',
                 label: t('tools.devTools', '开发工具'),
                 icon: <BarChart2 size={13} />,
                 closable: true,
+                detachable: true,
             })
         }
 
-        if (tools.api.open) {
+        if (tools.api.open && !detachedKeys.has('api')) {
             list.push({
                 key: 'api',
                 label: t('tools.apiDebug', 'API 调试'),
                 icon: <LinkIcon size={13} />,
                 closable: true,
+                detachable: true,
             })
         }
 
-        if (tools.wiki.open) {
+        if (tools.wiki.open && !detachedKeys.has('wiki')) {
             list.push({
                 key: 'wiki',
                 label: t('tools.wiki', '知识库'),
                 icon: <BookOpen size={13} />,
                 closable: true,
+                detachable: true,
             })
         }
 
         return list
-    }, [sessions, tools, t])
+    }, [sessions, tools, detachedKeys, t])
 
     const handleChange = (key: string) => {
         if (key === 'devtools') {
@@ -208,6 +239,20 @@ export default function SessionTabs() {
         }
     }
 
+    const handleDetach = (key: string, pos?: { screenX: number; screenY: number }) => {
+        if (key === 'agent') return
+        if (key === 'devtools' || key === 'api' || key === 'wiki') {
+            void detachTab(key, null, pos)
+            return
+        }
+        const colonIdx = key.indexOf(':')
+        if (colonIdx > 0) {
+            const kind = key.slice(0, colonIdx) as ConnType
+            const id = key.slice(colonIdx + 1)
+            void detachTab(kind, id, pos)
+        }
+    }
+
     if (items.length === 0) {
         return null
     }
@@ -219,6 +264,7 @@ export default function SessionTabs() {
                 activeKey={activeKey}
                 onChange={handleChange}
                 onClose={handleClose}
+                onDetach={handleDetach}
                 size="middle"
             />
         </div>

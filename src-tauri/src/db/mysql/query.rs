@@ -30,7 +30,7 @@ pub async fn mysql_connect(
     storage::log_info(format!("MySQL 连接成功: ServerID={}", server_id));
     state
         .agent
-        .emit_subagents_sync(&app, &state.ssh, &state.mysql)
+        .emit_subagents_sync(&app, &state.ssh, &state.mysql, &state.docker)
         .await;
 
     Ok(MysqlSessionInfo {
@@ -61,7 +61,7 @@ pub async fn mysql_close(
     state.agent.on_mysql_disconnected(&app, &server_id).await;
     state
         .agent
-        .emit_subagents_sync(&app, &state.ssh, &state.mysql)
+        .emit_subagents_sync(&app, &state.ssh, &state.mysql, &state.docker)
         .await;
     Ok(())
 }

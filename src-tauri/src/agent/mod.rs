@@ -7,6 +7,7 @@ pub mod sub_agent;
 pub mod tool;
 pub mod tools;
 pub mod tools_conn;
+pub mod tools_docker;
 pub mod tools_local;
 pub mod tools_main;
 pub mod tools_mysql;
@@ -24,6 +25,7 @@ pub use types::{
     SubAgentReport,
 };
 
+use crate::container::docker::manager::DockerManager;
 use crate::core::{AiModelItem, AppSettings};
 use crate::db::mysql::MysqlManager;
 use crate::ssh::SshManager;
@@ -457,9 +459,11 @@ impl AgentRuntime {
         &self,
         ssh: &SshManager,
         mysql: &MysqlManager,
+        docker: &DockerManager,
     ) -> Vec<SubAgentInfo> {
         let sessions = ssh.list_sessions().await;
         let mysql_sessions = mysql.list_sessions().await;
+        let docker_conns = docker.list_connections().await;
         let probed_map = self
             .probed_os
             .read()
@@ -531,6 +535,34 @@ impl AgentRuntime {
                 status,
             });
         }
+        for d in docker_conns {
+            let id = d.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if id.is_empty() {
+                continue;
+            }
+            let name = d.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).unwrap_or(&id).to_string();
+            let target = d.get("target").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let agent_id = format!("docker:{}", id);
+            let enabled = self.is_agent_enabled(&agent_id);
+            let status = self.compute_agent_status(&agent_id);
+            let os_info = probed_map
+                .get(&agent_id)
+                .or_else(|| probed_map.get(&id))
+                .cloned()
+                .unwrap_or_default();
+            out.push(SubAgentInfo {
+                agent_id,
+                session_id: id,
+                kind: "docker".to_string(),
+                name,
+                user: "root".to_string(),
+                host: if target.is_empty() { "docker".to_string() } else { target },
+                port: 0,
+                os_info,
+                enabled,
+                status,
+            });
+        }
         out
     }
 
@@ -539,8 +571,9 @@ impl AgentRuntime {
         app: &AppHandle,
         ssh: &SshManager,
         mysql: &MysqlManager,
+        docker: &DockerManager,
     ) {
-        let list = self.list_subagents(ssh, mysql).await;
+        let list = self.list_subagents(ssh, mysql, docker).await;
         emit_agent_event(
             Some(app),
             "",
@@ -557,6 +590,7 @@ impl AgentRuntime {
         app: &AppHandle,
         ssh: &SshManager,
         mysql: &MysqlManager,
+        docker: &DockerManager,
         agent_id: &str,
         enabled: bool,
     ) -> Result<Vec<SubAgentInfo>, String> {
@@ -570,7 +604,7 @@ impl AgentRuntime {
         if !enabled {
             self.cancel_agent_tasks(agent_id);
         }
-        let list = self.list_subagents(ssh, mysql).await;
+        let list = self.list_subagents(ssh, mysql, docker).await;
         let status = self.compute_agent_status(agent_id);
         emit_agent_event(
             Some(app),
@@ -609,6 +643,39 @@ impl AgentRuntime {
         }
         if let Ok(mut guard) = self.probed_os.write() {
             guard.remove(session_id);
+            guard.remove(&agent_id);
+        }
+        {
+            let mut mem_guard = self.subagent_memories.lock().await;
+            mem_guard.retain(|(_, aid), _| aid != &agent_id);
+        }
+
+        emit_agent_event(
+            Some(app),
+            "",
+            "",
+            None,
+            &agent_id,
+            "subagent_status",
+            json!({
+                "agentId": agent_id,
+                "status": "offline",
+            }),
+        );
+    }
+
+    pub async fn on_docker_disconnected(&self, app: &AppHandle, server_id: &str) {
+        let agent_id = format!("docker:{}", server_id);
+        if let Ok(mut guard) = self.enabled_agents.write() {
+            guard.remove(&agent_id);
+        }
+        self.cancel_agent_tasks(&agent_id);
+
+        if let Ok(mut guard) = self.always_allow.write() {
+            guard.retain(|(_, sid, _)| !sid.starts_with(&format!("docker:{}", server_id)));
+        }
+        if let Ok(mut guard) = self.probed_os.write() {
+            guard.remove(server_id);
             guard.remove(&agent_id);
         }
         {
@@ -887,7 +954,7 @@ pub async fn agent_ask_user_respond(
 
 #[tauri::command]
 pub async fn agent_list_subagents(state: State<'_, AppState>) -> Result<Vec<SubAgentInfo>, String> {
-    Ok(state.agent.list_subagents(&state.ssh, &state.mysql).await)
+    Ok(state.agent.list_subagents(&state.ssh, &state.mysql, &state.docker).await)
 }
 
 #[tauri::command]
@@ -899,7 +966,7 @@ pub async fn agent_set_subagent_enabled(
 ) -> Result<Vec<SubAgentInfo>, String> {
     state
         .agent
-        .set_subagent_enabled(&app, &state.ssh, &state.mysql, &agent_id, enabled)
+        .set_subagent_enabled(&app, &state.ssh, &state.mysql, &state.docker, &agent_id, enabled)
         .await
 }
 

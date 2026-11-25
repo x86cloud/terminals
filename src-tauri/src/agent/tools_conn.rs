@@ -777,11 +777,11 @@ impl AgentTool for ConnActivateTool {
                 if enable_subagent {
                     let _ = self
                         .runtime
-                        .set_subagent_enabled(app, &self.conns.ssh, &self.conns.mysql, &agent_id, true)
+                        .set_subagent_enabled(app, &self.conns.ssh, &self.conns.mysql, &self.conns.docker, &agent_id, true)
                         .await;
                 } else {
                     self.runtime
-                        .emit_subagents_sync(app, &self.conns.ssh, &self.conns.mysql)
+                        .emit_subagents_sync(app, &self.conns.ssh, &self.conns.mysql, &self.conns.docker)
                         .await;
                 }
 
@@ -822,11 +822,11 @@ impl AgentTool for ConnActivateTool {
                 if enable_subagent {
                     let _ = self
                         .runtime
-                        .set_subagent_enabled(app, &self.conns.ssh, &self.conns.mysql, &agent_id, true)
+                        .set_subagent_enabled(app, &self.conns.ssh, &self.conns.mysql, &self.conns.docker, &agent_id, true)
                         .await;
                 } else {
                     self.runtime
-                        .emit_subagents_sync(app, &self.conns.ssh, &self.conns.mysql)
+                        .emit_subagents_sync(app, &self.conns.ssh, &self.conns.mysql, &self.conns.docker)
                         .await;
                 }
 
@@ -923,11 +923,24 @@ impl AgentTool for ConnActivateTool {
                     "endpointType": client.endpoint_type,
                     "connected": true,
                 });
+                let agent_id = format!("docker:{}", cfg.id);
+                if enable_subagent {
+                    let _ = self
+                        .runtime
+                        .set_subagent_enabled(app, &self.conns.ssh, &self.conns.mysql, &self.conns.docker, &agent_id, true)
+                        .await;
+                } else {
+                    self.runtime
+                        .emit_subagents_sync(app, &self.conns.ssh, &self.conns.mysql, &self.conns.docker)
+                        .await;
+                }
                 let _ = app.emit("conn:activated", json!({ "kind": "docker", "session": session_info }));
                 ToolResult::success(json!({
                     "activated": true,
                     "kind": "docker",
                     "serverId": cfg.id,
+                    "agentId": agent_id,
+                    "agentEnabled": self.runtime.is_agent_enabled(&agent_id),
                     "target": target_display,
                 }))
             }

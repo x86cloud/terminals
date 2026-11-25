@@ -6,7 +6,7 @@ use crate::storage;
 use crate::AppState;
 use chrono::Local;
 use serde::Deserialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 #[derive(Deserialize)]
 struct GitHubTagItem {
@@ -211,11 +211,85 @@ pub async fn get_app_settings(state: State<'_, AppState>) -> Result<AppSettings,
 
 #[tauri::command]
 pub async fn save_app_settings(
+    app: AppHandle,
     state: State<'_, AppState>,
     settings: AppSettings,
 ) -> Result<AppSettings, String> {
     let saved = state.store.save_settings(settings)?;
     state.agent.update_settings(saved.clone());
+    let _ = app.emit("settings:changed", &saved);
     Ok(saved)
+}
+
+#[tauri::command]
+pub async fn open_tab_window(
+    app: AppHandle,
+    window_label: String,
+    title: String,
+    url_query: String,
+    x: Option<f64>,
+    y: Option<f64>,
+    width: Option<f64>,
+    height: Option<f64>,
+) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window(&window_label) {
+        let _ = existing.show();
+        let _ = existing.unminimize();
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+
+    let url = if url_query.starts_with('?') {
+        format!("index.html{}", url_query)
+    } else if url_query.starts_with("index.html") || url_query.starts_with('/') {
+        url_query
+    } else {
+        format!("index.html?{}", url_query)
+    };
+
+    let w = width.unwrap_or(1280.0).max(720.0);
+    let h = height.unwrap_or(800.0).max(480.0);
+
+    let mut builder = tauri::WebviewWindowBuilder::new(
+        &app,
+        &window_label,
+        tauri::WebviewUrl::App(url.into()),
+    )
+    .title(&title)
+    .inner_size(w, h)
+    .min_inner_size(720.0, 480.0)
+    .decorations(false)
+    .disable_drag_drop_handler();
+
+    if let (Some(px), Some(py)) = (x, y) {
+        builder = builder.position(px, py);
+    } else {
+        builder = builder.center();
+    }
+
+    builder
+        .build()
+        .map_err(|e| format!("创建独立子窗口失败: {}", e))?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn focus_window(app: AppHandle, window_label: String) -> Result<bool, String> {
+    if let Some(win) = app.get_webview_window(&window_label) {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+pub async fn close_tab_window(app: AppHandle, window_label: String) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window(&window_label) {
+        let _ = win.destroy();
+    }
+    Ok(())
 }
 

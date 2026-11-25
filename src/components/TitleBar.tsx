@@ -12,6 +12,7 @@ import {
     Moon,
     PanelLeft,
     Languages,
+    CornerDownLeft,
 } from 'lucide-react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useTranslation } from 'react-i18next'
@@ -22,6 +23,9 @@ import s from './TitleBar.module.less'
 interface TitleBarProps {
     onOpenSettings?: () => void
     activeTitle?: string
+    titleIcon?: React.ReactNode
+    isDetachedWindow?: boolean
+    onRestoreToMain?: () => void
     themeMode?: 'light' | 'dark' | 'system'
     onToggleTheme?: () => void
     sidebarOpen?: boolean
@@ -34,6 +38,9 @@ interface TitleBarProps {
 export const TitleBar: React.FC<TitleBarProps> = ({
     onOpenSettings,
     activeTitle,
+    titleIcon,
+    isDetachedWindow = false,
+    onRestoreToMain,
     themeMode = 'dark',
     onToggleTheme,
     sidebarOpen,
@@ -164,20 +171,35 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         >
             <div className={s.left}>
                 <div className={s.logo}>
-                    <AppLogo size={18} />
+                    {isDetachedWindow && titleIcon ? titleIcon : <AppLogo size={18} />}
                 </div>
                 <div className={s.title}>
-                    xTerminal
+                    {isDetachedWindow && activeTitle ? activeTitle : 'xTerminal'}
                 </div>
             </div>
 
             <div className={s.center} data-tauri-drag-region>
-                {activeTitle && <span className={s.centerText} data-tauri-drag-region>{activeTitle}</span>}
+                {!isDetachedWindow && activeTitle && (
+                    <span className={s.centerText} data-tauri-drag-region>
+                        {activeTitle}
+                    </span>
+                )}
             </div>
 
             <div className={s.right}>
                 <div className={s.quickActions}>
-                    {handleToggleSidebar && (
+                    {isDetachedWindow && onRestoreToMain && (
+                        <Tooltip title={t('restoreToMainTab', '还原回主窗口标签页')}>
+                            <Button
+                                size="small"
+                                type="text"
+                                icon={<CornerDownLeft size={13} strokeWidth={1.8} />}
+                                onClick={onRestoreToMain}
+                            />
+                        </Tooltip>
+                    )}
+
+                    {!isDetachedWindow && handleToggleSidebar && (
                         <Tooltip title={isSidebarOpen ? t('collapseSidebar') : t('expandSidebar')}>
                             <Button
                                 size="small"

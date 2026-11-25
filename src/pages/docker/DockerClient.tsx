@@ -99,6 +99,22 @@ export default function DockerClient({ session, onClose }: Props) {
         }
     }, [session.serverId, isActive])
 
+    useEffect(() => {
+        let unlisten: (() => void) | undefined
+        import('@tauri-apps/api/event').then(({ listen }) => {
+            listen<{ serverId?: string }>('docker:mutate', (event) => {
+                if (!event.payload?.serverId || event.payload.serverId === session.serverId) {
+                    handleGlobalRefresh()
+                }
+            }).then((u) => {
+                unlisten = u
+            })
+        })
+        return () => {
+            unlisten?.()
+        }
+    }, [session.serverId, activeTab])
+
     const handleRunImage = (imageName: string) => {
         setPendingRunImage({ image: imageName, nonce: Date.now() })
         selectTab('containers')

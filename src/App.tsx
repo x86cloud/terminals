@@ -15,6 +15,7 @@ import {
     connectMqttHelper,
     connectMongoHelper,
     connectSqliteHelper,
+    getDetachedWindowLabel,
 } from '@/contexts/sessionHelpers'
 import Sidebar from '@/components/Sidebar'
 import TitleBar from '@/components/TitleBar'
@@ -24,6 +25,7 @@ import { ConfirmModal, ConfirmState } from '@/components/Modal'
 import CloseConfirmModal from '@/components/CloseConfirmModal'
 import SessionTabs from '@/components/app/SessionTabs'
 import Stage from '@/components/app/Stage'
+import DetachedWindowApp from '@/components/app/DetachedWindowApp'
 import { API, registerNativeFileDrop, subscribe, unregisterNativeFileDrop } from '@/api'
 import {
     ServerConfig,
@@ -38,6 +40,9 @@ import { useStartupUpdateCheck } from '@/utils/updater'
 import a from '@/components/App.module.less'
 
 const emptyConfirm: ConfirmState = { open: false, title: '', message: '' }
+const IS_DETACHED_WINDOW =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('detached') === '1'
 
 interface AppContentProps {
     settings: AppSettings
@@ -54,6 +59,7 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
         addSession,
         updateSession,
         closeSession,
+        isTabDetached,
         sidebarOpen,
     } = useSession()
 
@@ -395,6 +401,10 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
 
     const handleConnect = useCallback(
         async (cfg: ServerConfig) => {
+            if (cfg.type && cfg.type !== 'ssh' && isTabDetached(cfg.type, cfg.id)) {
+                await API.focusWindow(getDetachedWindowLabel(cfg.type, cfg.id))
+                return
+            }
             if (connectingRef.current.has(cfg.id)) return
             connectingRef.current.add(cfg.id)
             setConnectingId(cfg.id)
@@ -458,7 +468,7 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
                 setConnectingId(null)
             }
         },
-        [addSession, t]
+        [addSession, isTabDetached, t]
     )
 
     return (
@@ -569,8 +579,17 @@ export default function App() {
             .catch(() => {
                 /* 后端尚未就绪时保持本地缓存设置 */
             })
+        const offSettingsChanged = subscribe('settings:changed', (remote: AppSettings) => {
+            if (!alive || !remote) return
+            setCachedSettings(remote)
+            setSettings(remote)
+            applyThemeMode(remote.themeMode)
+            applyGlobalFont(remote.fontFamily)
+            void changeAppLanguage(remote.language)
+        })
         return () => {
             alive = false
+            offSettingsChanged()
         }
     }, [])
 
@@ -614,11 +633,19 @@ export default function App() {
                 <ThemeContext.Provider value={{ themeMode: settings.themeMode, isDark, toggleTheme: handleToggleTheme }}>
                     <SessionProvider>
                         <DragDropProvider>
-                            <AppContent
-                                settings={settings}
-                                onUpdateSettings={handleUpdateSettings}
-                                onToggleTheme={handleToggleTheme}
-                            />
+                            {IS_DETACHED_WINDOW ? (
+                                <DetachedWindowApp
+                                    settings={settings}
+                                    onUpdateSettings={handleUpdateSettings}
+                                    onToggleTheme={handleToggleTheme}
+                                />
+                            ) : (
+                                <AppContent
+                                    settings={settings}
+                                    onUpdateSettings={handleUpdateSettings}
+                                    onToggleTheme={handleToggleTheme}
+                                />
+                            )}
                         </DragDropProvider>
                     </SessionProvider>
                 </ThemeContext.Provider>

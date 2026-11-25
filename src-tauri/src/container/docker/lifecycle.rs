@@ -5,7 +5,7 @@ use serde_json::Value;
 use tauri::State;
 
 #[tauri::command]
-pub async fn docker_connect(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+pub async fn docker_connect(app: tauri::AppHandle, state: State<'_, AppState>, id: String) -> Result<bool, String> {
     let cfg = state
         .store
         .get(&id)
@@ -15,13 +15,17 @@ pub async fn docker_connect(state: State<'_, AppState>, id: String) -> Result<bo
         cfg.id, cfg.name
     ));
     state.docker.connect(cfg).await?;
+    state.agent.emit_subagents_sync(&app, &state.ssh, &state.mysql, &state.docker).await;
     Ok(true)
 }
 
 #[tauri::command]
-pub async fn docker_close(state: State<'_, AppState>, id: String) -> Result<(), String> {
+pub async fn docker_close(app: tauri::AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
     storage::log_info(format!("关闭 Docker 连接: ServerID={}", id));
-    state.docker.disconnect(&id).await
+    state.docker.disconnect(&id).await?;
+    state.agent.on_docker_disconnected(&app, &id).await;
+    state.agent.emit_subagents_sync(&app, &state.ssh, &state.mysql, &state.docker).await;
+    Ok(())
 }
 
 #[tauri::command]

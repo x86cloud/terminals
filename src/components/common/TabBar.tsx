@@ -2,7 +2,7 @@ import React, { useRef, useEffect, useState, useMemo } from 'react'
 import { Dropdown, Button, Tooltip } from 'antd'
 import type { MenuProps } from 'antd'
 import { useTranslation } from 'react-i18next'
-import { X, ChevronDown, Check } from 'lucide-react'
+import { X, ChevronDown, Check, ExternalLink } from 'lucide-react'
 import s from './TabBar.module.less'
 
 export interface TabItem {
@@ -10,6 +10,7 @@ export interface TabItem {
     label: React.ReactNode
     icon?: React.ReactNode
     closable?: boolean // 默认为 true
+    detachable?: boolean
     dotOn?: boolean
     dotStatus?: 'connected' | 'reconnecting' | 'disconnected'
     extra?: React.ReactNode
@@ -21,6 +22,7 @@ export interface TabBarProps {
     activeKey: string | null
     onChange: (key: string) => void
     onClose?: (key: string) => void
+    onDetach?: (key: string, pos?: { screenX: number; screenY: number }) => void
     onCloseAll?: () => void
     onCloseLeft?: (key: string) => void
     onCloseRight?: (key: string) => void
@@ -35,6 +37,7 @@ export default function TabBar({
     activeKey,
     onChange,
     onClose,
+    onDetach,
     onCloseAll,
     onCloseLeft,
     onCloseRight,
@@ -47,6 +50,15 @@ export default function TabBar({
     const scrollRef = useRef<HTMLDivElement>(null)
     const tabRefs = useRef<Record<string, HTMLDivElement | null>>({})
     const [hasOverflow, setHasOverflow] = useState(false)
+    const [dragPreview, setDragPreview] = useState<{
+        key: string
+        label: React.ReactNode
+        icon?: React.ReactNode
+        x: number
+        y: number
+        readyToDetach: boolean
+    } | null>(null)
+    const suppressClickKeyRef = useRef<string | null>(null)
 
     // 监听容器大小和内容宽度以检测是否溢出
     useEffect(() => {
@@ -129,11 +141,27 @@ export default function TabBar({
     // 构建右键上下文菜单
     const getContextMenuItems = (item: TabItem, index: number): MenuProps['items'] => {
         const isClosable = item.closable !== false
+        const isDetachable = !!onDetach && item.detachable === true
         const hasLeftClosable = items.slice(0, index).some((i) => i.closable !== false)
         const hasRightClosable = items.slice(index + 1).some((i) => i.closable !== false)
         const hasAnyClosable = items.some((i) => i.closable !== false)
 
-        return [
+        const menuList: MenuProps['items'] = []
+        if (isDetachable) {
+            menuList.push(
+                {
+                    key: 'detach',
+                    icon: <ExternalLink size={13} />,
+                    label: t('openInNewWindow', '独立窗口打开'),
+                    onClick: () => onDetach?.(item.key),
+                },
+                {
+                    type: 'divider',
+                }
+            )
+        }
+
+        menuList.push(
             {
                 key: 'close',
                 label: t('close', '关闭'),
@@ -157,8 +185,66 @@ export default function TabBar({
                 label: t('closeRight', '关闭右侧'),
                 disabled: !hasRightClosable,
                 onClick: () => executeCloseRight(item.key),
-            },
-        ]
+            }
+        )
+        return menuList
+    }
+
+    const handleTabMouseDown = (e: React.MouseEvent<HTMLDivElement>, item: TabItem) => {
+        if (e.button !== 0 || item.disabled || !onDetach || !item.detachable) return
+        const targetEl = e.target as HTMLElement | null
+        if (targetEl?.closest('button')) return
+
+        const startX = e.clientX
+        const startY = e.clientY
+        let dragging = false
+        let canDetach = false
+
+        const onMouseMove = (ev: MouseEvent) => {
+            const dx = ev.clientX - startX
+            const dy = ev.clientY - startY
+            if (!dragging && Math.hypot(dx, dy) > 8) {
+                dragging = true
+                suppressClickKeyRef.current = item.key
+            }
+            if (!dragging) return
+
+            const rect = scrollRef.current?.getBoundingClientRect()
+            canDetach =
+                !rect ||
+                ev.clientY > rect.bottom + 28 ||
+                ev.clientY < rect.top - 28 ||
+                ev.clientX < rect.left - 32 ||
+                ev.clientX > rect.right + 32
+
+            setDragPreview({
+                key: item.key,
+                label: item.label,
+                icon: item.icon,
+                x: ev.clientX,
+                y: ev.clientY,
+                readyToDetach: canDetach,
+            })
+        }
+
+        const onMouseUp = (ev: MouseEvent) => {
+            window.removeEventListener('mousemove', onMouseMove)
+            window.removeEventListener('mouseup', onMouseUp)
+            setDragPreview(null)
+            if (dragging && canDetach) {
+                onDetach(item.key, { screenX: ev.screenX, screenY: ev.screenY })
+            }
+            if (dragging) {
+                window.setTimeout(() => {
+                    if (suppressClickKeyRef.current === item.key) {
+                        suppressClickKeyRef.current = null
+                    }
+                }, 60)
+            }
+        }
+
+        window.addEventListener('mousemove', onMouseMove)
+        window.addEventListener('mouseup', onMouseUp)
     }
 
     const renderTabDot = (item: TabItem) => {
@@ -233,9 +319,17 @@ export default function TabBar({
                                 ref={(el) => { tabRefs.current[item.key] = el }}
                                 role="tab"
                                 aria-selected={isActive}
-                                className={`${s.tabItem}${isActive ? ' ' + s.active : ''}${item.disabled ? ' ' + s.disabled : ''
-                                    }`}
-                                onClick={() => !item.disabled && onChange(item.key)}
+                                className={`${s.tabItem}${isActive ? ' ' + s.active : ''}${item.disabled ? ' ' + s.disabled : ''}${
+                                    dragPreview?.key === item.key ? ' ' + s.dragging : ''
+                                }`}
+                                onMouseDown={(e) => handleTabMouseDown(e, item)}
+                                onClick={() => {
+                                    if (suppressClickKeyRef.current === item.key) {
+                                        suppressClickKeyRef.current = null
+                                        return
+                                    }
+                                    if (!item.disabled) onChange(item.key)
+                                }}
                             >
                                 {item.icon}
                                 {renderTabDot(item)}
@@ -277,6 +371,27 @@ export default function TabBar({
                         </Dropdown>
                     )}
                     {extraRight}
+                </div>
+            )}
+
+            {dragPreview && (
+                <div
+                    className={`${s.dragGhost}${dragPreview.readyToDetach ? ' ' + s.ready : ''}`}
+                    style={{
+                        left: `${dragPreview.x + 12}px`,
+                        top: `${dragPreview.y + 12}px`,
+                    }}
+                >
+                    <div className={s.dragGhostTab}>
+                        {dragPreview.icon}
+                        <span className={s.dragGhostTitle}>{dragPreview.label}</span>
+                    </div>
+                    {dragPreview.readyToDetach && (
+                        <div className={s.dragGhostHint}>
+                            <ExternalLink size={11} />
+                            <span>{t('releaseToDetachWindow', '松开以在独立窗口打开')}</span>
+                        </div>
+                    )}
                 </div>
             )}
         </div>

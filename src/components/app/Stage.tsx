@@ -49,7 +49,17 @@ export default function Stage({
     onOpenSettings,
 }: StageProps) {
     const { t } = useTranslation(['common', 'sidebar'])
-    const { sessions, tools, activeTarget, closeSession, closeTool, updateSession, openTool, setAgentAwaitingApproval } = useSession()
+    const {
+        sessions,
+        tools,
+        activeTarget,
+        detachedKeys,
+        closeSession,
+        closeTool,
+        updateSession,
+        openTool,
+        setAgentAwaitingApproval,
+    } = useSession()
 
     const activeId = activeTarget?.kind === 'ssh' ? activeTarget.id : null
     const activeDockerId = activeTarget?.kind === 'docker' ? activeTarget.id : null
@@ -104,108 +114,126 @@ export default function Stage({
                 </div>
             )}
 
-            {sessions.ssh.map((s) => (
-                <SessionWorkspace
-                    key={s.id}
-                    session={s}
-                    active={s.id === activeId}
-                    nativeDrop={nativeDrop}
-                    onPathChange={onPathChange}
-                />
-            ))}
+            {sessions.ssh
+                .filter((s) => !detachedKeys.has(`ssh:${s.id}`))
+                .map((s) => (
+                    <SessionWorkspace
+                        key={s.id}
+                        session={s}
+                        active={s.id === activeId}
+                        nativeDrop={nativeDrop}
+                        onPathChange={onPathChange}
+                    />
+                ))}
 
-            {sessions.docker.map((s) => (
-                <div key={s.id} style={s.id === activeDockerId ? shownPane : hiddenPane}>
-                    <ErrorBoundary title={t('errorBoundary.docker', 'Docker 页面渲染异常')} onClose={() => void closeSession('docker', s.id)}>
-                        <DockerClient
-                            session={s}
-                            onClose={() => void closeSession('docker', s.id)}
-                        />
-                    </ErrorBoundary>
-                </div>
-            ))}
+            {sessions.docker
+                .filter((s) => !detachedKeys.has(`docker:${s.id}`))
+                .map((s) => (
+                    <div key={s.id} style={s.id === activeDockerId ? shownPane : hiddenPane}>
+                        <ErrorBoundary title={t('errorBoundary.docker', 'Docker 页面渲染异常')} onClose={() => void closeSession('docker', s.id)}>
+                            <DockerClient
+                                session={s}
+                                onClose={() => void closeSession('docker', s.id)}
+                            />
+                        </ErrorBoundary>
+                    </div>
+                ))}
 
-            {sessions.k8s.map((s) => (
-                <div key={s.id} style={s.id === activeK8sId ? shownPane : hiddenPane}>
-                    <ErrorBoundary title={t('errorBoundary.k8s', 'Kubernetes 页面渲染异常')} onClose={() => void closeSession('k8s', s.id)}>
-                        <K8sClient
-                            session={s}
-                        />
-                    </ErrorBoundary>
-                </div>
-            ))}
+            {sessions.k8s
+                .filter((s) => !detachedKeys.has(`k8s:${s.id}`))
+                .map((s) => (
+                    <div key={s.id} style={s.id === activeK8sId ? shownPane : hiddenPane}>
+                        <ErrorBoundary title={t('errorBoundary.k8s', 'Kubernetes 页面渲染异常')} onClose={() => void closeSession('k8s', s.id)}>
+                            <K8sClient
+                                session={s}
+                            />
+                        </ErrorBoundary>
+                    </div>
+                ))}
 
-            {sessions.redis.map((s) => (
-                <div key={s.id} style={s.id === activeRedisId ? shownPane : hiddenPane}>
-                    <ErrorBoundary title={t('errorBoundary.redis', 'Redis 页面渲染异常')} onClose={() => void closeSession('redis', s.id)}>
-                        <RedisClient
-                            session={s}
-                            onClose={() => void closeSession('redis', s.id)}
-                            onDbChange={(id, db, dbSize) => updateSession('redis', id, { db, dbSize })}
-                        />
-                    </ErrorBoundary>
-                </div>
-            ))}
+            {sessions.redis
+                .filter((s) => !detachedKeys.has(`redis:${s.id}`))
+                .map((s) => (
+                    <div key={s.id} style={s.id === activeRedisId ? shownPane : hiddenPane}>
+                        <ErrorBoundary title={t('errorBoundary.redis', 'Redis 页面渲染异常')} onClose={() => void closeSession('redis', s.id)}>
+                            <RedisClient
+                                session={s}
+                                onClose={() => void closeSession('redis', s.id)}
+                                onDbChange={(id, db, dbSize) => updateSession('redis', id, { db, dbSize })}
+                            />
+                        </ErrorBoundary>
+                    </div>
+                ))}
 
-            {sessions.mysql.map((s) => (
-                <div key={s.id} style={s.id === activeMysqlId ? shownPane : hiddenPane}>
-                    <ErrorBoundary title={t('errorBoundary.mysql', 'MySQL 页面渲染异常')} onClose={() => void closeSession('mysql', s.id)}>
-                        <MysqlClient
-                            session={s}
-                            onClose={() => void closeSession('mysql', s.id)}
-                            onChange={(id, database) => updateSession('mysql', id, { database })}
-                        />
-                    </ErrorBoundary>
-                </div>
-            ))}
+            {sessions.mysql
+                .filter((s) => !detachedKeys.has(`mysql:${s.id}`))
+                .map((s) => (
+                    <div key={s.id} style={s.id === activeMysqlId ? shownPane : hiddenPane}>
+                        <ErrorBoundary title={t('errorBoundary.mysql', 'MySQL 页面渲染异常')} onClose={() => void closeSession('mysql', s.id)}>
+                            <MysqlClient
+                                session={s}
+                                onClose={() => void closeSession('mysql', s.id)}
+                                onChange={(id, database) => updateSession('mysql', id, { database })}
+                            />
+                        </ErrorBoundary>
+                    </div>
+                ))}
 
-            {sessions.postgres.map((s) => (
-                <div key={s.id} style={s.id === activePostgresId ? shownPane : hiddenPane}>
-                    <ErrorBoundary title={t('errorBoundary.postgres', 'PostgreSQL 页面渲染异常')} onClose={() => void closeSession('postgres', s.id)}>
-                        <PostgresClient
-                            session={s}
-                            onClose={() => void closeSession('postgres', s.id)}
-                            onChange={(id, database) => updateSession('postgres', id, { database })}
-                        />
-                    </ErrorBoundary>
-                </div>
-            ))}
+            {sessions.postgres
+                .filter((s) => !detachedKeys.has(`postgres:${s.id}`))
+                .map((s) => (
+                    <div key={s.id} style={s.id === activePostgresId ? shownPane : hiddenPane}>
+                        <ErrorBoundary title={t('errorBoundary.postgres', 'PostgreSQL 页面渲染异常')} onClose={() => void closeSession('postgres', s.id)}>
+                            <PostgresClient
+                                session={s}
+                                onClose={() => void closeSession('postgres', s.id)}
+                                onChange={(id, database) => updateSession('postgres', id, { database })}
+                            />
+                        </ErrorBoundary>
+                    </div>
+                ))}
 
-            {sessions.mqtt.map((s) => (
-                <div key={s.id} style={s.id === activeMqttId ? shownPane : hiddenPane}>
-                    <ErrorBoundary title={t('errorBoundary.mqtt', 'MQTT 页面渲染异常')} onClose={() => void closeSession('mqtt', s.id)}>
-                        <MqttClient
-                            session={s}
-                            onClose={() => void closeSession('mqtt', s.id)}
-                        />
-                    </ErrorBoundary>
-                </div>
-            ))}
+            {sessions.mqtt
+                .filter((s) => !detachedKeys.has(`mqtt:${s.id}`))
+                .map((s) => (
+                    <div key={s.id} style={s.id === activeMqttId ? shownPane : hiddenPane}>
+                        <ErrorBoundary title={t('errorBoundary.mqtt', 'MQTT 页面渲染异常')} onClose={() => void closeSession('mqtt', s.id)}>
+                            <MqttClient
+                                session={s}
+                                onClose={() => void closeSession('mqtt', s.id)}
+                            />
+                        </ErrorBoundary>
+                    </div>
+                ))}
 
-            {sessions.mongo.map((s) => (
-                <div key={s.id} style={s.id === activeMongoId ? shownPane : hiddenPane}>
-                    <ErrorBoundary title={t('errorBoundary.mongo', 'MongoDB 页面渲染异常')} onClose={() => void closeSession('mongo', s.id)}>
-                        <MongoClient
-                            session={s}
-                            onClose={() => void closeSession('mongo', s.id)}
-                            onChange={(id, database) => updateSession('mongo', id, { database })}
-                        />
-                    </ErrorBoundary>
-                </div>
-            ))}
+            {sessions.mongo
+                .filter((s) => !detachedKeys.has(`mongo:${s.id}`))
+                .map((s) => (
+                    <div key={s.id} style={s.id === activeMongoId ? shownPane : hiddenPane}>
+                        <ErrorBoundary title={t('errorBoundary.mongo', 'MongoDB 页面渲染异常')} onClose={() => void closeSession('mongo', s.id)}>
+                            <MongoClient
+                                session={s}
+                                onClose={() => void closeSession('mongo', s.id)}
+                                onChange={(id, database) => updateSession('mongo', id, { database })}
+                            />
+                        </ErrorBoundary>
+                    </div>
+                ))}
 
-            {sessions.sqlite.map((s) => (
-                <div key={s.id} style={s.id === activeSqliteId ? shownPane : hiddenPane}>
-                    <ErrorBoundary title={t('errorBoundary.sqlite', 'SQLite 页面渲染异常')} onClose={() => void closeSession('sqlite', s.id)}>
-                        <SqliteClient
-                            session={s}
-                            onClose={() => void closeSession('sqlite', s.id)}
-                        />
-                    </ErrorBoundary>
-                </div>
-            ))}
+            {sessions.sqlite
+                .filter((s) => !detachedKeys.has(`sqlite:${s.id}`))
+                .map((s) => (
+                    <div key={s.id} style={s.id === activeSqliteId ? shownPane : hiddenPane}>
+                        <ErrorBoundary title={t('errorBoundary.sqlite', 'SQLite 页面渲染异常')} onClose={() => void closeSession('sqlite', s.id)}>
+                            <SqliteClient
+                                session={s}
+                                onClose={() => void closeSession('sqlite', s.id)}
+                            />
+                        </ErrorBoundary>
+                    </div>
+                ))}
 
-            {tools.devtools.open && (
+            {tools.devtools.open && !detachedKeys.has('devtools') && (
                 <div style={activeTarget?.kind === 'devtools' ? shownPane : hiddenPane}>
                     <ErrorBoundary title={t('errorBoundary.devtools', 'DevTools 页面渲染异常')} onClose={() => closeTool('devtools')}>
                         <DevTools onClose={() => closeTool('devtools')} />
@@ -213,7 +241,7 @@ export default function Stage({
                 </div>
             )}
 
-            {tools.api.open && (
+            {tools.api.open && !detachedKeys.has('api') && (
                 <div style={activeTarget?.kind === 'api' ? shownPane : hiddenPane}>
                     <ErrorBoundary title={t('errorBoundary.api', 'API 页面渲染异常')} onClose={() => closeTool('api')}>
                         <ApiClient onClose={() => closeTool('api')} />
@@ -233,7 +261,7 @@ export default function Stage({
                 </div>
             )}
 
-            {tools.wiki.open && (
+            {tools.wiki.open && !detachedKeys.has('wiki') && (
                 <div style={activeTarget?.kind === 'wiki' ? shownPane : hiddenPane}>
                     <ErrorBoundary title={t('errorBoundary.wiki', 'Wiki 知识库渲染异常')} onClose={() => closeTool('wiki')}>
                         <WikiPage settings={settings} onUpdateSettings={onUpdateSettings} />

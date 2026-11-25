@@ -151,6 +151,40 @@ export const API = {
             console.warn('quitApp failed:', e)
         }
     },
+    openTabWindow: async (params: {
+        windowLabel: string
+        title: string
+        urlQuery: string
+        x?: number
+        y?: number
+        width?: number
+        height?: number
+    }): Promise<void> => {
+        await invoke('open_tab_window', params)
+    },
+    focusWindow: async (windowLabel: string): Promise<boolean> => {
+        try {
+            return await invoke<boolean>('focus_window', { windowLabel })
+        } catch {
+            return false
+        }
+    },
+    closeTabWindow: async (windowLabel: string): Promise<void> => {
+        try {
+            await invoke('close_tab_window', { windowLabel })
+            return
+        } catch {}
+        try {
+            await getCurrentWindow().destroy()
+        } catch {}
+    },
+    emitGlobalEvent: async (event: string, payload?: any): Promise<void> => {
+        try {
+            await emit(event, payload)
+        } catch (e) {
+            console.warn(`emitGlobalEvent(${event}) failed:`, e)
+        }
+    },
 
     // 设置持久化
     getAppSettings: (): Promise<AppSettings> => invoke<AppSettings>('get_app_settings'),

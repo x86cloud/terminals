@@ -109,6 +109,9 @@ impl Store {
                 if wrapper.settings.theme_mode.is_empty() {
                     guard.settings = AppSettings::default();
                 } else {
+                    if wrapper.settings.tab_window_close_action.is_empty() {
+                        wrapper.settings.tab_window_close_action = "restore".to_string();
+                    }
                     guard.settings = wrapper.settings;
                 }
             } else if let Ok(mut legacy) = serde_json::from_slice::<Vec<ServerConfig>>(&data) {
@@ -255,6 +258,9 @@ impl Store {
         }
         if settings.db_default_limit.is_empty() {
             settings.db_default_limit = "50".to_string();
+        }
+        if settings.tab_window_close_action.is_empty() {
+            settings.tab_window_close_action = "restore".to_string();
         }
         let mut guard = self.inner.write().map_err(|e| e.to_string())?;
         guard.settings = settings.clone();

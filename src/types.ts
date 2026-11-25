@@ -1381,6 +1381,7 @@ export interface AppSettings {
     mcpServerPort?: number
     mcpServerHost?: string
     closeAction?: 'ask' | 'minimize' | 'quit'
+    tabWindowCloseAction?: 'restore' | 'close'
     language?: 'system' | 'zh-CN' | 'en-US'
 }
 
@@ -1637,15 +1638,15 @@ export interface StepNode {
     parentRunId?: string | null
     agentId: string
     kind:
-        | 'thought'
-        | 'tool'
-        | 'exec'
-        | 'approval'
-        | 'ask_user'
-        | 'plan'
-        | 'subagent_run'
-        | 'content'
-        | string
+    | 'thought'
+    | 'tool'
+    | 'exec'
+    | 'approval'
+    | 'ask_user'
+    | 'plan'
+    | 'subagent_run'
+    | 'content'
+    | string
     title: string
     status: 'running' | 'completed' | 'failed' | 'cancelled' | 'waiting' | string
     data: Record<string, any>

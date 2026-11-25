@@ -23,6 +23,13 @@
   "stream": {
     "planning": "Thinking and planning..."
   },
+  "process": {
+    "titleRunning": "Thinking & executing...",
+    "titleDone": "Thought & execution process",
+    "steps": "{{count}} steps",
+    "viewDetails": "View details",
+    "hideDetails": "Collapse"
+  },
   "actions": {
     "copy": "Copy",
     "copied": "Copied",
@@ -43,6 +50,8 @@
     "sqlPendingTitle": "SQL Execution Approval Required",
     "connCreatePendingTitle": "Confirm New Connection",
     "connActivatePendingTitle": "Confirm Connection Activation",
+    "dockerExecPendingTitle": "Container Command Approval Required",
+    "dockerComposePendingTitle": "Compose Operation Approval Required",
     "localWritePendingTitle": "Local File Write Approval",
     "fileOverwrite": "Overwrite existing file",
     "fileCreate": "Create new file",
@@ -95,7 +104,7 @@
   "subPanel": {
     "title": "Sub-Agents",
     "sectionConnected": "Connected Instances",
-    "emptyConnected": "No active connections. Connect an SSH host or MySQL database on the left and switch it on here.",
+    "emptyConnected": "No active connections. Connect on the left and switch it on here.",
     "unauthorized": "Disabled",
     "sectionOther": "Other Protocols",
     "comingSoon": "Coming Soon",

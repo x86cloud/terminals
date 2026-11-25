@@ -24,6 +24,7 @@ export default function SettingsModal({ open, settings, onClose, onSave }: Props
     const [themeMode, setThemeMode] = useState<'light' | 'dark' | 'system'>('light')
     const [globalFontFamily, setGlobalFontFamily] = useState('system')
     const [closeAction, setCloseAction] = useState<'ask' | 'minimize' | 'quit'>('ask')
+    const [tabWindowCloseAction, setTabWindowCloseAction] = useState<'restore' | 'close'>('restore')
     const [language, setLanguage] = useState<'system' | 'zh-CN' | 'en-US'>('system')
 
     const [aiEnabled, setAiEnabled] = useState(false)
@@ -47,6 +48,7 @@ export default function SettingsModal({ open, settings, onClose, onSave }: Props
             setThemeMode(settings.themeMode || 'light')
             setGlobalFontFamily(settings.globalFontFamily || 'system')
             setCloseAction(settings.closeAction || 'ask')
+            setTabWindowCloseAction(settings.tabWindowCloseAction || 'restore')
             setAiEnabled(!!settings.aiEnabled)
             setAiBaseUrl(settings.aiBaseUrl || 'https://api.deepseek.com')
             setAiApiKey(settings.aiApiKey || '')
@@ -82,6 +84,7 @@ export default function SettingsModal({ open, settings, onClose, onSave }: Props
             themeMode,
             globalFontFamily,
             closeAction,
+            tabWindowCloseAction,
             aiEnabled,
             aiBaseUrl,
             aiApiKey,
@@ -103,6 +106,7 @@ export default function SettingsModal({ open, settings, onClose, onSave }: Props
         themeMode,
         globalFontFamily,
         closeAction,
+        tabWindowCloseAction,
         aiEnabled,
         aiBaseUrl,
         aiApiKey,
@@ -141,6 +145,11 @@ export default function SettingsModal({ open, settings, onClose, onSave }: Props
     const handleCloseActionChange = (action: 'ask' | 'minimize' | 'quit') => {
         setCloseAction(action)
         persistSettings({ closeAction: action })
+    }
+
+    const handleTabWindowCloseActionChange = (action: 'restore' | 'close') => {
+        setTabWindowCloseAction(action)
+        persistSettings({ tabWindowCloseAction: action })
     }
 
     const handleAiAgentChange = (fields: Partial<AppSettings>) => {
@@ -214,10 +223,12 @@ export default function SettingsModal({ open, settings, onClose, onSave }: Props
                         themeMode={themeMode}
                         globalFontFamily={globalFontFamily}
                         closeAction={closeAction}
+                        tabWindowCloseAction={tabWindowCloseAction}
                         language={language}
                         onThemeChange={handleThemeChange}
                         onGlobalFontChange={handleGlobalFontChange}
                         onCloseActionChange={handleCloseActionChange}
+                        onTabWindowCloseActionChange={handleTabWindowCloseActionChange}
                         onLanguageChange={handleLanguageChange}
                     />
                 )}

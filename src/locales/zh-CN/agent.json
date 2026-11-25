@@ -23,6 +23,13 @@
   "stream": {
     "planning": "正在思考与规划..."
   },
+  "process": {
+    "titleRunning": "正在思考与执行...",
+    "titleDone": "思考与执行过程",
+    "steps": "{{count}} 个步骤",
+    "viewDetails": "展开查看",
+    "hideDetails": "收起详情"
+  },
   "actions": {
     "copy": "复制",
     "copied": "已复制",
@@ -43,6 +50,8 @@
     "sqlPendingTitle": "待审批 SQL 语句",
     "connCreatePendingTitle": "待确认创建连接",
     "connActivatePendingTitle": "待确认激活连接",
+    "dockerExecPendingTitle": "待审批容器命令执行",
+    "dockerComposePendingTitle": "待审批 Compose 编排操作",
     "localWritePendingTitle": "待审批本地文件写入",
     "fileOverwrite": "修改已有文件",
     "fileCreate": "新建文件",
@@ -95,7 +104,7 @@
   "subPanel": {
     "title": "可调度子 Agent",
     "sectionConnected": "已连接实例",
-    "emptyConnected": "暂无在线连接，请在左侧连接 SSH 或 MySQL 后在此开启子 Agent 授权。",
+    "emptyConnected": "暂无在线连接，请在左侧发起连接后在此开启对应子 Agent 授权。",
     "unauthorized": "未授权调度",
     "sectionOther": "其他协议",
     "comingSoon": "即将支持",

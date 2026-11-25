@@ -436,6 +436,7 @@ pub struct AppSettings {
     pub mcp_server_port: i32,
     pub mcp_server_host: String,
     pub close_action: String,
+    pub tab_window_close_action: String,
     pub language: String,
 }
 
@@ -486,6 +487,7 @@ impl Default for AppSettings {
             mcp_server_port: 4096,
             mcp_server_host: "127.0.0.1".to_string(),
             close_action: "ask".to_string(),
+            tab_window_close_action: "restore".to_string(),
         }
     }
 }

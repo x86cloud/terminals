@@ -7,6 +7,7 @@ import type { AgentMode, AiModelItem, SubAgentInfo } from '@/types'
 import s from '../AgentPage.module.less'
 
 interface Props {
+    isHero?: boolean
     streaming: boolean
     mode: AgentMode
     onModeChange: (m: AgentMode) => void
@@ -48,6 +49,7 @@ function findMentionAtCaret(val: string, caret: number): MentionMatch | null {
 }
 
 export default function Composer({
+    isHero = false,
     streaming,
     mode,
     onModeChange,
@@ -178,8 +180,8 @@ export default function Composer({
     }
 
     return (
-        <div className={s.composerOuter}>
-            <div className={s.composerBox}>
+        <div className={`${s.composerOuter}${isHero ? ' ' + s.composerOuterHero : ''}`}>
+            <div className={`${s.composerBox}${isHero ? ' ' + s.composerBoxHero : ''}`}>
                 {mentionMatch && (
                     <div className={s.mentionMenu}>
                         <div className={s.mentionHead}>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Button, Tooltip, message } from 'antd'
-import { PanelRightOpen, Plus } from 'lucide-react'
+import { Bot, PanelRightOpen, Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AppSettings } from '@/types'
 import { API } from '@/api'
@@ -90,6 +90,10 @@ export default function AgentPage({
         void updateWorkspaceDir('')
     }, [streaming, updateWorkspaceDir])
 
+    const isEmpty = turns.length === 0
+    const startersRaw = t('empty.starters', { returnObjects: true })
+    const starters = Array.isArray(startersRaw) ? (startersRaw as string[]) : []
+
     return (
         <div className={s.page}>
             <div className={s.body}>
@@ -138,32 +142,78 @@ export default function AgentPage({
                         </div>
                     )}
 
-                    <MessageList
-                        turns={turns}
-                        streaming={streaming}
-                        onSelectStarter={handleSelectStarter}
-                        onRespondApproval={respondApproval}
-                        onRespondAskUser={respondAskUser}
-                        onRetryTurn={retryFromTurn}
-                    />
+                    {isEmpty ? (
+                        <div className={s.heroContainer}>
+                            <div className={s.heroContent}>
+                                <div className={s.heroIcon}>
+                                    <Bot size={26} />
+                                </div>
+                                <h1 className={s.heroTitle}>{t('empty.title')}</h1>
+                                <p className={s.heroSub}>{t('empty.subtitle')}</p>
+                                <div className={s.heroComposerWrap}>
+                                    <Composer
+                                        isHero={true}
+                                        streaming={streaming}
+                                        mode={mode}
+                                        onModeChange={setMode}
+                                        modelId={modelId}
+                                        onModelChange={setModelId}
+                                        models={settings.aiModels || []}
+                                        workspaceDir={workspaceDir}
+                                        onPickWorkspace={() => void handlePickWorkspace()}
+                                        onClearWorkspace={handleClearWorkspace}
+                                        subagents={subagents}
+                                        aiEnabled={!!settings.aiEnabled}
+                                        onSend={(txt, mentions) => void sendMessage(txt, mentions)}
+                                        onStop={() => void stopRun()}
+                                        externalDraft={draft}
+                                        onExternalDraftConsumed={() => setDraft(null)}
+                                    />
+                                </div>
+                                <div className={s.heroStarterGrid}>
+                                    {starters.map((prompt) => (
+                                        <button
+                                            key={prompt}
+                                            type="button"
+                                            className={s.heroStarterChip}
+                                            onClick={() => handleSelectStarter(prompt)}
+                                        >
+                                            {prompt}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    ) : (
+                        <>
+                            <MessageList
+                                turns={turns}
+                                streaming={streaming}
+                                onSelectStarter={handleSelectStarter}
+                                onRespondApproval={respondApproval}
+                                onRespondAskUser={respondAskUser}
+                                onRetryTurn={retryFromTurn}
+                            />
 
-                    <Composer
-                        streaming={streaming}
-                        mode={mode}
-                        onModeChange={setMode}
-                        modelId={modelId}
-                        onModelChange={setModelId}
-                        models={settings.aiModels || []}
-                        workspaceDir={workspaceDir}
-                        onPickWorkspace={() => void handlePickWorkspace()}
-                        onClearWorkspace={handleClearWorkspace}
-                        subagents={subagents}
-                        aiEnabled={!!settings.aiEnabled}
-                        onSend={(txt, mentions) => void sendMessage(txt, mentions)}
-                        onStop={() => void stopRun()}
-                        externalDraft={draft}
-                        onExternalDraftConsumed={() => setDraft(null)}
-                    />
+                            <Composer
+                                streaming={streaming}
+                                mode={mode}
+                                onModeChange={setMode}
+                                modelId={modelId}
+                                onModelChange={setModelId}
+                                models={settings.aiModels || []}
+                                workspaceDir={workspaceDir}
+                                onPickWorkspace={() => void handlePickWorkspace()}
+                                onClearWorkspace={handleClearWorkspace}
+                                subagents={subagents}
+                                aiEnabled={!!settings.aiEnabled}
+                                onSend={(txt, mentions) => void sendMessage(txt, mentions)}
+                                onStop={() => void stopRun()}
+                                externalDraft={draft}
+                                onExternalDraftConsumed={() => setDraft(null)}
+                            />
+                        </>
+                    )}
                 </div>
 
                 {panelOpen && (

@@ -1276,3 +1276,675 @@ pub async fn authorize_conn_action(
         Err("用户拒绝执行该连接操作".to_string())
     }
 }
+
+/// Two-level authorization gate for `docker_exec`:
+/// - `Read` (e.g. `ls`, `cat`, `grep`, `pwd`, `env`, `ps`): runs directly.
+/// - `Modify`: checks whitelist -> main agent evaluation -> escalates to user if needed.
+/// - `Danger`: always requires explicit user approval.
+pub async fn authorize_docker_exec(
+    runtime: &AgentRuntime,
+    main_profile: &ModelProfile,
+    user_goal: &str,
+    plan_summary: &str,
+    server_id: &str,
+    container: &str,
+    command: &str,
+    reason: &str,
+    risk_self: &str,
+    ctx: &ToolCtx,
+) -> Result<(), String> {
+    let settings = runtime.get_settings();
+    let risk = classify_command_risk(command, risk_self);
+
+    if risk == RiskLevel::Read {
+        return Ok(());
+    }
+
+    if !settings.ai_enable_permission_guard
+        && (risk == RiskLevel::Modify || !settings.ai_block_high_risk_commands)
+    {
+        return Ok(());
+    }
+
+    let prefix = normalize_cmd_prefix(command);
+    let session_key = format!("docker:{}:{}", server_id, container);
+    let cmd_display = format!("docker exec {} {}", container, command);
+    let mut main_verdict_text: Option<String> = None;
+
+    if risk == RiskLevel::Modify {
+        if runtime.is_always_allowed(&ctx.conversation_id, &session_key, &prefix) {
+            let approval_id = format!("appr_{}", Uuid::new_v4());
+            let step_node = StepNode {
+                id: approval_id.clone(),
+                run_id: ctx.run_id.clone(),
+                parent_run_id: ctx.parent_run_id.clone(),
+                agent_id: ctx.agent_id.clone(),
+                kind: "approval".to_string(),
+                title: format!("已自动放行容器命令（始终允许）: {}", cmd_display),
+                status: "completed".to_string(),
+                data: json!({
+                    "approvalId": approval_id,
+                    "stepId": ctx.step_id,
+                    "kind": "docker_exec",
+                    "command": cmd_display,
+                    "filePath": container,
+                    "risk": risk.as_str(),
+                    "reason": reason,
+                    "decision": "always",
+                    "by": "whitelist",
+                }),
+                duration_ms: 0,
+                children: Vec::new(),
+            };
+            ctx.collector.push(&ctx.run_id, step_node);
+            emit_agent_event(
+                ctx.app.as_ref(),
+                &ctx.conversation_id,
+                &ctx.run_id,
+                ctx.parent_run_id.as_deref(),
+                &ctx.agent_id,
+                "approval_resolved",
+                json!({
+                    "approvalId": approval_id,
+                    "stepId": ctx.step_id,
+                    "decision": "always",
+                    "by": "whitelist",
+                }),
+            );
+            return Ok(());
+        }
+
+        let start = Instant::now();
+        let verdict = request_main_agent_approval(
+            main_profile,
+            user_goal,
+            plan_summary,
+            &ctx.agent_id,
+            &cmd_display,
+            reason,
+            risk,
+            ctx,
+        )
+        .await;
+        let elapsed_ms = start.elapsed().as_millis() as u64;
+
+        if ctx.cancel.is_cancelled() {
+            return Err("任务已取消".to_string());
+        }
+
+        match verdict.decision.as_str() {
+            "approve" => {
+                let approval_id = format!("appr_{}", Uuid::new_v4());
+                ctx.collector.push(
+                    &ctx.run_id,
+                    StepNode {
+                        id: approval_id.clone(),
+                        run_id: ctx.run_id.clone(),
+                        parent_run_id: ctx.parent_run_id.clone(),
+                        agent_id: ctx.agent_id.clone(),
+                        kind: "approval".to_string(),
+                        title: format!("主 Agent 已批准容器执行: {}", cmd_display),
+                        status: "completed".to_string(),
+                        data: json!({
+                            "approvalId": approval_id,
+                            "stepId": ctx.step_id,
+                            "kind": "docker_exec",
+                            "command": cmd_display,
+                            "filePath": container,
+                            "risk": risk.as_str(),
+                            "reason": reason,
+                            "mainVerdict": verdict.reason,
+                            "decision": "allow",
+                            "by": "main",
+                        }),
+                        duration_ms: elapsed_ms,
+                        children: Vec::new(),
+                    },
+                );
+                emit_agent_event(
+                    ctx.app.as_ref(),
+                    &ctx.conversation_id,
+                    &ctx.run_id,
+                    ctx.parent_run_id.as_deref(),
+                    &ctx.agent_id,
+                    "approval_resolved",
+                    json!({
+                        "approvalId": approval_id,
+                        "stepId": ctx.step_id,
+                        "decision": "allow",
+                        "by": "main",
+                        "reason": verdict.reason,
+                    }),
+                );
+                return Ok(());
+            }
+            "reject" => {
+                let approval_id = format!("appr_{}", Uuid::new_v4());
+                ctx.collector.push(
+                    &ctx.run_id,
+                    StepNode {
+                        id: approval_id.clone(),
+                        run_id: ctx.run_id.clone(),
+                        parent_run_id: ctx.parent_run_id.clone(),
+                        agent_id: ctx.agent_id.clone(),
+                        kind: "approval".to_string(),
+                        title: format!("主 Agent 已拒绝容器执行: {}", cmd_display),
+                        status: "failed".to_string(),
+                        data: json!({
+                            "approvalId": approval_id,
+                            "stepId": ctx.step_id,
+                            "kind": "docker_exec",
+                            "command": cmd_display,
+                            "filePath": container,
+                            "risk": risk.as_str(),
+                            "reason": reason,
+                            "mainVerdict": verdict.reason,
+                            "decision": "deny",
+                            "by": "main",
+                        }),
+                        duration_ms: elapsed_ms,
+                        children: Vec::new(),
+                    },
+                );
+                emit_agent_event(
+                    ctx.app.as_ref(),
+                    &ctx.conversation_id,
+                    &ctx.run_id,
+                    ctx.parent_run_id.as_deref(),
+                    &ctx.agent_id,
+                    "approval_resolved",
+                    json!({
+                        "approvalId": approval_id,
+                        "stepId": ctx.step_id,
+                        "decision": "deny",
+                        "by": "main",
+                        "reason": verdict.reason,
+                    }),
+                );
+                return Err(format!("主 Agent 审批拒绝: {}", verdict.reason));
+            }
+            _ => {
+                main_verdict_text = Some(verdict.reason);
+            }
+        }
+    }
+
+    let approval_id = format!("appr_{}", Uuid::new_v4());
+    let can_always = risk == RiskLevel::Modify;
+    let rx = runtime.register_pending_approval(&approval_id, &ctx.conversation_id, &ctx.agent_id);
+    runtime.set_agent_awaiting_approval(
+        ctx.app.as_ref(),
+        &ctx.conversation_id,
+        &ctx.run_id,
+        &ctx.agent_id,
+        true,
+    );
+
+    let step_node = StepNode {
+        id: approval_id.clone(),
+        run_id: ctx.run_id.clone(),
+        parent_run_id: ctx.parent_run_id.clone(),
+        agent_id: ctx.agent_id.clone(),
+        kind: "approval".to_string(),
+        title: format!("待用户审批容器执行: {}", cmd_display),
+        status: "waiting".to_string(),
+        data: json!({
+            "approvalId": approval_id,
+            "stepId": ctx.step_id,
+            "kind": "docker_exec",
+            "command": cmd_display,
+            "filePath": container,
+            "risk": risk.as_str(),
+            "reason": reason,
+            "mainVerdict": main_verdict_text,
+            "canAlwaysAllow": can_always,
+        }),
+        duration_ms: 0,
+        children: Vec::new(),
+    };
+    ctx.collector.push(&ctx.run_id, step_node);
+
+    emit_agent_event(
+        ctx.app.as_ref(),
+        &ctx.conversation_id,
+        &ctx.run_id,
+        ctx.parent_run_id.as_deref(),
+        &ctx.agent_id,
+        "approval_request",
+        json!({
+            "approvalId": approval_id,
+            "stepId": ctx.step_id,
+            "kind": "docker_exec",
+            "command": cmd_display,
+            "filePath": container,
+            "risk": risk.as_str(),
+            "reason": reason,
+            "mainVerdict": main_verdict_text,
+            "canAlwaysAllow": can_always,
+        }),
+    );
+
+    let wait_start = Instant::now();
+    let decision = rx
+        .await
+        .map_err(|_| "等待审批通道被关闭（运行可能已被取消）".to_string())?;
+    let wait_ms = wait_start.elapsed().as_millis() as u64;
+
+    let (approved, dec_str) = match decision {
+        ApprovalDecision::Allow => (true, "allow"),
+        ApprovalDecision::Always => {
+            if can_always {
+                runtime.add_always_allow(&ctx.conversation_id, &session_key, &prefix);
+            }
+            (true, "always")
+        }
+        ApprovalDecision::Deny => (false, "deny"),
+    };
+
+    runtime.set_agent_awaiting_approval(
+        ctx.app.as_ref(),
+        &ctx.conversation_id,
+        &ctx.run_id,
+        &ctx.agent_id,
+        false,
+    );
+
+    ctx.collector.push(
+        &ctx.run_id,
+        StepNode {
+            id: approval_id.clone(),
+            run_id: ctx.run_id.clone(),
+            parent_run_id: ctx.parent_run_id.clone(),
+            agent_id: ctx.agent_id.clone(),
+            kind: "approval".to_string(),
+            title: if approved {
+                format!("用户已批准容器执行: {}", cmd_display)
+            } else {
+                format!("用户已拒绝容器执行: {}", cmd_display)
+            },
+            status: if approved { "completed" } else { "failed" }.to_string(),
+            data: json!({
+                "approvalId": approval_id,
+                "stepId": ctx.step_id,
+                "kind": "docker_exec",
+                "command": cmd_display,
+                "filePath": container,
+                "risk": risk.as_str(),
+                "reason": reason,
+                "mainVerdict": main_verdict_text,
+                "canAlwaysAllow": can_always,
+                "decision": dec_str,
+                "by": "user",
+            }),
+            duration_ms: wait_ms,
+            children: Vec::new(),
+        },
+    );
+
+    emit_agent_event(
+        ctx.app.as_ref(),
+        &ctx.conversation_id,
+        &ctx.run_id,
+        ctx.parent_run_id.as_deref(),
+        &ctx.agent_id,
+        "approval_resolved",
+        json!({
+            "approvalId": approval_id,
+            "stepId": ctx.step_id,
+            "decision": dec_str,
+            "by": "user",
+        }),
+    );
+
+    if approved {
+        Ok(())
+    } else {
+        Err("用户拒绝执行该容器命令".to_string())
+    }
+}
+
+/// Authorization gate for `docker_compose`:
+/// - `list`: read-only, runs directly.
+/// - `up`: modify risk -> checks whitelist -> main agent evaluation -> escalates to user.
+/// - `down`: danger risk -> always requires explicit user approval.
+pub async fn authorize_docker_compose(
+    runtime: &AgentRuntime,
+    main_profile: &ModelProfile,
+    user_goal: &str,
+    plan_summary: &str,
+    server_id: &str,
+    action: &str,
+    project_name: &str,
+    yaml_content: Option<&str>,
+    reason: &str,
+    ctx: &ToolCtx,
+) -> Result<(), String> {
+    if action == "list" {
+        return Ok(());
+    }
+
+    let settings = runtime.get_settings();
+    let risk = if action == "up" {
+        RiskLevel::Modify
+    } else {
+        RiskLevel::Danger
+    };
+
+    if !settings.ai_enable_permission_guard
+        && (risk == RiskLevel::Modify || !settings.ai_block_high_risk_commands)
+    {
+        return Ok(());
+    }
+
+    let session_key = format!("docker:compose:{}", server_id);
+    let prefix = format!("compose {}", action);
+    let cmd_display = format!("docker compose {} {}", action, project_name);
+    let mut main_verdict_text: Option<String> = None;
+
+    if risk == RiskLevel::Modify {
+        if runtime.is_always_allowed(&ctx.conversation_id, &session_key, &prefix) {
+            let approval_id = format!("appr_{}", Uuid::new_v4());
+            let step_node = StepNode {
+                id: approval_id.clone(),
+                run_id: ctx.run_id.clone(),
+                parent_run_id: ctx.parent_run_id.clone(),
+                agent_id: ctx.agent_id.clone(),
+                kind: "approval".to_string(),
+                title: format!("已自动放行 Compose 部署（始终允许）: {}", cmd_display),
+                status: "completed".to_string(),
+                data: json!({
+                    "approvalId": approval_id,
+                    "stepId": ctx.step_id,
+                    "kind": "docker_compose",
+                    "command": cmd_display,
+                    "filePath": project_name,
+                    "preview": yaml_content,
+                    "risk": risk.as_str(),
+                    "reason": reason,
+                    "decision": "always",
+                    "by": "whitelist",
+                }),
+                duration_ms: 0,
+                children: Vec::new(),
+            };
+            ctx.collector.push(&ctx.run_id, step_node);
+            emit_agent_event(
+                ctx.app.as_ref(),
+                &ctx.conversation_id,
+                &ctx.run_id,
+                ctx.parent_run_id.as_deref(),
+                &ctx.agent_id,
+                "approval_resolved",
+                json!({
+                    "approvalId": approval_id,
+                    "stepId": ctx.step_id,
+                    "decision": "always",
+                    "by": "whitelist",
+                }),
+            );
+            return Ok(());
+        }
+
+        let preview_short = yaml_content
+            .map(|y| {
+                if y.len() > 300 {
+                    format!("{}...", &y[..300])
+                } else {
+                    y.to_string()
+                }
+            })
+            .unwrap_or_default();
+
+        let start = Instant::now();
+        let verdict = request_main_agent_approval(
+            main_profile,
+            user_goal,
+            plan_summary,
+            &ctx.agent_id,
+            &cmd_display,
+            &format!("{}\nYAML Preview:\n{}", reason, preview_short),
+            risk,
+            ctx,
+        )
+        .await;
+        let elapsed_ms = start.elapsed().as_millis() as u64;
+
+        if ctx.cancel.is_cancelled() {
+            return Err("任务已取消".to_string());
+        }
+
+        match verdict.decision.as_str() {
+            "approve" => {
+                let approval_id = format!("appr_{}", Uuid::new_v4());
+                ctx.collector.push(
+                    &ctx.run_id,
+                    StepNode {
+                        id: approval_id.clone(),
+                        run_id: ctx.run_id.clone(),
+                        parent_run_id: ctx.parent_run_id.clone(),
+                        agent_id: ctx.agent_id.clone(),
+                        kind: "approval".to_string(),
+                        title: format!("主 Agent 已批准 Compose 操作: {}", cmd_display),
+                        status: "completed".to_string(),
+                        data: json!({
+                            "approvalId": approval_id,
+                            "stepId": ctx.step_id,
+                            "kind": "docker_compose",
+                            "command": cmd_display,
+                            "filePath": project_name,
+                            "preview": yaml_content,
+                            "risk": risk.as_str(),
+                            "reason": reason,
+                            "mainVerdict": verdict.reason,
+                            "decision": "allow",
+                            "by": "main",
+                        }),
+                        duration_ms: elapsed_ms,
+                        children: Vec::new(),
+                    },
+                );
+                emit_agent_event(
+                    ctx.app.as_ref(),
+                    &ctx.conversation_id,
+                    &ctx.run_id,
+                    ctx.parent_run_id.as_deref(),
+                    &ctx.agent_id,
+                    "approval_resolved",
+                    json!({
+                        "approvalId": approval_id,
+                        "stepId": ctx.step_id,
+                        "decision": "allow",
+                        "by": "main",
+                        "reason": verdict.reason,
+                    }),
+                );
+                return Ok(());
+            }
+            "reject" => {
+                let approval_id = format!("appr_{}", Uuid::new_v4());
+                ctx.collector.push(
+                    &ctx.run_id,
+                    StepNode {
+                        id: approval_id.clone(),
+                        run_id: ctx.run_id.clone(),
+                        parent_run_id: ctx.parent_run_id.clone(),
+                        agent_id: ctx.agent_id.clone(),
+                        kind: "approval".to_string(),
+                        title: format!("主 Agent 已拒绝 Compose 操作: {}", cmd_display),
+                        status: "failed".to_string(),
+                        data: json!({
+                            "approvalId": approval_id,
+                            "stepId": ctx.step_id,
+                            "kind": "docker_compose",
+                            "command": cmd_display,
+                            "filePath": project_name,
+                            "preview": yaml_content,
+                            "risk": risk.as_str(),
+                            "reason": reason,
+                            "mainVerdict": verdict.reason,
+                            "decision": "deny",
+                            "by": "main",
+                        }),
+                        duration_ms: elapsed_ms,
+                        children: Vec::new(),
+                    },
+                );
+                emit_agent_event(
+                    ctx.app.as_ref(),
+                    &ctx.conversation_id,
+                    &ctx.run_id,
+                    ctx.parent_run_id.as_deref(),
+                    &ctx.agent_id,
+                    "approval_resolved",
+                    json!({
+                        "approvalId": approval_id,
+                        "stepId": ctx.step_id,
+                        "decision": "deny",
+                        "by": "main",
+                        "reason": verdict.reason,
+                    }),
+                );
+                return Err(format!("主 Agent 审批拒绝: {}", verdict.reason));
+            }
+            _ => {
+                main_verdict_text = Some(verdict.reason);
+            }
+        }
+    }
+
+    let approval_id = format!("appr_{}", Uuid::new_v4());
+    let can_always = risk == RiskLevel::Modify;
+    let rx = runtime.register_pending_approval(&approval_id, &ctx.conversation_id, &ctx.agent_id);
+    runtime.set_agent_awaiting_approval(
+        ctx.app.as_ref(),
+        &ctx.conversation_id,
+        &ctx.run_id,
+        &ctx.agent_id,
+        true,
+    );
+
+    let step_node = StepNode {
+        id: approval_id.clone(),
+        run_id: ctx.run_id.clone(),
+        parent_run_id: ctx.parent_run_id.clone(),
+        agent_id: ctx.agent_id.clone(),
+        kind: "approval".to_string(),
+        title: format!("待用户审批 Compose 操作: {}", cmd_display),
+        status: "waiting".to_string(),
+        data: json!({
+            "approvalId": approval_id,
+            "stepId": ctx.step_id,
+            "kind": "docker_compose",
+            "command": cmd_display,
+            "filePath": project_name,
+            "preview": yaml_content,
+            "risk": risk.as_str(),
+            "reason": reason,
+            "mainVerdict": main_verdict_text,
+            "canAlwaysAllow": can_always,
+        }),
+        duration_ms: 0,
+        children: Vec::new(),
+    };
+    ctx.collector.push(&ctx.run_id, step_node);
+
+    emit_agent_event(
+        ctx.app.as_ref(),
+        &ctx.conversation_id,
+        &ctx.run_id,
+        ctx.parent_run_id.as_deref(),
+        &ctx.agent_id,
+        "approval_request",
+        json!({
+            "approvalId": approval_id,
+            "stepId": ctx.step_id,
+            "kind": "docker_compose",
+            "command": cmd_display,
+            "filePath": project_name,
+            "preview": yaml_content,
+            "risk": risk.as_str(),
+            "reason": reason,
+            "mainVerdict": main_verdict_text,
+            "canAlwaysAllow": can_always,
+        }),
+    );
+
+    let wait_start = Instant::now();
+    let decision = rx
+        .await
+        .map_err(|_| "等待审批通道被关闭（运行可能已被取消）".to_string())?;
+    let wait_ms = wait_start.elapsed().as_millis() as u64;
+
+    let (approved, dec_str) = match decision {
+        ApprovalDecision::Allow => (true, "allow"),
+        ApprovalDecision::Always => {
+            if can_always {
+                runtime.add_always_allow(&ctx.conversation_id, &session_key, &prefix);
+            }
+            (true, "always")
+        }
+        ApprovalDecision::Deny => (false, "deny"),
+    };
+
+    runtime.set_agent_awaiting_approval(
+        ctx.app.as_ref(),
+        &ctx.conversation_id,
+        &ctx.run_id,
+        &ctx.agent_id,
+        false,
+    );
+
+    ctx.collector.push(
+        &ctx.run_id,
+        StepNode {
+            id: approval_id.clone(),
+            run_id: ctx.run_id.clone(),
+            parent_run_id: ctx.parent_run_id.clone(),
+            agent_id: ctx.agent_id.clone(),
+            kind: "approval".to_string(),
+            title: if approved {
+                format!("用户已批准 Compose 操作: {}", cmd_display)
+            } else {
+                format!("用户已拒绝 Compose 操作: {}", cmd_display)
+            },
+            status: if approved { "completed" } else { "failed" }.to_string(),
+            data: json!({
+                "approvalId": approval_id,
+                "stepId": ctx.step_id,
+                "kind": "docker_compose",
+                "command": cmd_display,
+                "filePath": project_name,
+                "preview": yaml_content,
+                "risk": risk.as_str(),
+                "reason": reason,
+                "mainVerdict": main_verdict_text,
+                "canAlwaysAllow": can_always,
+                "decision": dec_str,
+                "by": "user",
+            }),
+            duration_ms: wait_ms,
+            children: Vec::new(),
+        },
+    );
+
+    emit_agent_event(
+        ctx.app.as_ref(),
+        &ctx.conversation_id,
+        &ctx.run_id,
+        ctx.parent_run_id.as_deref(),
+        &ctx.agent_id,
+        "approval_resolved",
+        json!({
+            "approvalId": approval_id,
+            "stepId": ctx.step_id,
+            "decision": dec_str,
+            "by": "user",
+        }),
+    );
+
+    if approved {
+        Ok(())
+    } else {
+        Err(format!("用户拒绝执行 Compose {} 操作", action))
+    }
+}

@@ -75,6 +75,8 @@
   "more": "More",
   "help": "Help",
   "closeTab": "Close Tab",
+  "openInNewWindow": "Open in New Window",
+  "releaseToDetachWindow": "Release to open in new window",
   "closeAll": "Close All",
   "closeLeft": "Close to the Left",
   "closeRight": "Close to the Right",

@@ -8,10 +8,12 @@ interface AppearanceTabProps {
     themeMode: 'light' | 'dark' | 'system'
     globalFontFamily: string
     closeAction?: 'ask' | 'minimize' | 'quit'
+    tabWindowCloseAction?: 'restore' | 'close'
     language?: 'system' | 'zh-CN' | 'en-US'
     onThemeChange: (mode: 'light' | 'dark' | 'system') => void
     onGlobalFontChange: (fontKey: string) => void
     onCloseActionChange: (action: 'ask' | 'minimize' | 'quit') => void
+    onTabWindowCloseActionChange?: (action: 'restore' | 'close') => void
     onLanguageChange?: (lang: 'system' | 'zh-CN' | 'en-US') => void
 }
 
@@ -19,10 +21,12 @@ export default function AppearanceTab({
     themeMode,
     globalFontFamily,
     closeAction = 'ask',
+    tabWindowCloseAction = 'restore',
     language = 'system',
     onThemeChange,
     onGlobalFontChange,
     onCloseActionChange,
+    onTabWindowCloseActionChange,
     onLanguageChange,
 }: AppearanceTabProps) {
     const { t } = useTranslation('settings')
@@ -106,24 +110,57 @@ export default function AppearanceTab({
             </div>
 
             <Card size="small" style={{ borderRadius: 8 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                        <div style={{ fontWeight: 600, fontSize: 14 }}>{t('appearance.closeActionTitle')}</div>
-                        <Text type="secondary" style={{ fontSize: 12 }}>
-                            {t('appearance.closeActionDesc')}
-                        </Text>
+                <Space orientation="vertical" size={20} style={{ width: '100%' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div>
+                            <div style={{ fontWeight: 600, fontSize: 14 }}>{t('appearance.closeActionTitle')}</div>
+                            <Text type="secondary" style={{ fontSize: 12 }}>
+                                {t('appearance.closeActionDesc')}
+                            </Text>
+                        </div>
+                        <Select
+                            value={closeAction}
+                            onChange={onCloseActionChange}
+                            style={{ width: 220 }}
+                            options={[
+                                { label: t('options.closeAction.ask'), value: 'ask' },
+                                { label: t('options.closeAction.minimize'), value: 'minimize' },
+                                { label: t('options.closeAction.quit'), value: 'quit' },
+                            ]}
+                        />
                     </div>
-                    <Select
-                        value={closeAction}
-                        onChange={onCloseActionChange}
-                        style={{ width: 220 }}
-                        options={[
-                            { label: t('options.closeAction.ask'), value: 'ask' },
-                            { label: t('options.closeAction.minimize'), value: 'minimize' },
-                            { label: t('options.closeAction.quit'), value: 'quit' },
-                        ]}
-                    />
-                </div>
+
+                    {onTabWindowCloseActionChange && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <div>
+                                <div style={{ fontWeight: 600, fontSize: 14 }}>
+                                    {t('appearance.tabWindowCloseActionTitle', '关闭独立子窗口时')}
+                                </div>
+                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                    {t(
+                                        'appearance.tabWindowCloseActionDesc',
+                                        '设置关闭由 Tab 拆出的独立子窗口时，还原回主窗口标签页还是直接关闭并断开连接'
+                                    )}
+                                </Text>
+                            </div>
+                            <Select
+                                value={tabWindowCloseAction}
+                                onChange={onTabWindowCloseActionChange}
+                                style={{ width: 220 }}
+                                options={[
+                                    {
+                                        label: t('options.tabWindowCloseAction.restore', '还原回主窗口标签页'),
+                                        value: 'restore',
+                                    },
+                                    {
+                                        label: t('options.tabWindowCloseAction.close', '关闭窗口并断开连接'),
+                                        value: 'close',
+                                    },
+                                ]}
+                            />
+                        </div>
+                    )}
+                </Space>
             </Card>
         </Space>
     )

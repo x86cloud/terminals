@@ -124,6 +124,11 @@ pub fn run() {
                 if core::is_app_quitting() {
                     return;
                 }
+                if window.label() != "main" {
+                    api.prevent_close();
+                    let _ = window.emit("tab-window:request-close", serde_json::Value::Null);
+                    return;
+                }
                 let app = window.app_handle();
                 let close_action = app
                     .try_state::<AppState>()
@@ -173,6 +178,9 @@ pub fn run() {
             system::open_browser,
             system::hide_window,
             system::quit_app,
+            system::open_tab_window,
+            system::focus_window,
+            system::close_tab_window,
             system::get_app_settings,
             system::save_app_settings,
             system::list_servers,
