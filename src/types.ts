@@ -508,6 +508,23 @@ export interface DockerComposeRecord {
     updatedAt: string
 }
 
+export interface DockerAiGenerateComposeReq {
+    requestId: string
+    serverId: string
+    prompt: string
+    selectedImages: string[]
+    selectedNetworks: string[]
+    selectedVolumes: string[]
+    mode: 'create' | 'modify'
+    currentYaml: string
+    currentProjectName: string
+}
+
+export interface DockerAiComposeResult {
+    projectName: string
+    yamlContent: string
+}
+
 /* ---------------- Kubernetes (K8s) ---------------- */
 
 export interface K8sSessionInfo {

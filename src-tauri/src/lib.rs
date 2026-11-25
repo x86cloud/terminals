@@ -494,6 +494,8 @@ pub fn run() {
             docker::docker_save_compose_record,
             docker::docker_delete_compose_record,
             docker::docker_up_compose_stack,
+            docker::docker_ai_generate_compose,
+            docker::docker_ai_cancel_compose,
             docker::docker_exec_start,
             docker::docker_exec_write,
             docker::docker_exec_resize,

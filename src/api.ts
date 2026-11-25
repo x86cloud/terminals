@@ -55,6 +55,8 @@ import type {
     DockerPruneReport,
     DockerComposeStackInfo,
     DockerComposeRecord,
+    DockerAiGenerateComposeReq,
+    DockerAiComposeResult,
     K8sOverview,
     K8sNamespaceInfo,
     K8sNodeInfo,
@@ -1482,6 +1484,12 @@ export const API = {
             forcePull,
             recreate,
         }),
+    dockerAiGenerateCompose: (
+        req: DockerAiGenerateComposeReq
+    ): Promise<DockerAiComposeResult> =>
+        invoke<DockerAiComposeResult>('docker_ai_generate_compose', { req }),
+    dockerAiCancelCompose: (requestId: string): Promise<void> =>
+        invoke<void>('docker_ai_cancel_compose', { requestId }),
     dockerExecStart: (
         serverId: string,
         containerId: string,

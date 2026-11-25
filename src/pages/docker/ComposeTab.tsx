@@ -15,6 +15,8 @@ import {
     Terminal,
     RotateCcw,
     Sliders,
+    Sparkles,
+    Undo2,
 } from 'lucide-react'
 import {
     Table as AntTable,
@@ -43,6 +45,7 @@ import type {
 } from '@/types'
 import ContainerTerminalModal, { ContainerExecTarget } from '@/components/common/ContainerTerminalModal'
 import ContainerLogsDrawer from './components/ContainerLogsDrawer'
+import ComposeAiPanel from './components/ComposeAiPanel'
 import s from './DockerClient.module.less'
 
 export interface ParsedEnvVar {
@@ -157,11 +160,48 @@ export default function ComposeTab({ serverId, refreshSignal = 0, onMutate }: Pr
     const [forcePull, setForcePull] = useState(false)
     const [recreate, setRecreate] = useState(false)
     const [updating, setUpdating] = useState(false)
+    const [aiPanelOpen, setAiPanelOpen] = useState(false)
+    const [aiGenerating, setAiGenerating] = useState(false)
+    const [preAiSnapshot, setPreAiSnapshot] = useState<{
+        yamlContent: string
+        projectName: string
+    } | null>(null)
 
     // 实时扫描 Compose YAML 中引用的所有环境变量占位符
     const scannedEnvVars = useMemo(() => {
         return scanEnvVarsFromYaml(yamlContent)
     }, [yamlContent])
+
+    const hasCustomYaml = useMemo(() => {
+        const trimmed = yamlContent.trim()
+        return Boolean(currentRecordId || (trimmed && trimmed !== DEFAULT_COMPOSE_YAML.trim()))
+    }, [currentRecordId, yamlContent])
+
+    const handleAiBeginGenerate = useCallback(() => {
+        setPreAiSnapshot({ yamlContent, projectName })
+        const trimmedName = projectName.trim()
+        const canAutoRenameProject =
+            !currentRecordId && (!trimmedName || trimmedName === DEFAULT_COMPOSE_NAME)
+        return { canAutoRenameProject }
+    }, [yamlContent, projectName, currentRecordId])
+
+    const handleAiStreamUpdate = useCallback(
+        (nextYaml: string, nextProjectName?: string, canAutoRename?: boolean) => {
+            setYamlContent(nextYaml)
+            if (canAutoRename && nextProjectName) {
+                setProjectName(nextProjectName)
+            }
+        },
+        []
+    )
+
+    const handleUndoAi = () => {
+        if (!preAiSnapshot || aiGenerating) return
+        setYamlContent(preAiSnapshot.yamlContent)
+        setProjectName(preAiSnapshot.projectName)
+        setPreAiSnapshot(null)
+        message.info(t('compose.aiUndoSuccess', { defaultValue: '已回退至 AI 生成前的内容' }))
+    }
 
     // 单个容器日志抽屉状态
     const [containerLogDrawer, setContainerLogDrawer] = useState<{
@@ -277,6 +317,9 @@ export default function ComposeTab({ serverId, refreshSignal = 0, onMutate }: Pr
         setEnvVars({})
         setForcePull(false)
         setRecreate(false)
+        setAiPanelOpen(false)
+        setAiGenerating(false)
+        setPreAiSnapshot(null)
         setEditorOpen(true)
     }
 
@@ -304,6 +347,9 @@ export default function ComposeTab({ serverId, refreshSignal = 0, onMutate }: Pr
         setEnvVars(loadedEnv)
         setForcePull(false)
         setRecreate(false)
+        setAiPanelOpen(false)
+        setAiGenerating(false)
+        setPreAiSnapshot(null)
         setEditorOpen(true)
     }
 
@@ -950,13 +996,13 @@ export default function ComposeTab({ serverId, refreshSignal = 0, onMutate }: Pr
                     </div>
                 }
                 open={editorOpen}
-                onClose={() => !updating && setEditorOpen(false)}
+                onClose={() => !updating && !aiGenerating && setEditorOpen(false)}
                 width={780}
                 extra={
                     <AntSpace size={8}>
                         <AntButton
                             onClick={() => setEditorOpen(false)}
-                            disabled={updating}
+                            disabled={updating || aiGenerating}
                         >
                             {t('common:cancel', { defaultValue: '取消' })}
                         </AntButton>
@@ -964,6 +1010,7 @@ export default function ComposeTab({ serverId, refreshSignal = 0, onMutate }: Pr
                             type="primary"
                             icon={<Check size={13} />}
                             loading={updating}
+                            disabled={aiGenerating}
                             onClick={handleUpAndUpdate}
                         >
                             {t('compose.saveBtn', { defaultValue: '保存' })}
@@ -1037,9 +1084,29 @@ export default function ComposeTab({ serverId, refreshSignal = 0, onMutate }: Pr
                                 {t('compose.composeContentLabel', { defaultValue: '编排内容' })} <span style={{ color: 'var(--danger)' }}>*</span>
                             </span>
                             <AntSpace size={8}>
+                                {preAiSnapshot && !aiGenerating && (
+                                    <AntButton
+                                        size="small"
+                                        icon={<Undo2 size={12} />}
+                                        onClick={handleUndoAi}
+                                    >
+                                        {t('compose.aiUndoBtn', { defaultValue: '回退生成前内容' })}
+                                    </AntButton>
+                                )}
+                                <AntButton
+                                    size="small"
+                                    type={aiPanelOpen ? 'primary' : 'default'}
+                                    ghost={aiPanelOpen}
+                                    icon={<Sparkles size={12} />}
+                                    disabled={updating || aiGenerating}
+                                    onClick={() => setAiPanelOpen((v) => !v)}
+                                >
+                                    {t('compose.aiGenerateBtn', { defaultValue: 'AI 生成 Compose' })}
+                                </AntButton>
                                 <AntButton
                                     size="small"
                                     icon={<RotateCcw size={12} />}
+                                    disabled={aiGenerating}
                                     onClick={() => setYamlContent('')}
                                 >
                                     {t('compose.clearBtn', { defaultValue: '清空' })}
@@ -1061,6 +1128,17 @@ export default function ComposeTab({ serverId, refreshSignal = 0, onMutate }: Pr
                                 </AntButton>
                             </AntSpace>
                         </div>
+                        <ComposeAiPanel
+                            open={aiPanelOpen}
+                            serverId={serverId}
+                            hasCustomYaml={hasCustomYaml}
+                            currentYaml={yamlContent}
+                            currentProjectName={projectName}
+                            onBeginGenerate={handleAiBeginGenerate}
+                            onStreamUpdate={handleAiStreamUpdate}
+                            onGeneratingChange={setAiGenerating}
+                            onClose={() => setAiPanelOpen(false)}
+                        />
                         <CodeEditor
                             value={yamlContent}
                             onChange={setYamlContent}
