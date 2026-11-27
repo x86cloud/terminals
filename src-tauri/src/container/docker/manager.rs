@@ -1,12 +1,13 @@
 use crate::container::docker::types::{DockerOverview, DockerPruneReport};
 use crate::container::docker::utils::{format_bytes, i64_field, str_field, str_vec_field};
-use crate::core::ServerConfig;
+use crate::core::{emit_conn_disconnected, next_conn_token, ServerConfig};
 use crate::tunnel::SshTunnel;
 use bollard::Docker;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
+use tauri::{AppHandle, Manager};
 use tokio::sync::{Mutex, RwLock};
 
 #[derive(Clone)]
@@ -15,11 +16,17 @@ pub struct DockerClient {
     pub cli: Docker,
     pub target_info: String,
     pub endpoint_type: String,
+    pub(crate) conn_token: u64,
     pub(crate) ssh_tunnel: Option<Arc<Mutex<SshTunnel>>>,
 }
 
 impl DockerClient {
     pub async fn connect(cfg: ServerConfig) -> Result<Self, String> {
+        Self::connect_with_app(cfg, None).await
+    }
+
+    pub async fn connect_with_app(cfg: ServerConfig, app: Option<AppHandle>) -> Result<Self, String> {
+        let conn_token = next_conn_token();
         let mut ep_type = cfg.docker_endpoint_type.trim().to_lowercase();
         if ep_type.is_empty() {
             if !cfg.docker_socket_path.trim().is_empty() {
@@ -141,7 +148,29 @@ impl DockerClient {
                     cfg.docker_socket_path.trim().to_string()
                 };
 
-                let tunnel = SshTunnel::start_docker_forward(
+                let sid_clone = cfg.id.clone();
+                let on_dc = app.map(|app_handle| {
+                    let cb: crate::ssh::tunnel::TunnelDisconnectCallback = Box::new(move |dc| {
+                        tauri::async_runtime::spawn(async move {
+                            if let Some(state) = app_handle.try_state::<crate::AppState>() {
+                                if state.docker.evict_if_token(&sid_clone, conn_token).await {
+                                    emit_conn_disconnected(
+                                        &app_handle,
+                                        "docker",
+                                        &sid_clone,
+                                        dc.code,
+                                        &dc.reason,
+                                        false,
+                                    )
+                                    .await;
+                                }
+                            }
+                        });
+                    });
+                    cb
+                });
+
+                let tunnel = SshTunnel::start_docker_forward_with_disconnect(
                     &ssh_host,
                     ssh_port,
                     &ssh_user,
@@ -150,6 +179,7 @@ impl DockerClient {
                     &key_str,
                     &passphrase,
                     &remote_socket,
+                    on_dc,
                 )
                 .await?;
 
@@ -173,6 +203,7 @@ impl DockerClient {
             cli,
             target_info,
             endpoint_type: ep_type,
+            conn_token,
             ssh_tunnel: ssh_tunnel_holder,
         };
 
@@ -366,6 +397,14 @@ impl DockerManager {
     }
 
     pub async fn connect(&self, cfg: ServerConfig) -> Result<DockerClient, String> {
+        self.connect_with_app(cfg, None).await
+    }
+
+    pub async fn connect_with_app(
+        &self,
+        cfg: ServerConfig,
+        app: Option<AppHandle>,
+    ) -> Result<DockerClient, String> {
         let id = cfg.id.clone();
         self.configs.write().await.insert(id.clone(), cfg.clone());
         if let Some(existing) = self.clients.read().await.get(&id).cloned() {
@@ -373,9 +412,26 @@ impl DockerManager {
                 return Ok(existing);
             }
         }
-        let client = DockerClient::connect(cfg).await?;
-        self.clients.write().await.insert(id, client.clone());
+        let client = DockerClient::connect_with_app(cfg, app).await?;
+        if let Some(old) = self.clients.write().await.insert(id, client.clone()) {
+            old.close().await;
+        }
         Ok(client)
+    }
+
+    pub async fn evict_if_token(&self, server_id: &str, token: u64) -> bool {
+        let matches = self
+            .clients
+            .read()
+            .await
+            .get(server_id)
+            .map(|c| c.conn_token == token)
+            .unwrap_or(false);
+        if !matches {
+            return false;
+        }
+        let _ = self.disconnect(server_id).await;
+        true
     }
 
     pub async fn get_client(&self, server_id: &str) -> Result<DockerClient, String> {

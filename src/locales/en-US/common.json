@@ -155,5 +155,15 @@
   "welcomeSubtitle": "Select a server from the left sidebar to connect, or create a new session",
   "actions": "Actions",
   "total": "Total",
-  "unnamed": "Unnamed"
+  "unnamed": "Unnamed",
+  "disconnectOverlay": {
+    "reconnectingTitle": "Connection lost, reconnecting...",
+    "disconnectedTitle": "Connection lost",
+    "attemptProgress": "Auto-reconnecting ({{attempt}} / {{max}})...",
+    "reason": "Reason: {{reason}}",
+    "reconnectFailed": "Auto-reconnect failed. Check the network or service and try again.",
+    "reconnectingBtn": "Reconnecting...",
+    "reconnectBtn": "Reconnect",
+    "closeBtn": "Close"
+  }
 }

@@ -344,6 +344,21 @@ export function emptyServer(): ServerConfig {
 
 /* ---------------- Docker ---------------- */
 
+export type ReconnectUiState = 'connected' | 'reconnecting' | 'disconnected'
+
+export interface ConnDisconnectedEvent {
+    kind: string
+    id: string
+    code: string
+    reason: string
+    autoReconnecting: boolean
+}
+
+export interface ConnReconnectedEvent {
+    kind: string
+    id: string
+}
+
 export interface DockerSessionInfo {
     id: string
     serverId: string
@@ -351,6 +366,7 @@ export interface DockerSessionInfo {
     endpointType: 'unix' | 'tcp' | 'ssh'
     target: string
     connected: boolean
+    reconnectState?: ReconnectUiState
 }
 
 export interface DockerComposeDeployReq {
@@ -688,6 +704,7 @@ export interface RedisSessionInfo {
     host: string
     port: number
     connected: boolean
+    reconnectState?: ReconnectUiState
     db: number
     dbSize: number
     mode?: string        // single | sentinel | cluster
@@ -789,6 +806,7 @@ export interface MysqlSessionInfo {
     host: string
     port: number
     connected: boolean
+    reconnectState?: ReconnectUiState
     database: string
 }
 
@@ -801,6 +819,7 @@ export interface PostgresSessionInfo {
     host: string
     port: number
     connected: boolean
+    reconnectState?: ReconnectUiState
     database: string
     schema?: string
 }
@@ -814,6 +833,7 @@ export interface MqttSessionInfo {
     username: string
     clientId: string
     connected: boolean
+    reconnectState?: ReconnectUiState
 }
 
 export interface MqttMessage {
@@ -970,6 +990,7 @@ export interface MongoSessionInfo {
     host: string
     port: number
     connected: boolean
+    reconnectState?: ReconnectUiState
     database: string
     topology: string
     version: string

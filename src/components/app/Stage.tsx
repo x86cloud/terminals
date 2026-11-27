@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from 'antd'
 import { Plus, Link as LinkIcon, BarChart2, Bot } from 'lucide-react'
 import ErrorBoundary from '@/components/ErrorBoundary'
+import ConnectionGuard from '@/components/common/ConnectionGuard'
 import AppLogo from '@/components/AppLogo'
 import SessionWorkspace from '@/pages/ssh/SessionWorkspace'
 import RedisClient from '@/pages/redis/RedisClient'
@@ -131,10 +132,18 @@ export default function Stage({
                 .map((s) => (
                     <div key={s.id} style={s.id === activeDockerId ? shownPane : hiddenPane}>
                         <ErrorBoundary title={t('errorBoundary.docker', 'Docker 页面渲染异常')} onClose={() => void closeSession('docker', s.id)}>
-                            <DockerClient
-                                session={s}
+                            <ConnectionGuard
+                                kind="docker"
+                                id={s.id}
+                                target={s.target}
+                                enabled={s.endpointType === 'ssh'}
                                 onClose={() => void closeSession('docker', s.id)}
-                            />
+                            >
+                                <DockerClient
+                                    session={s}
+                                    onClose={() => void closeSession('docker', s.id)}
+                                />
+                            </ConnectionGuard>
                         </ErrorBoundary>
                     </div>
                 ))}
@@ -156,11 +165,18 @@ export default function Stage({
                 .map((s) => (
                     <div key={s.id} style={s.id === activeRedisId ? shownPane : hiddenPane}>
                         <ErrorBoundary title={t('errorBoundary.redis', 'Redis 页面渲染异常')} onClose={() => void closeSession('redis', s.id)}>
-                            <RedisClient
-                                session={s}
+                            <ConnectionGuard
+                                kind="redis"
+                                id={s.id}
+                                target={`${s.host}:${s.port}`}
                                 onClose={() => void closeSession('redis', s.id)}
-                                onDbChange={(id, db, dbSize) => updateSession('redis', id, { db, dbSize })}
-                            />
+                            >
+                                <RedisClient
+                                    session={s}
+                                    onClose={() => void closeSession('redis', s.id)}
+                                    onDbChange={(id, db, dbSize) => updateSession('redis', id, { db, dbSize })}
+                                />
+                            </ConnectionGuard>
                         </ErrorBoundary>
                     </div>
                 ))}
@@ -170,11 +186,18 @@ export default function Stage({
                 .map((s) => (
                     <div key={s.id} style={s.id === activeMysqlId ? shownPane : hiddenPane}>
                         <ErrorBoundary title={t('errorBoundary.mysql', 'MySQL 页面渲染异常')} onClose={() => void closeSession('mysql', s.id)}>
-                            <MysqlClient
-                                session={s}
+                            <ConnectionGuard
+                                kind="mysql"
+                                id={s.id}
+                                target={`${s.host}:${s.port}`}
                                 onClose={() => void closeSession('mysql', s.id)}
-                                onChange={(id, database) => updateSession('mysql', id, { database })}
-                            />
+                            >
+                                <MysqlClient
+                                    session={s}
+                                    onClose={() => void closeSession('mysql', s.id)}
+                                    onChange={(id, database) => updateSession('mysql', id, { database })}
+                                />
+                            </ConnectionGuard>
                         </ErrorBoundary>
                     </div>
                 ))}
@@ -184,11 +207,18 @@ export default function Stage({
                 .map((s) => (
                     <div key={s.id} style={s.id === activePostgresId ? shownPane : hiddenPane}>
                         <ErrorBoundary title={t('errorBoundary.postgres', 'PostgreSQL 页面渲染异常')} onClose={() => void closeSession('postgres', s.id)}>
-                            <PostgresClient
-                                session={s}
+                            <ConnectionGuard
+                                kind="postgres"
+                                id={s.id}
+                                target={`${s.host}:${s.port}`}
                                 onClose={() => void closeSession('postgres', s.id)}
-                                onChange={(id, database) => updateSession('postgres', id, { database })}
-                            />
+                            >
+                                <PostgresClient
+                                    session={s}
+                                    onClose={() => void closeSession('postgres', s.id)}
+                                    onChange={(id, database) => updateSession('postgres', id, { database })}
+                                />
+                            </ConnectionGuard>
                         </ErrorBoundary>
                     </div>
                 ))}
@@ -198,10 +228,17 @@ export default function Stage({
                 .map((s) => (
                     <div key={s.id} style={s.id === activeMqttId ? shownPane : hiddenPane}>
                         <ErrorBoundary title={t('errorBoundary.mqtt', 'MQTT 页面渲染异常')} onClose={() => void closeSession('mqtt', s.id)}>
-                            <MqttClient
-                                session={s}
+                            <ConnectionGuard
+                                kind="mqtt"
+                                id={s.id}
+                                target={`${s.host}:${s.port}`}
                                 onClose={() => void closeSession('mqtt', s.id)}
-                            />
+                            >
+                                <MqttClient
+                                    session={s}
+                                    onClose={() => void closeSession('mqtt', s.id)}
+                                />
+                            </ConnectionGuard>
                         </ErrorBoundary>
                     </div>
                 ))}
@@ -211,11 +248,18 @@ export default function Stage({
                 .map((s) => (
                     <div key={s.id} style={s.id === activeMongoId ? shownPane : hiddenPane}>
                         <ErrorBoundary title={t('errorBoundary.mongo', 'MongoDB 页面渲染异常')} onClose={() => void closeSession('mongo', s.id)}>
-                            <MongoClient
-                                session={s}
+                            <ConnectionGuard
+                                kind="mongo"
+                                id={s.id}
+                                target={`${s.host}:${s.port}`}
                                 onClose={() => void closeSession('mongo', s.id)}
-                                onChange={(id, database) => updateSession('mongo', id, { database })}
-                            />
+                            >
+                                <MongoClient
+                                    session={s}
+                                    onClose={() => void closeSession('mongo', s.id)}
+                                    onChange={(id, database) => updateSession('mongo', id, { database })}
+                                />
+                            </ConnectionGuard>
                         </ErrorBoundary>
                     </div>
                 ))}

@@ -8,7 +8,7 @@ use std::fs;
 use std::io::{BufReader, Cursor};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::{oneshot, Mutex};
 use uuid::Uuid;
 
@@ -308,7 +308,7 @@ pub async fn mqtt_connect(
         stop_tx: Mutex::new(Some(stop_tx)),
     });
 
-    state.mqtt_api.insert_mqtt(id.clone(), entry).await;
+    state.mqtt_api.insert_mqtt(id.clone(), entry.clone()).await;
 
     let status_event = format!("mqtt:status:{}", id);
     let msg_event = format!("mqtt:message:{}", id);
@@ -328,6 +328,7 @@ pub async fn mqtt_connect(
     };
 
     tokio::spawn(async move {
+        let mut was_disconnected = false;
         loop {
             tokio::select! {
                 _ = &mut stop_rx => break,
@@ -348,6 +349,17 @@ pub async fn mqtt_connect(
                                 "connected": true,
                                 "reason": "",
                             }));
+                            if was_disconnected {
+                                was_disconnected = false;
+                                let sub_list: Vec<(String, u8)> = {
+                                    let g = entry.subs.lock().await;
+                                    g.iter().map(|(k, v)| (k.clone(), *v)).collect()
+                                };
+                                for (t, q) in sub_list {
+                                    let _ = entry.client.subscribe(&t, to_qos(q)).await;
+                                }
+                                crate::core::emit_conn_reconnected(&app, "mqtt", &id);
+                            }
                         }
                         Ok(Event::Incoming(Incoming::Disconnect)) => {
                             let _ = app.emit(&status_event, serde_json::json!({
@@ -355,7 +367,22 @@ pub async fn mqtt_connect(
                                 "reason": "disconnected",
                                 "error": "disconnected",
                             }));
+                            if !was_disconnected {
+                                was_disconnected = true;
+                                crate::core::emit_conn_disconnected(
+                                    &app,
+                                    "mqtt",
+                                    &id,
+                                    "remote_disconnect",
+                                    "disconnected",
+                                    auto_reconnect,
+                                )
+                                .await;
+                            }
                             if !auto_reconnect {
+                                if let Some(st) = app.try_state::<AppState>() {
+                                    st.mqtt_api.close_mqtt(&id).await;
+                                }
                                 break;
                             }
                         }
@@ -367,10 +394,28 @@ pub async fn mqtt_connect(
                                 "reason": err_str,
                                 "error": err_str,
                             }));
+                            if !was_disconnected {
+                                was_disconnected = true;
+                                crate::core::emit_conn_disconnected(
+                                    &app,
+                                    "mqtt",
+                                    &id,
+                                    "transport_error",
+                                    &err_str,
+                                    auto_reconnect,
+                                )
+                                .await;
+                            }
                             if !auto_reconnect {
+                                if let Some(st) = app.try_state::<AppState>() {
+                                    st.mqtt_api.close_mqtt(&id).await;
+                                }
                                 break;
                             }
-                            tokio::time::sleep(Duration::from_secs(reconnect_intvl)).await;
+                            tokio::select! {
+                                _ = &mut stop_rx => break,
+                                _ = tokio::time::sleep(Duration::from_secs(reconnect_intvl)) => {}
+                            }
                         }
                     }
                 }

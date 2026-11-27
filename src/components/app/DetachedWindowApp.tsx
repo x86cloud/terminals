@@ -5,6 +5,7 @@ import { BarChart2, BookOpen, Link as LinkIcon } from 'lucide-react'
 import ClientIcon from '@/components/ClientIcon'
 import TitleBar from '@/components/TitleBar'
 import ErrorBoundary from '@/components/ErrorBoundary'
+import ConnectionGuard from '@/components/common/ConnectionGuard'
 import { ConfirmModal, ConfirmState } from '@/components/Modal'
 import SessionWorkspace from '@/pages/ssh/SessionWorkspace'
 import RedisClient from '@/pages/redis/RedisClient'
@@ -24,7 +25,7 @@ import {
     getDetachedWindowLabel,
 } from '@/contexts/sessionHelpers'
 import { API, registerNativeFileDrop, subscribe, unregisterNativeFileDrop } from '@/api'
-import { AppSettings, ConnType, SshDisconnectedEvent } from '@/types'
+import { AppSettings, ConnDisconnectedEvent, ConnReconnectedEvent, ConnType, SshDisconnectedEvent } from '@/types'
 import { errorMessage, formatSize } from '@/utils'
 import a from '@/components/App.module.less'
 import st from '@/components/app/Stage.module.less'
@@ -161,9 +162,25 @@ export default function DetachedWindowApp({
                 reconnectState: 'reconnecting',
             })
         })
+        const offConnDisconnected = subscribe('conn:disconnected', (ev: ConnDisconnectedEvent) => {
+            if (!ev?.kind || !ev?.id || ev.kind !== kind || ev.id !== id) return
+            updateSession(ev.kind as any, id, {
+                connected: false,
+                reconnectState: 'reconnecting',
+            })
+        })
+        const offConnReconnected = subscribe('conn:reconnected', (ev: ConnReconnectedEvent) => {
+            if (!ev?.kind || !ev?.id || ev.kind !== kind || ev.id !== id) return
+            updateSession(ev.kind as any, id, {
+                connected: true,
+                reconnectState: 'connected',
+            })
+        })
         return () => {
             offClosed()
             offSshDisconnected()
+            offConnDisconnected()
+            offConnReconnected()
         }
     }, [kind, id, updateSession, handleCloseAndDisconnect])
 
@@ -275,10 +292,18 @@ export default function DetachedWindowApp({
                                     title={t('common:errorBoundary.docker', 'Docker 页面渲染异常')}
                                     onClose={() => void handleCloseAndDisconnect()}
                                 >
-                                    <DockerClient
-                                        session={currentSession}
+                                    <ConnectionGuard
+                                        kind="docker"
+                                        id={currentSession.id}
+                                        target={currentSession.target}
+                                        enabled={currentSession.endpointType === 'ssh'}
                                         onClose={() => void handleCloseAndDisconnect()}
-                                    />
+                                    >
+                                        <DockerClient
+                                            session={currentSession}
+                                            onClose={() => void handleCloseAndDisconnect()}
+                                        />
+                                    </ConnectionGuard>
                                 </ErrorBoundary>
                             )}
 
@@ -296,13 +321,20 @@ export default function DetachedWindowApp({
                                     title={t('common:errorBoundary.redis', 'Redis 页面渲染异常')}
                                     onClose={() => void handleCloseAndDisconnect()}
                                 >
-                                    <RedisClient
-                                        session={currentSession}
+                                    <ConnectionGuard
+                                        kind="redis"
+                                        id={currentSession.id}
+                                        target={`${currentSession.host}:${currentSession.port}`}
                                         onClose={() => void handleCloseAndDisconnect()}
-                                        onDbChange={(sid, db, dbSize) =>
-                                            updateSession('redis', sid, { db, dbSize })
-                                        }
-                                    />
+                                    >
+                                        <RedisClient
+                                            session={currentSession}
+                                            onClose={() => void handleCloseAndDisconnect()}
+                                            onDbChange={(sid, db, dbSize) =>
+                                                updateSession('redis', sid, { db, dbSize })
+                                            }
+                                        />
+                                    </ConnectionGuard>
                                 </ErrorBoundary>
                             )}
 
@@ -311,13 +343,20 @@ export default function DetachedWindowApp({
                                     title={t('common:errorBoundary.mysql', 'MySQL 页面渲染异常')}
                                     onClose={() => void handleCloseAndDisconnect()}
                                 >
-                                    <MysqlClient
-                                        session={currentSession}
+                                    <ConnectionGuard
+                                        kind="mysql"
+                                        id={currentSession.id}
+                                        target={`${currentSession.host}:${currentSession.port}`}
                                         onClose={() => void handleCloseAndDisconnect()}
-                                        onChange={(sid, database) =>
-                                            updateSession('mysql', sid, { database })
-                                        }
-                                    />
+                                    >
+                                        <MysqlClient
+                                            session={currentSession}
+                                            onClose={() => void handleCloseAndDisconnect()}
+                                            onChange={(sid, database) =>
+                                                updateSession('mysql', sid, { database })
+                                            }
+                                        />
+                                    </ConnectionGuard>
                                 </ErrorBoundary>
                             )}
 
@@ -326,13 +365,20 @@ export default function DetachedWindowApp({
                                     title={t('common:errorBoundary.postgres', 'PostgreSQL 页面渲染异常')}
                                     onClose={() => void handleCloseAndDisconnect()}
                                 >
-                                    <PostgresClient
-                                        session={currentSession}
+                                    <ConnectionGuard
+                                        kind="postgres"
+                                        id={currentSession.id}
+                                        target={`${currentSession.host}:${currentSession.port}`}
                                         onClose={() => void handleCloseAndDisconnect()}
-                                        onChange={(sid, database) =>
-                                            updateSession('postgres', sid, { database })
-                                        }
-                                    />
+                                    >
+                                        <PostgresClient
+                                            session={currentSession}
+                                            onClose={() => void handleCloseAndDisconnect()}
+                                            onChange={(sid, database) =>
+                                                updateSession('postgres', sid, { database })
+                                            }
+                                        />
+                                    </ConnectionGuard>
                                 </ErrorBoundary>
                             )}
 
@@ -341,10 +387,17 @@ export default function DetachedWindowApp({
                                     title={t('common:errorBoundary.mqtt', 'MQTT 页面渲染异常')}
                                     onClose={() => void handleCloseAndDisconnect()}
                                 >
-                                    <MqttClient
-                                        session={currentSession}
+                                    <ConnectionGuard
+                                        kind="mqtt"
+                                        id={currentSession.id}
+                                        target={`${currentSession.host}:${currentSession.port}`}
                                         onClose={() => void handleCloseAndDisconnect()}
-                                    />
+                                    >
+                                        <MqttClient
+                                            session={currentSession}
+                                            onClose={() => void handleCloseAndDisconnect()}
+                                        />
+                                    </ConnectionGuard>
                                 </ErrorBoundary>
                             )}
 
@@ -353,13 +406,20 @@ export default function DetachedWindowApp({
                                     title={t('common:errorBoundary.mongo', 'MongoDB 页面渲染异常')}
                                     onClose={() => void handleCloseAndDisconnect()}
                                 >
-                                    <MongoClient
-                                        session={currentSession}
+                                    <ConnectionGuard
+                                        kind="mongo"
+                                        id={currentSession.id}
+                                        target={`${currentSession.host}:${currentSession.port}`}
                                         onClose={() => void handleCloseAndDisconnect()}
-                                        onChange={(sid, database) =>
-                                            updateSession('mongo', sid, { database })
-                                        }
-                                    />
+                                    >
+                                        <MongoClient
+                                            session={currentSession}
+                                            onClose={() => void handleCloseAndDisconnect()}
+                                            onChange={(sid, database) =>
+                                                updateSession('mongo', sid, { database })
+                                            }
+                                        />
+                                    </ConnectionGuard>
                                 </ErrorBoundary>
                             )}
 

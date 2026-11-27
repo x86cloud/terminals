@@ -330,6 +330,8 @@ pub async fn exec_ssh_command_cancellable(
     ))
 }
 
+pub type TunnelDisconnectCallback = Box<dyn FnOnce(SshTransportDisconnect) + Send + 'static>;
+
 pub struct SshTunnel {
     pub local_addr: String,
     pub local_port: u16,
@@ -348,8 +350,37 @@ impl SshTunnel {
         target_host: &str,
         target_port: u16,
     ) -> Result<Self, String> {
+        Self::start_tcp_forward_with_disconnect(
+            ssh_host,
+            ssh_port,
+            ssh_user,
+            ssh_auth_type,
+            ssh_password,
+            ssh_key,
+            ssh_passphrase,
+            target_host,
+            target_port,
+            None,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn start_tcp_forward_with_disconnect(
+        ssh_host: &str,
+        ssh_port: u16,
+        ssh_user: &str,
+        ssh_auth_type: &str,
+        ssh_password: &str,
+        ssh_key: &str,
+        ssh_passphrase: &str,
+        target_host: &str,
+        target_port: u16,
+        mut on_disconnect: Option<TunnelDisconnectCallback>,
+    ) -> Result<Self, String> {
+        let (dc_tx, mut dc_rx) = mpsc::unbounded_channel::<SshTransportDisconnect>();
         let handle = Arc::new(
-            connect_russh(
+            connect_russh_with_handler(
                 ssh_host,
                 ssh_port,
                 ssh_user,
@@ -358,6 +389,10 @@ impl SshTunnel {
                 ssh_key,
                 ssh_passphrase,
                 15,
+                SshClientHandler::with_disconnect_tx(dc_tx),
+                None,
+                Some(Duration::from_secs(10)),
+                2,
             )
             .await?,
         );
@@ -379,6 +414,15 @@ impl SshTunnel {
             loop {
                 tokio::select! {
                     _ = &mut stop_rx => {
+                        break;
+                    }
+                    dc_opt = dc_rx.recv() => {
+                        if let Some(cb) = on_disconnect.take() {
+                            cb(dc_opt.unwrap_or(SshTransportDisconnect {
+                                code: "transport_error",
+                                reason: "SSH tunnel closed".to_string(),
+                            }));
+                        }
                         break;
                     }
                     accept_res = listener.accept() => {
@@ -423,8 +467,35 @@ impl SshTunnel {
         ssh_passphrase: &str,
         remote_socket: &str,
     ) -> Result<Self, String> {
+        Self::start_docker_forward_with_disconnect(
+            ssh_host,
+            ssh_port,
+            ssh_user,
+            ssh_auth_type,
+            ssh_password,
+            ssh_key,
+            ssh_passphrase,
+            remote_socket,
+            None,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn start_docker_forward_with_disconnect(
+        ssh_host: &str,
+        ssh_port: u16,
+        ssh_user: &str,
+        ssh_auth_type: &str,
+        ssh_password: &str,
+        ssh_key: &str,
+        ssh_passphrase: &str,
+        remote_socket: &str,
+        mut on_disconnect: Option<TunnelDisconnectCallback>,
+    ) -> Result<Self, String> {
+        let (dc_tx, mut dc_rx) = mpsc::unbounded_channel::<SshTransportDisconnect>();
         let handle = Arc::new(
-            connect_russh(
+            connect_russh_with_handler(
                 ssh_host,
                 ssh_port,
                 ssh_user,
@@ -433,6 +504,10 @@ impl SshTunnel {
                 ssh_key,
                 ssh_passphrase,
                 15,
+                SshClientHandler::with_disconnect_tx(dc_tx),
+                None,
+                Some(Duration::from_secs(10)),
+                2,
             )
             .await?,
         );
@@ -457,6 +532,15 @@ impl SshTunnel {
             loop {
                 tokio::select! {
                     _ = &mut stop_rx => {
+                        break;
+                    }
+                    dc_opt = dc_rx.recv() => {
+                        if let Some(cb) = on_disconnect.take() {
+                            cb(dc_opt.unwrap_or(SshTransportDisconnect {
+                                code: "transport_error",
+                                reason: "Docker SSH tunnel closed".to_string(),
+                            }));
+                        }
                         break;
                     }
                     accept_res = listener.accept() => {

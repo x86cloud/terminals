@@ -14,7 +14,7 @@ pub async fn docker_connect(app: tauri::AppHandle, state: State<'_, AppState>, i
         "正在发起 Docker 连接: ServerID={}, 名称={}",
         cfg.id, cfg.name
     ));
-    state.docker.connect(cfg).await?;
+    state.docker.connect_with_app(cfg, Some(app.clone())).await?;
     state.agent.emit_subagents_sync(&app, &state.conn_managers()).await;
     Ok(true)
 }

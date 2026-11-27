@@ -61,11 +61,14 @@ export default function SessionTabs() {
 
         sessions.docker.forEach((s) => {
             if (detachedKeys.has(`docker:${s.id}`)) return
+            const dotStatus =
+                s.reconnectState ?? (s.connected ? 'connected' : 'disconnected')
             list.push({
                 key: `docker:${s.id}`,
                 label: s.title,
                 icon: <ClientIcon kind="docker" size={14} />,
                 dotOn: s.connected,
+                dotStatus,
                 closable: true,
                 detachable: true,
             })
@@ -85,11 +88,14 @@ export default function SessionTabs() {
 
         sessions.redis.forEach((s) => {
             if (detachedKeys.has(`redis:${s.id}`)) return
+            const dotStatus =
+                s.reconnectState ?? (s.connected ? 'connected' : 'disconnected')
             list.push({
                 key: `redis:${s.id}`,
                 label: `${s.title} · DB${s.db}`,
                 icon: <ClientIcon kind="redis" size={14} />,
-                dotOn: true,
+                dotOn: s.connected,
+                dotStatus,
                 closable: true,
                 detachable: true,
             })
@@ -97,11 +103,14 @@ export default function SessionTabs() {
 
         sessions.mysql.forEach((s) => {
             if (detachedKeys.has(`mysql:${s.id}`)) return
+            const dotStatus =
+                s.reconnectState ?? (s.connected ? 'connected' : 'disconnected')
             list.push({
                 key: `mysql:${s.id}`,
                 label: s.database ? `${s.title} · ${s.database}` : s.title,
                 icon: <ClientIcon kind="mysql" size={14} />,
-                dotOn: true,
+                dotOn: s.connected,
+                dotStatus,
                 closable: true,
                 detachable: true,
             })
@@ -109,11 +118,14 @@ export default function SessionTabs() {
 
         sessions.postgres.forEach((s) => {
             if (detachedKeys.has(`postgres:${s.id}`)) return
+            const dotStatus =
+                s.reconnectState ?? (s.connected ? 'connected' : 'disconnected')
             list.push({
                 key: `postgres:${s.id}`,
                 label: s.database ? `${s.title} · ${s.database}` : s.title,
                 icon: <ClientIcon kind="postgres" size={14} />,
-                dotOn: true,
+                dotOn: s.connected,
+                dotStatus,
                 closable: true,
                 detachable: true,
             })
@@ -121,11 +133,14 @@ export default function SessionTabs() {
 
         sessions.mqtt.forEach((s) => {
             if (detachedKeys.has(`mqtt:${s.id}`)) return
+            const dotStatus =
+                s.reconnectState ?? (s.connected ? 'connected' : 'disconnected')
             list.push({
                 key: `mqtt:${s.id}`,
                 label: s.title || `${s.host}:${s.port}`,
                 icon: <ClientIcon kind="mqtt" size={14} />,
-                dotOn: true,
+                dotOn: s.connected,
+                dotStatus,
                 closable: true,
                 detachable: true,
             })
@@ -133,11 +148,14 @@ export default function SessionTabs() {
 
         sessions.mongo.forEach((s) => {
             if (detachedKeys.has(`mongo:${s.id}`)) return
+            const dotStatus =
+                s.reconnectState ?? (s.connected ? 'connected' : 'disconnected')
             list.push({
                 key: `mongo:${s.id}`,
                 label: s.database ? `${s.title} · ${s.database}` : s.title,
                 icon: <ClientIcon kind="mongo" size={14} />,
-                dotOn: true,
+                dotOn: s.connected,
+                dotStatus,
                 closable: true,
                 detachable: true,
             })

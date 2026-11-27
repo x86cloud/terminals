@@ -23,7 +23,7 @@ pub async fn redis_connect(
         "正在发起 Redis 连接: ID={}, 名称={}, 主机={}:{}",
         cfg.id, cfg.name, cfg.host, cfg.port
     ));
-    state.redis.open(id.clone(), cfg.clone()).await?;
+    state.redis.open_with_app(id.clone(), cfg.clone(), Some(app.clone())).await?;
     storage::log_info(format!(
         "Redis 连接成功: ID={}, 主机={}:{}",
         id, cfg.host, cfg.port
@@ -38,7 +38,7 @@ pub async fn redis_connect(
 #[tauri::command]
 pub async fn redis_test_connection(cfg: ServerConfig) -> Result<serde_json::Value, String> {
     let start = Instant::now();
-    let entry = connect_redis_entry("test".to_string(), cfg).await?;
+    let entry = connect_redis_entry("test".to_string(), cfg, None).await?;
     let latency = start.elapsed().as_millis() as i64;
     entry.close().await;
     Ok(serde_json::json!({

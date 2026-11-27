@@ -26,7 +26,7 @@ pub async fn mysql_connect(
         cfg.database
     ));
 
-    state.mysql.open(&server_id, cfg.clone()).await?;
+    state.mysql.open_with_app(&server_id, cfg.clone(), Some(app.clone())).await?;
     storage::log_info(format!("MySQL 连接成功: ServerID={}", server_id));
     state
         .agent

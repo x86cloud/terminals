@@ -42,7 +42,7 @@ pub async fn postgres_connect(
         "正在发起 PostgreSQL 连接: ServerID={}, 名称={}, 主机={}:{}, 用户={}",
         cfg.id, cfg.name, cfg.host, cfg.port, cfg.username
     ));
-    match state.postgres.connect_ex(cfg.clone()).await {
+    match state.postgres.connect_ex_with_app(cfg.clone(), Some(app.clone())).await {
         Ok(ok) => {
             storage::log_info(format!(
                 "PostgreSQL 连接成功: ServerID={}, 主机={}:{}",

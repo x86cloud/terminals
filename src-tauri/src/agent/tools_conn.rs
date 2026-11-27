@@ -806,7 +806,12 @@ impl AgentTool for ConnActivateTool {
                 }))
             }
             "mysql" => {
-                if let Err(e) = self.conns.mysql.open(&cfg.id, cfg.clone()).await {
+                if let Err(e) = self
+                    .conns
+                    .mysql
+                    .open_with_app(&cfg.id, cfg.clone(), ctx.app.clone())
+                    .await
+                {
                     return ToolResult::err(format!("MySQL 连接失败: {}", e));
                 }
 
@@ -848,7 +853,12 @@ impl AgentTool for ConnActivateTool {
                 }))
             }
             "redis" => {
-                if let Err(e) = self.conns.redis.open(cfg.id.clone(), cfg.clone()).await {
+                if let Err(e) = self
+                    .conns
+                    .redis
+                    .open_with_app(cfg.id.clone(), cfg.clone(), ctx.app.clone())
+                    .await
+                {
                     return ToolResult::err(format!("Redis 连接失败: {}", e));
                 }
                 let session_info = json!({
@@ -880,7 +890,12 @@ impl AgentTool for ConnActivateTool {
                 }))
             }
             "postgres" => {
-                if let Err(e) = self.conns.postgres.connect_ex(cfg.clone()).await {
+                if let Err(e) = self
+                    .conns
+                    .postgres
+                    .connect_ex_with_app(cfg.clone(), ctx.app.clone())
+                    .await
+                {
                     return ToolResult::err(format!("PostgreSQL 连接失败: {}", e));
                 }
                 let session_info = json!({
@@ -912,7 +927,12 @@ impl AgentTool for ConnActivateTool {
                 }))
             }
             "mongo" => {
-                if let Err(e) = self.conns.mongo.open(cfg.id.clone(), cfg.clone()).await {
+                if let Err(e) = self
+                    .conns
+                    .mongo
+                    .open_with_app(cfg.id.clone(), cfg.clone(), ctx.app.clone())
+                    .await
+                {
                     return ToolResult::err(format!("MongoDB 连接失败: {}", e));
                 }
                 let session_info = json!({
@@ -944,7 +964,12 @@ impl AgentTool for ConnActivateTool {
                 }))
             }
             "docker" => {
-                let client = match self.conns.docker.connect(cfg.clone()).await {
+                let client = match self
+                    .conns
+                    .docker
+                    .connect_with_app(cfg.clone(), ctx.app.clone())
+                    .await
+                {
                     Ok(c) => c,
                     Err(e) => return ToolResult::err(format!("Docker 连接失败: {}", e)),
                 };

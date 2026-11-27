@@ -32,7 +32,7 @@ pub async fn mongo_connect(
         "正在发起 MongoDB 连接: ID={}, 名称={}, 主机={}:{}",
         cfg.id, cfg.name, cfg.host, cfg.port
     ));
-    state.mongo.open(id.clone(), cfg.clone()).await?;
+    state.mongo.open_with_app(id.clone(), cfg.clone(), Some(app.clone())).await?;
     storage::log_info(format!(
         "MongoDB 连接成功: ID={}, 主机={}:{}",
         id, cfg.host, cfg.port
@@ -108,6 +108,7 @@ pub async fn mongo_health_check(
     mc.track(start, ping_res.is_err());
 
     if let Err(e) = ping_res {
+        mc.check_transport_error(&e);
         return Ok(Some(serde_json::json!({
             "ok": false,
             "latencyMs": latency,

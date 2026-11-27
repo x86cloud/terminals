@@ -1,8 +1,10 @@
+pub mod conn_health;
 pub mod crypto;
 pub mod models;
 pub mod storage;
 pub mod store;
 
+pub use conn_health::*;
 pub use crypto::*;
 pub use models::*;
 pub use store::*;

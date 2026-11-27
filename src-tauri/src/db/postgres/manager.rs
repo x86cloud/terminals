@@ -1,11 +1,13 @@
-use crate::core::ServerConfig;
+use crate::core::{emit_conn_disconnected, next_conn_token, ServerConfig};
 use crate::db::postgres::types::{PgColumn, PgConstraint, PgIndex};
 use crate::tunnel::SshTunnel;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::error::Error;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tauri::{AppHandle, Manager};
 use tokio::sync::RwLock;
 use tokio_postgres::types::{FromSql, Type};
 use tokio_postgres::{Client, Config, NoTls, Row};
@@ -230,10 +232,13 @@ pub(crate) fn is_pg_read_query(sql: &str) -> bool {
     false
 }
 
+pub(crate) type PgSessionHook = (AppHandle, String, u64, Arc<AtomicBool>);
+
 pub struct PostgresManager {
     clients: RwLock<HashMap<String, Arc<Client>>>,
     tunnels: RwLock<HashMap<String, SshTunnel>>,
     configs: RwLock<HashMap<String, ServerConfig>>,
+    hooks: RwLock<HashMap<String, PgSessionHook>>,
 }
 
 impl Default for PostgresManager {
@@ -246,6 +251,7 @@ async fn open_pg_ssh_tunnel(
     cfg: &ServerConfig,
     target_host: &str,
     target_port: u16,
+    hook: Option<PgSessionHook>,
 ) -> Result<SshTunnel, String> {
     let ssh_host = cfg.postgres_ssh_host.trim();
     let ssh_port = if cfg.postgres_ssh_host_port > 0 {
@@ -273,7 +279,24 @@ async fn open_pg_ssh_tunnel(
         ("password", "")
     };
 
-    SshTunnel::start_tcp_forward(
+    let on_dc = hook.map(|(app, sid, token, dc_flag)| {
+        let cb: crate::ssh::tunnel::TunnelDisconnectCallback = Box::new(move |dc| {
+            tauri::async_runtime::spawn(async move {
+                if dc_flag.swap(true, Ordering::SeqCst) {
+                    return;
+                }
+                if let Some(state) = app.try_state::<crate::AppState>() {
+                    if state.postgres.evict_if_token(&sid, token).await {
+                        emit_conn_disconnected(&app, "postgres", &sid, dc.code, &dc.reason, false)
+                            .await;
+                    }
+                }
+            });
+        });
+        cb
+    });
+
+    SshTunnel::start_tcp_forward_with_disconnect(
         ssh_host,
         ssh_port,
         ssh_user,
@@ -283,6 +306,7 @@ async fn open_pg_ssh_tunnel(
         &cfg.postgres_ssh_passphrase,
         target_host,
         target_port,
+        on_dc,
     )
     .await
 }
@@ -292,6 +316,7 @@ async fn connect_pg_client(
     target_host: &str,
     target_port: u16,
     db_name: &str,
+    hook: Option<PgSessionHook>,
 ) -> Result<Client, String> {
     let resolved_db = if !db_name.trim().is_empty() {
         db_name.trim()
@@ -316,6 +341,8 @@ async fn connect_pg_client(
     }
     pg_cfg.dbname(resolved_db);
     pg_cfg.connect_timeout(Duration::from_secs(conn_timeout));
+    pg_cfg.keepalives(true);
+    pg_cfg.keepalives_idle(Duration::from_secs(15));
 
     let connect_fut = pg_cfg.connect(NoTls);
     let (client, connection) = tokio::time::timeout(Duration::from_secs(conn_timeout), connect_fut)
@@ -324,7 +351,29 @@ async fn connect_pg_client(
         .map_err(|e| format!("连接 PostgreSQL 失败: {}", e))?;
 
     tokio::spawn(async move {
-        let _ = connection.await;
+        let res = connection.await;
+        if let Some((app, sid, token, dc_flag)) = hook {
+            if dc_flag.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            if let Some(state) = app.try_state::<crate::AppState>() {
+                if state.postgres.evict_if_token(&sid, token).await {
+                    let reason = match res {
+                        Ok(()) => "PostgreSQL connection closed".to_string(),
+                        Err(e) => e.to_string(),
+                    };
+                    emit_conn_disconnected(
+                        &app,
+                        "postgres",
+                        &sid,
+                        "transport_error",
+                        &reason,
+                        false,
+                    )
+                    .await;
+                }
+            }
+        }
     });
 
     Ok(client)
@@ -336,7 +385,23 @@ impl PostgresManager {
             clients: RwLock::new(HashMap::new()),
             tunnels: RwLock::new(HashMap::new()),
             configs: RwLock::new(HashMap::new()),
+            hooks: RwLock::new(HashMap::new()),
         }
+    }
+
+    pub async fn evict_if_token(&self, server_id: &str, token: u64) -> bool {
+        let matches = self
+            .hooks
+            .read()
+            .await
+            .get(server_id)
+            .map(|(_, _, t, _)| *t == token)
+            .unwrap_or(false);
+        if !matches {
+            return false;
+        }
+        self.close(server_id).await;
+        true
     }
 
     pub async fn get_client(&self, server_id: &str, db_name: &str) -> Result<Arc<Client>, String> {
@@ -345,8 +410,9 @@ impl PostgresManager {
             guard
                 .get(server_id)
                 .cloned()
-                .ok_or_else(|| format!("服务器配置未加载: {}", server_id))?
+                .ok_or_else(|| format!("服务器配置未加载或已断开: {}", server_id))?
         };
+        let hook = self.hooks.read().await.get(server_id).cloned();
 
         let resolved_db = if !db_name.trim().is_empty() {
             db_name.trim().to_string()
@@ -396,7 +462,7 @@ impl PostgresManager {
                 host = "127.0.0.1".to_string();
                 port = lp;
             } else {
-                let tun = open_pg_ssh_tunnel(&cfg, &host, port)
+                let tun = open_pg_ssh_tunnel(&cfg, &host, port, hook.clone())
                     .await
                     .map_err(|e| format!("建立 SSH 隧道失败: {}", e))?;
                 let lp = tun.local_port;
@@ -407,7 +473,7 @@ impl PostgresManager {
             }
         }
 
-        let client = connect_pg_client(&cfg, &host, port, &resolved_db).await?;
+        let client = connect_pg_client(&cfg, &host, port, &resolved_db, hook).await?;
         let arc_client = Arc::new(client);
         {
             let mut guard = self.clients.write().await;
@@ -429,7 +495,7 @@ impl PostgresManager {
 
         let mut _tun = None;
         if cfg.postgres_ssh_enabled && !cfg.postgres_ssh_host.trim().is_empty() {
-            let t = open_pg_ssh_tunnel(&cfg, &host, port)
+            let t = open_pg_ssh_tunnel(&cfg, &host, port, None)
                 .await
                 .map_err(|e| format!("建立 SSH 隧道失败: {}", e))?;
             host = "127.0.0.1".to_string();
@@ -444,7 +510,7 @@ impl PostgresManager {
         };
 
         let start = Instant::now();
-        let client = connect_pg_client(&cfg, &host, port, db_name).await?;
+        let client = connect_pg_client(&cfg, &host, port, db_name, None).await?;
         client
             .simple_query("SELECT 1")
             .await
@@ -458,7 +524,16 @@ impl PostgresManager {
     }
 
     pub async fn connect_ex(&self, cfg: ServerConfig) -> Result<bool, String> {
+        self.connect_ex_with_app(cfg, None).await
+    }
+
+    pub async fn connect_ex_with_app(
+        &self,
+        cfg: ServerConfig,
+        app: Option<AppHandle>,
+    ) -> Result<bool, String> {
         let id = cfg.id.clone();
+        self.close(&id).await;
         let db_name = if cfg.postgres_database.trim().is_empty() {
             "postgres".to_string()
         } else {
@@ -468,11 +543,22 @@ impl PostgresManager {
             let mut guard = self.configs.write().await;
             guard.insert(id.clone(), cfg);
         }
-        self.get_client(&id, &db_name).await?;
+        if let Some(app_h) = app {
+            let token = next_conn_token();
+            let flag = Arc::new(AtomicBool::new(false));
+            self.hooks.write().await.insert(id.clone(), (app_h, id.clone(), token, flag));
+        }
+        if let Err(e) = self.get_client(&id, &db_name).await {
+            self.close(&id).await;
+            return Err(e);
+        }
         Ok(true)
     }
 
     pub async fn close(&self, server_id: &str) {
+        if let Some((_, _, _, flag)) = self.hooks.write().await.remove(server_id) {
+            flag.store(true, Ordering::SeqCst);
+        }
         let prefix = format!("{}:", server_id);
         {
             let mut guard = self.clients.write().await;
@@ -489,6 +575,9 @@ impl PostgresManager {
     }
 
     pub async fn close_all(&self) {
+        for (_, (_, _, _, flag)) in self.hooks.write().await.drain() {
+            flag.store(true, Ordering::SeqCst);
+        }
         self.clients.write().await.clear();
         self.tunnels.write().await.clear();
         self.configs.write().await.clear();

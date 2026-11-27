@@ -1,4 +1,4 @@
-use crate::core::ServerConfig;
+use crate::core::{emit_conn_disconnected, next_conn_token, ServerConfig};
 use crate::db::utils::{as_string, parse_csv_records, write_csv_string};
 use crate::tunnel::SshTunnel;
 use mysql_async::prelude::*;
@@ -6,8 +6,10 @@ use mysql_async::{OptsBuilder, Params, Pool, PoolConstraints, PoolOpts, SslOpts,
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tauri::{AppHandle, Manager};
 use tokio::sync::RwLock;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -36,10 +38,31 @@ pub struct MysqlQueryResult {
 
 #[allow(dead_code)]
 pub(crate) struct MysqlConnEx {
+    pub(crate) id: String,
     pub(crate) pool: Pool,
     pub(crate) cfg: ServerConfig,
     pub(crate) cur_db: RwLock<String>,
     pub(crate) tunnel: Option<SshTunnel>,
+    pub(crate) conn_token: u64,
+    pub(crate) app: Option<AppHandle>,
+    pub(crate) disconnected: Arc<AtomicBool>,
+}
+
+pub(crate) fn is_mysql_disconnect_error(err: &mysql_async::Error) -> bool {
+    match err {
+        mysql_async::Error::Io(_) => true,
+        mysql_async::Error::Server(se) => {
+            matches!(se.code, 2006 | 2013 | 1053 | 1927 | 4031)
+        }
+        mysql_async::Error::Driver(d) => {
+            let msg = d.to_string().to_ascii_lowercase();
+            msg.contains("connection closed")
+                || msg.contains("pool was disconnected")
+                || msg.contains("connection broken")
+                || msg.contains("unexpected packet")
+        }
+        _ => false,
+    }
 }
 
 pub struct MysqlManager {
@@ -175,7 +198,12 @@ fn is_same_mysql_config(a: &ServerConfig, b: &ServerConfig) -> bool {
         && a.mysql_ssh_passphrase == b.mysql_ssh_passphrase
 }
 
-pub async fn build_mysql_pool_and_tunnel(cfg: &ServerConfig) -> Result<(Pool, Option<SshTunnel>), String> {
+pub type MysqlTunnelHook = (AppHandle, String, u64, Arc<AtomicBool>);
+
+pub async fn build_mysql_pool_and_tunnel(
+    cfg: &ServerConfig,
+    tunnel_hook: Option<MysqlTunnelHook>,
+) -> Result<(Pool, Option<SshTunnel>), String> {
     let mut target_host = cfg.host.trim().to_string();
     let mut target_port = cfg.display_port() as u16;
     let mut tunnel = None;
@@ -199,7 +227,30 @@ pub async fn build_mysql_pool_and_tunnel(cfg: &ServerConfig) -> Result<(Pool, Op
         } else {
             ("password", "")
         };
-        let tun = SshTunnel::start_tcp_forward(
+        let on_dc = tunnel_hook.map(|(app, sid, token, dc_flag)| {
+            let cb: crate::ssh::tunnel::TunnelDisconnectCallback = Box::new(move |dc| {
+                tauri::async_runtime::spawn(async move {
+                    if dc_flag.swap(true, Ordering::SeqCst) {
+                        return;
+                    }
+                    if let Some(state) = app.try_state::<crate::AppState>() {
+                        if state.mysql.evict_if_token(&sid, token).await {
+                            emit_conn_disconnected(
+                                &app,
+                                "mysql",
+                                &sid,
+                                dc.code,
+                                &dc.reason,
+                                false,
+                            )
+                            .await;
+                        }
+                    }
+                });
+            });
+            cb
+        });
+        let tun = SshTunnel::start_tcp_forward_with_disconnect(
             ssh_host,
             ssh_port,
             ssh_user,
@@ -209,6 +260,7 @@ pub async fn build_mysql_pool_and_tunnel(cfg: &ServerConfig) -> Result<(Pool, Op
             &cfg.mysql_ssh_passphrase,
             &target_host,
             target_port,
+            on_dc,
         )
         .await?;
         target_host = "127.0.0.1".to_string();
@@ -230,6 +282,7 @@ pub async fn build_mysql_pool_and_tunnel(cfg: &ServerConfig) -> Result<(Pool, Op
     let mut builder = OptsBuilder::default()
         .ip_or_hostname(target_host)
         .tcp_port(target_port)
+        .tcp_keepalive(Some(15_000u32))
         .user(if cfg.username.trim().is_empty() {
             None
         } else {
@@ -349,6 +402,15 @@ impl MysqlManager {
     }
 
     pub async fn open(&self, id: &str, cfg: ServerConfig) -> Result<(), String> {
+        self.open_with_app(id, cfg, None).await
+    }
+
+    pub async fn open_with_app(
+        &self,
+        id: &str,
+        cfg: ServerConfig,
+        app: Option<AppHandle>,
+    ) -> Result<(), String> {
         let existing = {
             let guard = self.conns.read().await;
             guard.get(id).cloned()
@@ -367,7 +429,13 @@ impl MysqlManager {
             }
         }
 
-        let (pool, tunnel) = build_mysql_pool_and_tunnel(&cfg).await?;
+        let conn_token = next_conn_token();
+        let dc_flag = Arc::new(AtomicBool::new(false));
+        let hook = app
+            .as_ref()
+            .map(|a| (a.clone(), id.to_string(), conn_token, dc_flag.clone()));
+
+        let (pool, tunnel) = build_mysql_pool_and_tunnel(&cfg, hook).await?;
 
         let ping_res = tokio::time::timeout(Duration::from_secs(10), async {
             let mut conn = pool.get_conn().await.map_err(|e| e.to_string())?;
@@ -378,20 +446,26 @@ impl MysqlManager {
         match ping_res {
             Ok(Ok(())) => {}
             Ok(Err(e)) => {
+                dc_flag.store(true, Ordering::SeqCst);
                 let _ = pool.disconnect().await;
                 return Err(format!("连接 MySQL 失败: {}", e));
             }
             Err(_) => {
+                dc_flag.store(true, Ordering::SeqCst);
                 let _ = pool.disconnect().await;
                 return Err("连接 MySQL 超时".to_string());
             }
         }
 
         let mc = Arc::new(MysqlConnEx {
+            id: id.to_string(),
             pool,
             cur_db: RwLock::new(cfg.database.clone()),
             cfg,
             tunnel,
+            conn_token,
+            app,
+            disconnected: dc_flag,
         });
 
         let to_close = {
@@ -400,6 +474,7 @@ impl MysqlManager {
         };
 
         if let Some(old) = to_close {
+            old.disconnected.store(true, Ordering::SeqCst);
             let _ = old.pool.clone().disconnect().await;
         }
 
@@ -407,7 +482,7 @@ impl MysqlManager {
     }
 
     pub async fn test_connection(&self, cfg: ServerConfig) -> Result<Value, String> {
-        let (pool, _tunnel) = build_mysql_pool_and_tunnel(&cfg).await?;
+        let (pool, _tunnel) = build_mysql_pool_and_tunnel(&cfg, None).await?;
         let start = Instant::now();
         let res = tokio::time::timeout(Duration::from_secs(5), async {
             let mut conn = pool.get_conn().await.map_err(|e| e.to_string())?;
@@ -434,12 +509,46 @@ impl MysqlManager {
             .ok_or_else(|| "MySQL 连接不存在或已断开，请重新连接".to_string())
     }
 
+    pub async fn evict_if_token(&self, id: &str, token: u64) -> bool {
+        let matches = self
+            .conns
+            .read()
+            .await
+            .get(id)
+            .map(|c| c.conn_token == token)
+            .unwrap_or(false);
+        if !matches {
+            return false;
+        }
+        self.close(id).await;
+        true
+    }
+
+    pub(crate) async fn handle_op_error(&self, mc: &MysqlConnEx, err: &mysql_async::Error) {
+        if !is_mysql_disconnect_error(err) {
+            return;
+        }
+        let Some(app) = mc.app.clone() else {
+            return;
+        };
+        if mc.disconnected.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let id = mc.id.clone();
+        let token = mc.conn_token;
+        let reason = err.to_string();
+        if self.evict_if_token(&id, token).await {
+            emit_conn_disconnected(&app, "mysql", &id, "transport_error", &reason, false).await;
+        }
+    }
+
     pub async fn close(&self, id: &str) {
         let removed = {
             let mut guard = self.conns.write().await;
             guard.remove(id)
         };
         if let Some(c) = removed {
+            c.disconnected.store(true, Ordering::SeqCst);
             let _ = c.pool.clone().disconnect().await;
         }
     }
@@ -450,6 +559,7 @@ impl MysqlManager {
             std::mem::take(&mut *guard)
         };
         for (_, c) in all {
+            c.disconnected.store(true, Ordering::SeqCst);
             let _ = c.pool.clone().disconnect().await;
         }
     }
@@ -529,23 +639,28 @@ impl MysqlManager {
         db_name: &str,
     ) -> Result<(Arc<MysqlConnEx>, mysql_async::Conn), String> {
         let mc = self.get(id).await?;
-        let mut conn = mc
-            .pool
-            .get_conn()
-            .await
-            .map_err(|e| format!("获取 MySQL 连接失败: {}", e))?;
+        let mut conn = match mc.pool.get_conn().await {
+            Ok(c) => c,
+            Err(e) => {
+                self.handle_op_error(&mc, &e).await;
+                return Err(format!("获取 MySQL 连接失败: {}", e));
+            }
+        };
 
         let trimmed_db = db_name.trim();
         if !trimmed_db.is_empty() {
-            conn.query_drop(format!("USE {}", quote_ident(trimmed_db)))
-                .await
-                .map_err(|e| format!("切换数据库失败: {}", e))?;
+            if let Err(e) = conn.query_drop(format!("USE {}", quote_ident(trimmed_db))).await {
+                self.handle_op_error(&mc, &e).await;
+                return Err(format!("切换数据库失败: {}", e));
+            }
             let mut cur = mc.cur_db.write().await;
             *cur = trimmed_db.to_string();
         } else {
             let cur = mc.cur_db.read().await.clone();
             if !cur.trim().is_empty() {
-                let _ = conn.query_drop(format!("USE {}", quote_ident(cur.trim()))).await;
+                if let Err(e) = conn.query_drop(format!("USE {}", quote_ident(cur.trim()))).await {
+                    self.handle_op_error(&mc, &e).await;
+                }
             }
         }
         Ok((mc, conn))
@@ -559,7 +674,7 @@ impl MysqlManager {
         timeout: Duration,
         max_rows: usize,
     ) -> Result<(Vec<String>, Vec<Map<String, Value>>), String> {
-        let (_mc, mut conn) = self.get_conn_with_db(id, db_name).await?;
+        let (mc, mut conn) = self.get_conn_with_db(id, db_name).await?;
         let to = if timeout.is_zero() {
             Duration::from_secs(30)
         } else {
@@ -567,19 +682,13 @@ impl MysqlManager {
         };
 
         let fut = async move {
-            let mut result = conn
-                .query_iter(sql_text)
-                .await
-                .map_err(|e| e.to_string())?;
+            let mut result = conn.query_iter(sql_text).await?;
             let cols: Vec<String> = result
                 .columns_ref()
                 .iter()
                 .map(|c| c.name_str().into_owned())
                 .collect();
-            let raw_rows: Vec<mysql_async::Row> = result
-                .collect::<mysql_async::Row>()
-                .await
-                .map_err(|e| e.to_string())?;
+            let raw_rows: Vec<mysql_async::Row> = result.collect::<mysql_async::Row>().await?;
 
             let cap = if max_rows > 0 {
                 raw_rows.len().min(max_rows)
@@ -601,12 +710,17 @@ impl MysqlManager {
                 }
                 out.push(rec);
             }
-            Ok::<(Vec<String>, Vec<Map<String, Value>>), String>((cols, out))
+            Ok::<(Vec<String>, Vec<Map<String, Value>>), mysql_async::Error>((cols, out))
         };
 
-        tokio::time::timeout(to, fut)
-            .await
-            .map_err(|_| "MySQL 查询执行超时".to_string())?
+        match tokio::time::timeout(to, fut).await {
+            Ok(Ok(res)) => Ok(res),
+            Ok(Err(e)) => {
+                self.handle_op_error(&mc, &e).await;
+                Err(e.to_string())
+            }
+            Err(_) => Err("MySQL 查询执行超时".to_string()),
+        }
     }
 
     pub async fn query_ex(
@@ -663,11 +777,14 @@ impl MysqlManager {
             });
         }
 
-        let (_mc, mut conn) = self.get_conn_with_db(id, db_name).await?;
-        let result = conn
-            .query_iter(trimmed)
-            .await
-            .map_err(|e| e.to_string())?;
+        let (mc, mut conn) = self.get_conn_with_db(id, db_name).await?;
+        let result = match conn.query_iter(trimmed).await {
+            Ok(r) => r,
+            Err(e) => {
+                self.handle_op_error(&mc, &e).await;
+                return Err(e.to_string());
+            }
+        };
 
         let affected = result.affected_rows();
         let last_id = result.last_insert_id().unwrap_or(0) as i64;

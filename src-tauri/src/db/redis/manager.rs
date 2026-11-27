@@ -1,9 +1,10 @@
-use crate::core::ServerConfig;
+use crate::core::{emit_conn_disconnected, next_conn_token, ServerConfig};
 use chrono::Utc;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use tauri::{AppHandle, Manager};
 use tokio::sync::{oneshot, Mutex};
 
 // ===================== 熔断器 =====================
@@ -103,10 +104,21 @@ pub(crate) struct RedisClientEntry {
     pub(crate) breaker: CircuitBreaker,
     pub(crate) pubsubs: Mutex<HashMap<String, oneshot::Sender<()>>>,
     pub(crate) kssub: Mutex<Option<oneshot::Sender<()>>>,
+    pub(crate) conn_token: u64,
+    pub(crate) app: Option<AppHandle>,
+    pub(crate) disconnected: Arc<AtomicBool>,
+}
+
+fn is_redis_disconnect_error(e: &redis::RedisError) -> bool {
+    e.is_io_error()
+        || e.is_connection_dropped()
+        || e.is_connection_refusal()
+        || e.is_unrecoverable_error()
 }
 
 impl RedisClientEntry {
     pub(crate) async fn close(&self) {
+        self.disconnected.store(true, Ordering::SeqCst);
         let mut subs = self.pubsubs.lock().await;
         for (_, tx) in subs.drain() {
             let _ = tx.send(());
@@ -117,12 +129,38 @@ impl RedisClientEntry {
         }
     }
 
+    fn maybe_notify_disconnect(&self, e: &redis::RedisError) {
+        if !is_redis_disconnect_error(e) {
+            return;
+        }
+        let Some(app_h) = self.app.clone() else {
+            return;
+        };
+        if self.disconnected.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let id = self.id.clone();
+        let token = self.conn_token;
+        let reason = e.to_string();
+        tauri::async_runtime::spawn(async move {
+            if let Some(state) = app_h.try_state::<crate::AppState>() {
+                if state.redis.evict_if_token(&id, token).await {
+                    emit_conn_disconnected(&app_h, "redis", &id, "transport_error", &reason, false)
+                        .await;
+                }
+            }
+        });
+    }
+
     pub(crate) async fn exec_cmd(&self, cmd: &redis::Cmd) -> Result<redis::Value, String> {
         if !self.breaker.allow() {
             return Err("熔断器开启中：Redis 持续失败，暂时拒绝请求".to_string());
         }
-        let mut conn = self.conn.lock().await;
-        match conn.query_cmd(cmd).await {
+        let res = {
+            let mut conn = self.conn.lock().await;
+            conn.query_cmd(cmd).await
+        };
+        match res {
             Ok(v) => {
                 self.breaker.on_success();
                 Ok(v)
@@ -131,6 +169,7 @@ impl RedisClientEntry {
                 if e.kind() != redis::ErrorKind::TypeError {
                     self.breaker.on_failure();
                 }
+                self.maybe_notify_disconnect(&e);
                 Err(e.to_string())
             }
         }
@@ -140,14 +179,18 @@ impl RedisClientEntry {
         if !self.breaker.allow() {
             return Err("熔断器开启中：Redis 持续失败，暂时拒绝请求".to_string());
         }
-        let mut conn = self.conn.lock().await;
-        match conn.query_pipe(pipe).await {
+        let res = {
+            let mut conn = self.conn.lock().await;
+            conn.query_pipe(pipe).await
+        };
+        match res {
             Ok(v) => {
                 self.breaker.on_success();
                 Ok(v)
             }
             Err(e) => {
                 self.breaker.on_failure();
+                self.maybe_notify_disconnect(&e);
                 Err(e.to_string())
             }
         }
@@ -174,7 +217,11 @@ pub(crate) fn build_redis_url(host_port: &str, cfg: &ServerConfig, include_db: b
     base
 }
 
-pub(crate) async fn connect_redis_entry(id: String, cfg: ServerConfig) -> Result<Arc<RedisClientEntry>, String> {
+pub(crate) async fn connect_redis_entry(
+    id: String,
+    cfg: ServerConfig,
+    app: Option<AppHandle>,
+) -> Result<Arc<RedisClientEntry>, String> {
     let mode = if cfg.redis_mode.trim().is_empty() {
         "single".to_string()
     } else {
@@ -196,6 +243,10 @@ pub(crate) async fn connect_redis_entry(id: String, cfg: ServerConfig) -> Result
     } else {
         Duration::from_secs(cfg.redis_read_timeout as u64)
     };
+
+    let conn_token = next_conn_token();
+    let dc_flag = Arc::new(AtomicBool::new(false));
+    let mut single_driver: Option<std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>> = None;
 
     let (conn, single_client) = if mode == "cluster" {
         let mut urls = Vec::new();
@@ -246,16 +297,52 @@ pub(crate) async fn connect_redis_entry(id: String, cfg: ServerConfig) -> Result
         let url_str = build_redis_url(&addr, &cfg, true);
         let cli = redis::Client::open(url_str)
             .map_err(|e| format!("构造 Redis 客户端失败: {}", e))?;
-        let mut c = cli
-            .get_multiplexed_tokio_connection_with_response_timeouts(resp_timeout, dial_timeout)
+        let mut c = if let Some(app_h) = app.clone() {
+            let (mut mc, driver) = tokio::time::timeout(
+                dial_timeout,
+                cli.create_multiplexed_tokio_connection_with_response_timeout(resp_timeout),
+            )
             .await
+            .map_err(|_| "连接 Redis 超时".to_string())?
             .map_err(|e| format!("连接 Redis 失败: {}", e))?;
+            mc.set_response_timeout(resp_timeout);
+            let sid = id.clone();
+            let flag_clone = dc_flag.clone();
+            single_driver = Some(Box::pin(async move {
+                driver.await;
+                if flag_clone.swap(true, Ordering::SeqCst) {
+                    return;
+                }
+                if let Some(state) = app_h.try_state::<crate::AppState>() {
+                    if state.redis.evict_if_token(&sid, conn_token).await {
+                        emit_conn_disconnected(
+                            &app_h,
+                            "redis",
+                            &sid,
+                            "transport_error",
+                            "Redis connection closed",
+                            false,
+                        )
+                        .await;
+                    }
+                }
+            }));
+            mc
+        } else {
+            cli.get_multiplexed_tokio_connection_with_response_timeouts(resp_timeout, dial_timeout)
+                .await
+                .map_err(|e| format!("连接 Redis 失败: {}", e))?
+        };
         let _: redis::Value = redis::cmd("PING")
             .query_async(&mut c)
             .await
             .map_err(|e| format!("连接 Redis 失败: {}", e))?;
         (RedisConnection::Single(c), Some(cli))
     };
+
+    if let Some(drv) = single_driver {
+        tokio::spawn(drv);
+    }
 
     Ok(Arc::new(RedisClientEntry {
         id,
@@ -267,6 +354,9 @@ pub(crate) async fn connect_redis_entry(id: String, cfg: ServerConfig) -> Result
         single_client,
         pubsubs: Mutex::new(HashMap::new()),
         kssub: Mutex::new(None),
+        conn_token,
+        app,
+        disconnected: dc_flag,
     }))
 }
 
@@ -298,7 +388,16 @@ impl RedisManager {
     }
 
     pub async fn open(&self, id: String, cfg: ServerConfig) -> Result<(), String> {
-        let entry = connect_redis_entry(id.clone(), cfg).await?;
+        self.open_with_app(id, cfg, None).await
+    }
+
+    pub async fn open_with_app(
+        &self,
+        id: String,
+        cfg: ServerConfig,
+        app: Option<AppHandle>,
+    ) -> Result<(), String> {
+        let entry = connect_redis_entry(id.clone(), cfg, app).await?;
         let old = {
             let mut guard = self.clients.lock().await;
             guard.insert(id, entry)
@@ -307,6 +406,23 @@ impl RedisManager {
             old_entry.close().await;
         }
         Ok(())
+    }
+
+    pub async fn evict_if_token(&self, id: &str, token: u64) -> bool {
+        let mut guard = self.clients.lock().await;
+        let matches = guard
+            .get(id)
+            .map(|e| e.conn_token == token)
+            .unwrap_or(false);
+        if !matches {
+            return false;
+        }
+        if let Some(entry) = guard.remove(id) {
+            drop(guard);
+            entry.close().await;
+            return true;
+        }
+        false
     }
 
     pub async fn close(&self, id: &str) {

@@ -1,4 +1,4 @@
-use crate::core::ServerConfig;
+use crate::core::{emit_conn_disconnected, next_conn_token, ServerConfig};
 use crate::db::mongo::types::MongoURIInfo;
 use mongodb::bson::{doc, Bson, Document};
 use mongodb::options::{
@@ -7,9 +7,10 @@ use mongodb::options::{
 use mongodb::Client;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tauri::{AppHandle, Manager};
 use tokio::sync::{oneshot, Mutex};
 
 // ===================== 统计与客户端连接封装 =====================
@@ -68,10 +69,14 @@ pub(crate) struct MongoClientEntry {
     pub(crate) client: Client,
     pub(crate) stats: MongoStats,
     pub(crate) streams: Mutex<HashMap<String, oneshot::Sender<()>>>,
+    pub(crate) conn_token: u64,
+    pub(crate) app: Option<AppHandle>,
+    pub(crate) disconnected: Arc<AtomicBool>,
 }
 
 impl MongoClientEntry {
     pub(crate) async fn close(&self) {
+        self.disconnected.store(true, Ordering::SeqCst);
         let mut streams = self.streams.lock().await;
         for (_, tx) in streams.drain() {
             let _ = tx.send(());
@@ -80,6 +85,35 @@ impl MongoClientEntry {
 
     pub(crate) fn track(&self, start: Instant, is_err: bool) {
         self.stats.record(start.elapsed(), is_err);
+    }
+
+    pub(crate) fn check_transport_error(&self, err: &mongodb::error::Error) {
+        let is_net = matches!(
+            *err.kind,
+            mongodb::error::ErrorKind::ServerSelection { .. }
+                | mongodb::error::ErrorKind::Io(_)
+                | mongodb::error::ErrorKind::ConnectionPoolCleared { .. }
+        );
+        if !is_net {
+            return;
+        }
+        let Some(app_h) = self.app.clone() else {
+            return;
+        };
+        if self.disconnected.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let sid = self.id.clone();
+        let token = self.conn_token;
+        let reason = err.to_string();
+        tauri::async_runtime::spawn(async move {
+            if let Some(state) = app_h.try_state::<crate::AppState>() {
+                if state.mongo.evict_if_token(&sid, token).await {
+                    emit_conn_disconnected(&app_h, "mongo", &sid, "transport_error", &reason, false)
+                        .await;
+                }
+            }
+        });
     }
 }
 
@@ -109,7 +143,63 @@ impl MongoManager {
     }
 
     pub async fn open(&self, id: String, cfg: ServerConfig) -> Result<(), String> {
-        let opts = build_mongo_options(&cfg).await?;
+        self.open_with_app(id, cfg, None).await
+    }
+
+    pub async fn open_with_app(
+        &self,
+        id: String,
+        cfg: ServerConfig,
+        app: Option<AppHandle>,
+    ) -> Result<(), String> {
+        let mut opts = build_mongo_options(&cfg).await?;
+        let conn_token = next_conn_token();
+        let dc_flag = Arc::new(AtomicBool::new(false));
+        let was_reachable = Arc::new(AtomicBool::new(false));
+
+        if let Some(app_h) = app.clone() {
+            let sid = id.clone();
+            let dc_c = dc_flag.clone();
+            let reach_c = was_reachable.clone();
+            opts.sdam_event_handler = Some(mongodb::event::EventHandler::callback(
+                move |ev: mongodb::event::sdam::SdamEvent| {
+                    if let mongodb::event::sdam::SdamEvent::TopologyDescriptionChanged(change) = ev {
+                        let servers = change.new_description.servers();
+                        let all_unknown = !servers.is_empty()
+                            && !change.new_description.has_readable_server(Some(
+                                mongodb::options::ReadPreference::Nearest {
+                                    options: Default::default(),
+                                }
+                                .into(),
+                            ))
+                            && !change.new_description.has_writable_server();
+                        if all_unknown
+                            && reach_c.load(Ordering::SeqCst)
+                            && !dc_c.swap(true, Ordering::SeqCst)
+                        {
+                            let app_ref = app_h.clone();
+                            let sid_c = sid.clone();
+                            tauri::async_runtime::spawn(async move {
+                                if let Some(state) = app_ref.try_state::<crate::AppState>() {
+                                    if state.mongo.evict_if_token(&sid_c, conn_token).await {
+                                        emit_conn_disconnected(
+                                            &app_ref,
+                                            "mongo",
+                                            &sid_c,
+                                            "transport_error",
+                                            "MongoDB topology unreachable",
+                                            false,
+                                        )
+                                        .await;
+                                    }
+                                }
+                            });
+                        }
+                    }
+                },
+            ));
+        }
+
         let client = Client::with_options(opts).map_err(|e| format!("连接 MongoDB 失败: {}", e))?;
 
         let connect_to = if cfg.mongo_connect_timeout <= 0 {
@@ -124,13 +214,19 @@ impl MongoManager {
         } else {
             "admin"
         };
-        tokio::time::timeout(
+        if let Err(e) = tokio::time::timeout(
             connect_to,
             client.database(ping_db).run_command(doc! { "ping": 1 }),
         )
         .await
-        .map_err(|_| "MongoDB 探活超时".to_string())?
-        .map_err(|e| format!("MongoDB 探活失败: {}", e))?;
+        .map_err(|_| "MongoDB 探活超时".to_string())
+        .and_then(|r| r.map_err(|e| format!("MongoDB 探活失败: {}", e)))
+        {
+            dc_flag.store(true, Ordering::SeqCst);
+            return Err(e);
+        }
+
+        was_reachable.store(true, Ordering::SeqCst);
 
         let entry = Arc::new(MongoClientEntry {
             id: id.clone(),
@@ -138,6 +234,9 @@ impl MongoManager {
             client,
             stats: MongoStats::new(),
             streams: Mutex::new(HashMap::new()),
+            conn_token,
+            app,
+            disconnected: dc_flag,
         });
 
         let old = {
@@ -148,6 +247,23 @@ impl MongoManager {
             old_entry.close().await;
         }
         Ok(())
+    }
+
+    pub async fn evict_if_token(&self, id: &str, token: u64) -> bool {
+        let mut guard = self.clients.lock().await;
+        let matches = guard
+            .get(id)
+            .map(|e| e.conn_token == token)
+            .unwrap_or(false);
+        if !matches {
+            return false;
+        }
+        if let Some(entry) = guard.remove(id) {
+            drop(guard);
+            entry.close().await;
+            return true;
+        }
+        false
     }
 
     pub async fn close(&self, id: &str) {

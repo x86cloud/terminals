@@ -155,5 +155,15 @@
   "welcomeSubtitle": "从左侧选择一台服务器发起连接，或创建一个新会话",
   "actions": "操作",
   "total": "共",
-  "unnamed": "未命名"
+  "unnamed": "未命名",
+  "disconnectOverlay": {
+    "reconnectingTitle": "连接已断开，正在重连...",
+    "disconnectedTitle": "连接已断开",
+    "attemptProgress": "正在尝试第 {{attempt}} / {{max}} 次自动重连...",
+    "reason": "原因：{{reason}}",
+    "reconnectFailed": "自动重连失败，请检查网络或服务状态后重试",
+    "reconnectingBtn": "正在重连...",
+    "reconnectBtn": "重新连接",
+    "closeBtn": "关闭连接"
+  }
 }

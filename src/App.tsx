@@ -32,6 +32,8 @@ import {
     ServerGroup,
     AppSettings,
     SshDisconnectedEvent,
+    ConnDisconnectedEvent,
+    ConnReconnectedEvent,
     emptyServer,
 } from '@/types'
 import { errorMessage, formatSize } from '@/utils'
@@ -233,6 +235,20 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
             if (!ev?.kind || !ev?.session) return
             addSession(ev.kind as any, ev.session)
         })
+        const offConnDisconnected = subscribe('conn:disconnected', (ev: ConnDisconnectedEvent) => {
+            if (!ev?.kind || !ev?.id) return
+            updateSession(ev.kind as any, ev.id, {
+                connected: false,
+                reconnectState: 'reconnecting',
+            })
+        })
+        const offConnReconnected = subscribe('conn:reconnected', (ev: ConnReconnectedEvent) => {
+            if (!ev?.kind || !ev?.id) return
+            updateSession(ev.kind as any, ev.id, {
+                connected: true,
+                reconnectState: 'connected',
+            })
+        })
 
         // 系统休眠唤醒或网络状态波动时，主动探活当前仍在线的 SSH 会话
         const probeAllSsh = () => {
@@ -257,6 +273,8 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
             offCloseReq()
             offServersChanged()
             offConnActivated()
+            offConnDisconnected()
+            offConnReconnected()
             window.removeEventListener('online', probeAllSsh)
             window.removeEventListener('offline', probeAllSsh)
             document.removeEventListener('visibilitychange', onVisibility)
