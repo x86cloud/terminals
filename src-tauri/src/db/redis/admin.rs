@@ -4,6 +4,7 @@ use crate::db::redis::types::{
     RedisTransactionResult,
 };
 use crate::AppState;
+use std::sync::atomic::Ordering;
 use tauri::State;
 
 #[tauri::command]
@@ -13,8 +14,6 @@ pub async fn redis_pipeline(
     commands: Vec<String>,
 ) -> Result<RedisPipelineResult, String> {
     let rc = state.redis.get(&id).await?;
-    let mut pipe = redis::pipe();
-    pipe.ignore();
     let mut valid_cmds = Vec::new();
     for line in &commands {
         if let Some(c) = parse_cmd_line(line) {
@@ -139,8 +138,13 @@ pub async fn redis_queue_enqueue(
     payload: String,
     mode: String,
 ) -> Result<String, String> {
-    let _ = mode;
     let rc = state.redis.get(&id).await?;
+    if mode == "stream" {
+        let mut c = redis::cmd("XADD");
+        c.arg(&queue).arg("*").arg("payload").arg(&payload);
+        let val = rc.exec_cmd(&c).await?;
+        return Ok(value_to_string(&val));
+    }
     let mut c = redis::cmd("RPUSH");
     c.arg(&queue).arg(&payload);
     rc.exec_cmd(&c).await?;
@@ -155,8 +159,95 @@ pub async fn redis_queue_dequeue(
     mode: String,
     timeout: i64,
 ) -> Result<Option<RedisQueueItem>, String> {
-    let _ = (mode, timeout);
     let rc = state.redis.get(&id).await?;
+    if mode == "stream" {
+        let mut c = redis::cmd("XREAD");
+        c.arg("COUNT").arg(1);
+        if timeout > 0 {
+            c.arg("BLOCK").arg(timeout * 1000);
+        }
+        c.arg("STREAMS").arg(&queue).arg("0-0");
+        let val = rc.exec_cmd(&c).await?;
+        if let redis::Value::Array(streams) = val {
+            if let Some(redis::Value::Array(stream_pair)) = streams.first() {
+                if let Some(redis::Value::Array(entries)) = stream_pair.get(1) {
+                    if let Some(redis::Value::Array(entry)) = entries.first() {
+                        let entry_id = entry.first().map(value_to_string).unwrap_or_default();
+                        let mut payload_val = serde_json::Value::Null;
+                        if let Some(redis::Value::Array(kvs)) = entry.get(1) {
+                            let mut map = serde_json::Map::new();
+                            let mut i = 0;
+                            while i + 1 < kvs.len() {
+                                map.insert(
+                                    value_to_string(&kvs[i]),
+                                    serde_json::Value::String(value_to_string(&kvs[i + 1])),
+                                );
+                                i += 2;
+                            }
+                            payload_val = if map.len() == 1 && map.contains_key("payload") {
+                                map.remove("payload").unwrap_or(serde_json::Value::Null)
+                            } else {
+                                serde_json::Value::Object(map)
+                            };
+                        }
+                        if !entry_id.is_empty() {
+                            let mut del = redis::cmd("XDEL");
+                            del.arg(&queue).arg(&entry_id);
+                            let _ = rc.exec_cmd(&del).await;
+                        }
+                        return Ok(Some(RedisQueueItem {
+                            id: entry_id,
+                            payload: payload_val,
+                            empty: false,
+                        }));
+                    }
+                }
+            }
+        }
+        return Ok(Some(RedisQueueItem {
+            id: String::new(),
+            payload: serde_json::Value::Null,
+            empty: true,
+        }));
+    }
+
+    if timeout > 0 {
+        if let Some(cli) = &rc.single_client {
+            let mut dedicated = cli
+                .get_multiplexed_async_connection()
+                .await
+                .map_err(|e| e.to_string())?;
+            let cur_db = rc.cur_db.load(Ordering::Relaxed);
+            if cur_db > 0 {
+                let _: redis::Value = redis::cmd("SELECT")
+                    .arg(cur_db)
+                    .query_async(&mut dedicated)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+            let val: redis::Value = redis::cmd("BLPOP")
+                .arg(&queue)
+                .arg(timeout)
+                .query_async(&mut dedicated)
+                .await
+                .map_err(|e| e.to_string())?;
+            if let redis::Value::Array(arr) = val {
+                if arr.len() >= 2 {
+                    return Ok(Some(RedisQueueItem {
+                        id: String::new(),
+                        payload: serde_json::Value::String(value_to_string(&arr[1])),
+                        empty: false,
+                    }));
+                }
+            }
+            return Ok(Some(RedisQueueItem {
+                id: String::new(),
+                payload: serde_json::Value::Null,
+                empty: true,
+            }));
+        }
+    }
+
     let mut c = redis::cmd("LPOP");
     c.arg(&queue);
     let val = rc.exec_cmd(&c).await?;
@@ -181,9 +272,9 @@ pub async fn redis_queue_length(
     queue: String,
     mode: String,
 ) -> Result<i64, String> {
-    let _ = mode;
     let rc = state.redis.get(&id).await?;
-    let mut c = redis::cmd("LLEN");
+    let cmd_name = if mode == "stream" { "XLEN" } else { "LLEN" };
+    let mut c = redis::cmd(cmd_name);
     c.arg(&queue);
     let val = rc.exec_cmd(&c).await?;
     Ok(value_to_i64(&val).unwrap_or(0))
@@ -259,7 +350,7 @@ pub async fn redis_monitor(
         breaker: rc.breaker.state(),
         hits: 0,
         misses: 0,
-        timeouts: 0,
+        timeouts: rc.timeout_count.load(Ordering::Relaxed),
         total_conns: 1,
         idle_conns: 1,
         stale_conns: 0,
@@ -284,6 +375,10 @@ pub async fn redis_monitor(
                 info.uptime_days = v.to_string();
             } else if let Some(v) = line.strip_prefix("connected_clients:") {
                 info.connected_clients = v.to_string();
+            } else if let Some(v) = line.strip_prefix("keyspace_hits:") {
+                info.hits = v.trim().parse::<i64>().unwrap_or(0);
+            } else if let Some(v) = line.strip_prefix("keyspace_misses:") {
+                info.misses = v.trim().parse::<i64>().unwrap_or(0);
             }
         }
     }

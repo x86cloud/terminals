@@ -45,13 +45,14 @@ interface KeysTabProps {
     switchDb: (target?: number) => Promise<void>
     saveValue: () => Promise<void>
     delKey: (keyName?: string) => void
+    onKeyDeleted?: (keyName: string) => void
     delFolder: (node: KeyTreeNode) => void
     runRaw: (cmd: string) => Promise<string | undefined>
     flash?: (m: string) => void
     onOpenCreateKey?: () => void
 }
 
-export default function KeysTab({
+const KeysTab = React.memo(function KeysTab({
     session,
     pattern,
     setPattern,
@@ -68,6 +69,7 @@ export default function KeysTab({
     loadKeys,
     loadValue,
     delKey,
+    onKeyDeleted,
     delFolder,
     runRaw,
     flash,
@@ -88,6 +90,9 @@ export default function KeysTab({
 
     // Local filter state
     const [localFilter, setLocalFilter] = useState('')
+    const [loadingMore, setLoadingMore] = useState(false)
+    const loadingMoreRef = useRef(false)
+    const [flatLimit, setFlatLimit] = useState(200)
 
     useEffect(() => {
         if (!isDragging) return
@@ -185,8 +190,20 @@ export default function KeysTab({
                                     <Button
                                         size="small"
                                         type="text"
+                                        loading={loadingMore}
+                                        disabled={loadingMore}
                                         icon={<Download size={13} />}
-                                        onClick={() => loadKeys(false)}
+                                        onClick={async () => {
+                                            if (loadingMoreRef.current) return
+                                            loadingMoreRef.current = true
+                                            setLoadingMore(true)
+                                            try {
+                                                await loadKeys(false)
+                                            } finally {
+                                                loadingMoreRef.current = false
+                                                setLoadingMore(false)
+                                            }
+                                        }}
                                     >
                                         {t('keys.more')}
                                     </Button>
@@ -221,7 +238,16 @@ export default function KeysTab({
                         />
                     </div>
 
-                    <div className={k.redisKeys}>
+                    <div
+                        className={k.redisKeys}
+                        onScroll={(e) => {
+                            if (viewMode !== 'flat') return
+                            const el = e.currentTarget
+                            if (el.scrollHeight - el.scrollTop - el.clientHeight < 120 && flatLimit < filteredKeyItems.length) {
+                                setFlatLimit((prev) => prev + 200)
+                            }
+                        }}
+                    >
                         {filteredKeyItems.length === 0 && (
                             <div className={k.redisEmpty}>
                                 <span>{data.keys.length === 0 ? t('keys.noKeys') : t('keys.noMatches')}</span>
@@ -234,7 +260,8 @@ export default function KeysTab({
                         )}
                         {filteredKeyItems.length > 0 && (
                             viewMode === 'flat' ? (
-                                filteredKeyItems.map((item) => {
+                                <>
+                                    {filteredKeyItems.slice(0, flatLimit).map((item) => {
                                     const keyName = typeof item === 'string' ? item : item.key
                                     const itemType = typeof item === 'object' ? item.type : undefined
                                     const typeStyle = itemType ? TYPE_COLOR[itemType] : null
@@ -294,7 +321,15 @@ export default function KeysTab({
                                             </div>
                                         </Dropdown>
                                     )
-                                })
+                                    })}
+                                    {filteredKeyItems.length > flatLimit && (
+                                        <div style={{ padding: '6px 8px', textAlign: 'center' }}>
+                                            <Button size="small" type="link" onClick={() => setFlatLimit((n) => n + 200)}>
+                                                {t('keys.more')} ({filteredKeyItems.length - flatLimit})
+                                            </Button>
+                                        </div>
+                                    )}
+                                </>
                             ) : (
                                 <KeyItemTree
                                     nodes={displayTree}
@@ -329,7 +364,7 @@ export default function KeysTab({
                                     loadKeys(true)
                                     loadValue(newKey)
                                 }}
-                                onKeyDeleted={() => delKey(selected)}
+                                onKeyDeleted={() => onKeyDeleted?.(selected)}
                             />
 
                             {value.type === 'string' && (
@@ -417,4 +452,6 @@ export default function KeysTab({
             />
         </div>
     )
-}
+})
+
+export default KeysTab

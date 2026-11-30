@@ -1,11 +1,12 @@
-import React, { useEffect, useState } from 'react'
-import { Input, Radio, Button, Space, Select, Segmented, Switch } from 'antd'
-import { FolderOpen } from 'lucide-react'
+import React, { useEffect, useRef, useState } from 'react'
+import { Input, Radio, Button, Space, Select, Segmented, Switch, Collapse } from 'antd'
+import { FolderOpen, Workflow } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
 import { errorMessage } from '@/utils'
 import { ServerConfig } from '@/types'
 import { BasicFields } from './BasicFields'
+import { SshTunnelFields } from './SshTunnelFields'
 import { ServerFormProps } from './types'
 
 export const K8sForm: React.FC<ServerFormProps> = ({
@@ -17,10 +18,13 @@ export const K8sForm: React.FC<ServerFormProps> = ({
     const { t } = useTranslation(['server', 'common'])
     const [kubeconfigContexts, setKubeconfigContexts] = useState<string[]>([])
     const [kubeconfigInfo, setKubeconfigInfo] = useState<{ currentContext?: string; clusterHost?: string } | null>(null)
+    const parseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const parseSeqRef = useRef(0)
 
     const handleParseKubeconfig = async (data?: string, path?: string) => {
         const rawData = data !== undefined ? data : form.k8sKubeconfigData || ''
         const filePath = path !== undefined ? path : form.k8sKubeconfigPath || ''
+        const seq = ++parseSeqRef.current
         if (!rawData.trim() && !filePath.trim()) {
             setKubeconfigContexts([])
             setKubeconfigInfo(null)
@@ -28,6 +32,7 @@ export const K8sForm: React.FC<ServerFormProps> = ({
         }
         try {
             const info = await API.k8sParseKubeconfig(rawData, filePath)
+            if (parseSeqRef.current !== seq) return
             if (info) {
                 setKubeconfigContexts(info.contexts || [])
                 setKubeconfigInfo({ currentContext: info.currentContext, clusterHost: info.clusterHost })
@@ -39,14 +44,30 @@ export const K8sForm: React.FC<ServerFormProps> = ({
                 }
             }
         } catch {
+            if (parseSeqRef.current !== seq) return
             setKubeconfigContexts([])
             setKubeconfigInfo(null)
         }
     }
 
+    const scheduleParseKubeconfig = (text: string) => {
+        if (parseTimerRef.current) clearTimeout(parseTimerRef.current)
+        parseTimerRef.current = setTimeout(() => {
+            parseTimerRef.current = null
+            void handleParseKubeconfig(text, undefined)
+        }, 300)
+    }
+
     useEffect(() => {
         if (form.k8sKubeconfigData || form.k8sKubeconfigPath) {
             void handleParseKubeconfig(form.k8sKubeconfigData, form.k8sKubeconfigPath)
+        }
+        return () => {
+            if (parseTimerRef.current) {
+                clearTimeout(parseTimerRef.current)
+                parseTimerRef.current = null
+            }
+            parseSeqRef.current++
         }
     }, [])
 
@@ -115,7 +136,7 @@ export const K8sForm: React.FC<ServerFormProps> = ({
                             onChange={(e) => {
                                 const text = e.target.value
                                 update({ k8sKubeconfigData: text })
-                                void handleParseKubeconfig(text, undefined)
+                                scheduleParseKubeconfig(text)
                             }}
                             style={{ fontFamily: 'monospace', fontSize: 12 }}
                         />
@@ -256,6 +277,53 @@ export const K8sForm: React.FC<ServerFormProps> = ({
                     </div>
                 </Space>
             )}
+
+            <Collapse
+                ghost
+                size="small"
+                items={[
+                    {
+                        key: 'ssh',
+                        label: (
+                            <Space size={6}>
+                                <Workflow size={13} color={form.k8sSshEnabled ? 'var(--accent)' : undefined} />
+                                <span style={{ fontSize: 13, fontWeight: form.k8sSshEnabled ? 600 : 400 }}>
+                                    {t('server:mysql.tunnel')}
+                                </span>
+                                {form.k8sSshEnabled && <span style={{ fontSize: 11, color: 'var(--accent)', marginLeft: 4 }}>[{t('server:enabled')}]</span>}
+                            </Space>
+                        ),
+                        children: (
+                            <Space orientation="vertical" size={10} style={{ width: '100%' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                                    <span style={{ fontSize: 12 }}>{t('server:mysql.tunnelDesc')}</span>
+                                    <Switch
+                                        size="small"
+                                        checked={!!form.k8sSshEnabled}
+                                        onChange={(checked) => update({ k8sSshEnabled: checked })}
+                                    />
+                                </div>
+                                {form.k8sSshEnabled && (
+                                    <SshTunnelFields
+                                        form={form}
+                                        update={update}
+                                        setError={setError}
+                                        fields={{
+                                            host: 'k8sSshHost',
+                                            port: 'k8sSshPort',
+                                            user: 'k8sSshUser',
+                                            authType: 'k8sSshAuthType',
+                                            password: 'k8sSshPassword',
+                                            keyPath: 'k8sSshKeyPath',
+                                            passphrase: 'k8sSshPassphrase',
+                                        }}
+                                    />
+                                )}
+                            </Space>
+                        ),
+                    },
+                ]}
+            />
         </Space>
     )
 }

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 
 export interface DropTargetInfo {
     sessionId?: string
@@ -18,17 +18,6 @@ const DragDropContext = createContext<DragDropContextValue>({
     clearActiveTarget: () => {},
 })
 
-/** 清除所有可能由 Wails 底层运行时注入的残留激活类 */
-function cleanupWailsActiveClasses() {
-    if (typeof document === 'undefined') return
-    const activeElements = document.querySelectorAll(
-        '.file-drop-target-active, .wails-drop-target-active, .dragOver, .drag-over'
-    )
-    activeElements.forEach((el) => {
-        el.classList.remove('file-drop-target-active', 'wails-drop-target-active', 'dragOver', 'drag-over')
-    })
-}
-
 export const DragDropProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const [activeTarget, setActiveTarget] = useState<DropTargetInfo | null>(null)
     const activeTargetRef = useRef<DropTargetInfo | null>(null)
@@ -38,21 +27,16 @@ export const DragDropProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (activeTargetRef.current !== null) {
             setActiveTarget(null)
         }
-        cleanupWailsActiveClasses()
     }, [])
 
     useEffect(() => {
-        const handleDragOver = (e: DragEvent) => {
-            // 仅对携带文件的拖拽进行响应
-            const types = e.dataTransfer?.types
-            const isFileDrag = types ? Array.from(types).includes('Files') : false
-            if (!isFileDrag) return
+        let rafId = 0
+        let lastX = 0
+        let lastY = 0
 
-            const x = e.clientX
-            const y = e.clientY
-
-            // 根据当前坐标查找最邻近的有效拖放容器
-            const hoveredEl = document.elementFromPoint(x, y)
+        const runHitTest = () => {
+            rafId = 0
+            const hoveredEl = document.elementFromPoint(lastX, lastY)
             const dropContainer = hoveredEl?.closest<HTMLElement>('[data-file-drop-target="true"]')
 
             if (dropContainer) {
@@ -67,17 +51,24 @@ export const DragDropProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                         element: dropContainer,
                     })
                 }
-            } else {
-                // 光标离开有效拖放区（例如移入侧边栏、标题栏、空白区等）
-                if (activeTargetRef.current !== null) {
-                    setActiveTarget(null)
-                }
-                cleanupWailsActiveClasses()
+            } else if (activeTargetRef.current !== null) {
+                setActiveTarget(null)
+            }
+        }
+
+        const handleDragOver = (e: DragEvent) => {
+            const types = e.dataTransfer?.types
+            const isFileDrag = types ? Array.from(types).includes('Files') : false
+            if (!isFileDrag) return
+
+            lastX = e.clientX
+            lastY = e.clientY
+            if (!rafId) {
+                rafId = requestAnimationFrame(runHitTest)
             }
         }
 
         const handleDragLeave = (e: DragEvent) => {
-            // 当拖拽离开窗口视口边界或离开整个 document 时触发重置
             const { clientX, clientY } = e
             const { innerWidth, innerHeight } = window
             if (clientX <= 0 || clientY <= 0 || clientX >= innerWidth || clientY >= innerHeight || !e.relatedTarget) {
@@ -86,6 +77,10 @@ export const DragDropProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
 
         const handleDropOrEnd = () => {
+            if (rafId) {
+                cancelAnimationFrame(rafId)
+                rafId = 0
+            }
             clearActiveTarget()
         }
 
@@ -95,6 +90,7 @@ export const DragDropProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         window.addEventListener('dragend', handleDropOrEnd, { capture: true })
 
         return () => {
+            if (rafId) cancelAnimationFrame(rafId)
             window.removeEventListener('dragover', handleDragOver, { capture: true })
             window.removeEventListener('dragleave', handleDragLeave, { capture: true })
             window.removeEventListener('drop', handleDropOrEnd, { capture: true })
@@ -111,8 +107,13 @@ export const DragDropProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         [activeTarget]
     )
 
+    const contextValue = useMemo(
+        () => ({ activeTarget, isTargetActive, clearActiveTarget }),
+        [activeTarget, isTargetActive, clearActiveTarget]
+    )
+
     return (
-        <DragDropContext.Provider value={{ activeTarget, isTargetActive, clearActiveTarget }}>
+        <DragDropContext.Provider value={contextValue}>
             {children}
         </DragDropContext.Provider>
     )

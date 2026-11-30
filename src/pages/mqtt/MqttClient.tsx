@@ -36,6 +36,7 @@ import m from '@/pages/mqtt/MqttClient.module.less'
 interface Props {
     session: MqttSessionInfo
     onClose: () => void
+    active?: boolean
 }
 
 function fmtTime(ts: number) {
@@ -69,7 +70,9 @@ function getTopicColor(topic: string) {
 const MAX_MESSAGES = 1000
 const DISPLAY_LIMIT = 150
 
-export default function MqttClient({ session, onClose }: Props) {
+export default function MqttClient({ session, onClose, active = true }: Props) {
+    const activeRef = useRef(active)
+    activeRef.current = active
     const { t } = useTranslation(['server', 'common'])
     const [subs, setSubs] = useState<MqttSubscription[]>([])
     const [messages, setMessages] = useState<MqttMessage[]>([])
@@ -137,7 +140,10 @@ export default function MqttClient({ session, onClose }: Props) {
                 retained: !!data.retained,
                 ts,
             })
-            if (!flushTimerRef.current) {
+            if (msgBufferRef.current.length > MAX_MESSAGES) {
+                msgBufferRef.current = msgBufferRef.current.slice(msgBufferRef.current.length - MAX_MESSAGES)
+            }
+            if (activeRef.current && !flushTimerRef.current) {
                 flushTimerRef.current = setTimeout(() => {
                     flushTimerRef.current = null
                     flushMessages()
@@ -157,26 +163,34 @@ export default function MqttClient({ session, onClose }: Props) {
         }
     }, [session.id, reloadSubs, flushMessages])
 
-    // Stats
-    const totalIn = useMemo(() => messages.filter((msgItem) => msgItem.dir === 'in').length, [messages])
-    const totalOut = useMemo(() => messages.filter((msgItem) => msgItem.dir === 'out').length, [messages])
+    useEffect(() => {
+        if (active && msgBufferRef.current.length > 0) {
+            flushMessages()
+        }
+    }, [active, flushMessages])
 
-    // Topic message counts
-    const topicCounts = useMemo(() => {
+    // Stats & topic message counts (single pass)
+    const { totalIn, totalOut, topicCounts } = useMemo(() => {
+        let inCount = 0
+        let outCount = 0
         const counts: Record<string, number> = {}
-        messages.forEach((msgItem) => {
+        for (let i = 0; i < messages.length; i++) {
+            const msgItem = messages[i]
+            if (msgItem.dir === 'in') inCount++
+            else if (msgItem.dir === 'out') outCount++
             counts[msgItem.topic] = (counts[msgItem.topic] || 0) + 1
-        })
-        return counts
+        }
+        return { totalIn: inCount, totalOut: outCount, topicCounts: counts }
     }, [messages])
 
     // Filtered messages
     const filteredMessages = useMemo(() => {
+        const kw = searchKeyword.trim().toLowerCase()
+        if (dirFilter === 'all' && !filterTopic && !kw) return messages
         return messages.filter((msg) => {
             if (dirFilter !== 'all' && msg.dir !== dirFilter) return false
             if (filterTopic && msg.topic !== filterTopic) return false
-            if (searchKeyword.trim()) {
-                const kw = searchKeyword.toLowerCase()
+            if (kw) {
                 const matchTopic = msg.topic.toLowerCase().includes(kw)
                 const matchPayload = msg.payload.toLowerCase().includes(kw)
                 if (!matchTopic && !matchPayload) return false
@@ -512,7 +526,14 @@ export default function MqttClient({ session, onClose }: Props) {
                         </Checkbox>
                         <Button
                             size="small"
-                            onClick={() => setMessages([])}
+                            onClick={() => {
+                                msgBufferRef.current = []
+                                if (flushTimerRef.current) {
+                                    clearTimeout(flushTimerRef.current)
+                                    flushTimerRef.current = null
+                                }
+                                setMessages([])
+                            }}
                             disabled={messages.length === 0}
                             title={t('mqtt.client.clearStream')}
                         >

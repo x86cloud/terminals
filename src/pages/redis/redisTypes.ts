@@ -20,7 +20,7 @@ interface InternalNode {
     ttl?: number
     hasSelfKey: boolean
     count: number
-    children: InternalNode[]
+    children: Map<string, InternalNode>
 }
 
 export function buildKeyTree(
@@ -58,7 +58,7 @@ export function buildKeyTree(
         })
     }
 
-    const rootNodes: InternalNode[] = []
+    const rootNodes = new Map<string, InternalNode>()
 
     for (const fullKey of stringKeys) {
         const parts = fullKey.split(delimiter)
@@ -71,7 +71,7 @@ export function buildKeyTree(
             path = path ? `${path}${delimiter}${part}` : part
             const isLast = i === parts.length - 1
 
-            let node = currentLevel.find((n) => n.name === part)
+            let node = currentLevel.get(part)
             if (!node) {
                 node = {
                     key: path,
@@ -81,9 +81,9 @@ export function buildKeyTree(
                     ttl: isLast ? meta?.ttl : undefined,
                     hasSelfKey: isLast,
                     count: 0,
-                    children: [],
+                    children: new Map(),
                 }
-                currentLevel.push(node)
+                currentLevel.set(part, node)
             } else if (isLast) {
                 node.hasSelfKey = true
                 node.fullKey = fullKey
@@ -95,8 +95,9 @@ export function buildKeyTree(
         }
     }
 
-    function transform(nodes: InternalNode[]): KeyTreeNode[] {
-        return nodes.map((node) => {
+    function transform(nodesMap: Map<string, InternalNode>): KeyTreeNode[] {
+        const result: KeyTreeNode[] = []
+        for (const node of nodesMap.values()) {
             const transformedChildren = transform(node.children)
 
             if (transformedChildren.length > 0) {
@@ -113,15 +114,15 @@ export function buildKeyTree(
                         children: [],
                     })
                 }
-                return {
+                result.push({
                     key: node.key,
                     name: node.name,
                     isLeaf: false,
                     count: node.count,
                     children,
-                }
+                })
             } else {
-                return {
+                result.push({
                     key: node.key,
                     name: node.name,
                     fullKey: node.fullKey,
@@ -130,12 +131,26 @@ export function buildKeyTree(
                     type: node.type,
                     ttl: node.ttl,
                     children: [],
-                }
+                })
             }
-        })
+        }
+        return result
     }
 
     return transform(rootNodes)
+}
+
+export function quoteRedisArg(arg: string): string {
+    return (
+        '"' +
+        arg
+            .replace(/\\/g, '\\\\')
+            .replace(/"/g, '\\"')
+            .replace(/\r/g, '\\r')
+            .replace(/\n/g, '\\n')
+            .replace(/\t/g, '\\t') +
+        '"'
+    )
 }
 
 export function collectLeafKeys(node: KeyTreeNode): string[] {

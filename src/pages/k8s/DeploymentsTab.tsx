@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import {
     Table,
     Space,
@@ -30,6 +30,7 @@ interface Props {
     serverId: string
     currentNamespace: string
     initialSearchKw?: string
+    refreshSignal?: number
 }
 
 const DEFAULT_DEPLOY_TEMPLATE = (namespace: string) => `apiVersion: apps/v1
@@ -63,7 +64,7 @@ spec:
             memory: 512Mi
 `
 
-export default function DeploymentsTab({ serverId, currentNamespace, initialSearchKw }: Props) {
+export default function DeploymentsTab({ serverId, currentNamespace, initialSearchKw, refreshSignal = 0 }: Props) {
     const { t } = useTranslation(['k8s', 'common'])
     const { message } = App.useApp()
     const [deployments, setDeployments] = useState<K8sDeploymentInfo[]>([])
@@ -71,6 +72,7 @@ export default function DeploymentsTab({ serverId, currentNamespace, initialSear
     const [searchKw, setSearchKw] = useState(initialSearchKw || '')
     const [page, setPage] = useState(1)
     const [pageSize, setPageSize] = useState(10)
+    const reqSeqRef = useRef(0)
 
     useEffect(() => {
         if (initialSearchKw !== undefined) {
@@ -90,21 +92,32 @@ export default function DeploymentsTab({ serverId, currentNamespace, initialSear
     const [yamlMode, setYamlMode] = useState<'view' | 'edit' | 'create'>('edit')
     const [yamlTarget, setYamlTarget] = useState<{ namespace: string; name: string } | null>(null)
 
-    const fetchDeployments = async () => {
+    const fetchDeployments = useCallback(async () => {
+        const seq = ++reqSeqRef.current
         setLoading(true)
         try {
             const list = await API.k8sListDeployments(serverId, currentNamespace)
+            if (seq !== reqSeqRef.current) return
             setDeployments(list)
         } catch (err: any) {
+            if (seq !== reqSeqRef.current) return
             message.error(t('k8s:deployments.fetchFail', { error: err.message || String(err) }))
         } finally {
-            setLoading(false)
+            if (seq === reqSeqRef.current) {
+                setLoading(false)
+            }
         }
-    }
+    }, [serverId, currentNamespace, message, t])
 
     useEffect(() => {
-        fetchDeployments()
-    }, [serverId, currentNamespace])
+        void fetchDeployments()
+    }, [fetchDeployments])
+
+    useEffect(() => {
+        if (refreshSignal > 0) {
+            void fetchDeployments()
+        }
+    }, [refreshSignal, fetchDeployments])
 
     const handleScale = async () => {
         if (!activeDeploy) return

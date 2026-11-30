@@ -55,7 +55,7 @@ export default function IoModal({ sessionId, db, coll, currentDocs, filter, onCl
     const { t } = useTranslation(['db', 'common'])
     const { message } = App.useApp()
     const [format, setFormat] = useState<MongoExportFormat>('json')
-    const [scope, setScope] = useState<MongoExportScope>('current')
+    const [scope, setScope] = useState<MongoExportScope>(currentDocs.length === 0 ? 'all' : 'current')
     const [filename, setFilename] = useState(`${coll}_export`)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')

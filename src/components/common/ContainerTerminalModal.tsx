@@ -48,6 +48,8 @@ export default function ContainerTerminalModal({ open, onClose, target }: Props)
     const connectSeqRef = useRef(0)
     const mountedRef = useRef(true)
     const unsubsRef = useRef<Array<() => void>>([])
+    const targetRef = useRef<ContainerExecTarget | null>(target)
+    targetRef.current = target
 
     const [status, setStatus] = useState<'connecting' | 'connected' | 'closed'>('connecting')
     const [shellPreset, setShellPreset] = useState<string>('/bin/sh')
@@ -206,10 +208,11 @@ export default function ContainerTerminalModal({ open, onClose, target }: Props)
 
             // 监听用户输入
             term.onData((data) => {
-                if (execIdRef.current) {
-                    if (target.type === 'docker') {
+                const cur = targetRef.current
+                if (execIdRef.current && cur) {
+                    if (cur.type === 'docker') {
                         API.dockerExecWrite(execIdRef.current, data).catch(() => undefined)
-                    } else if (target.type === 'k8s') {
+                    } else if (cur.type === 'k8s') {
                         API.k8sExecWrite(execIdRef.current, data).catch(() => undefined)
                     }
                 }
@@ -217,10 +220,11 @@ export default function ContainerTerminalModal({ open, onClose, target }: Props)
 
             // 监听尺寸改变
             term.onResize(({ cols, rows }) => {
-                if (execIdRef.current) {
-                    if (target.type === 'docker') {
-                        API.dockerExecResize(target.serverId, execIdRef.current, cols, rows).catch(() => undefined)
-                    } else if (target.type === 'k8s') {
+                const cur = targetRef.current
+                if (execIdRef.current && cur) {
+                    if (cur.type === 'docker') {
+                        API.dockerExecResize(cur.serverId, execIdRef.current, cols, rows).catch(() => undefined)
+                    } else if (cur.type === 'k8s') {
                         API.k8sExecResize(execIdRef.current, cols, rows).catch(() => undefined)
                     }
                 }
@@ -242,10 +246,11 @@ export default function ContainerTerminalModal({ open, onClose, target }: Props)
                     navigator.clipboard
                         .readText()
                         .then((text) => {
-                            if (text && execIdRef.current) {
-                                if (target.type === 'docker') {
+                            const cur = targetRef.current
+                            if (text && execIdRef.current && cur) {
+                                if (cur.type === 'docker') {
                                     API.dockerExecWrite(execIdRef.current, text).catch(() => undefined)
-                                } else if (target.type === 'k8s') {
+                                } else if (cur.type === 'k8s') {
                                     API.k8sExecWrite(execIdRef.current, text).catch(() => undefined)
                                 }
                             }
@@ -279,7 +284,7 @@ export default function ContainerTerminalModal({ open, onClose, target }: Props)
                 termRef.current = null
             }
         }
-    }, [open, target?.serverId, target?.containerId, target?.podName, target?.containerName])
+    }, [open, target?.type, target?.serverId, target?.containerId, target?.namespace, target?.podName, target?.containerName])
 
     // 动态同步深浅色主题
     useEffect(() => {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Select, Input, Button, Segmented, Tag, Checkbox, Tooltip, Alert } from 'antd'
-import { Copy, PanelLeft, Send, Save, Globe, Clock, Database, Download, Edit2, Trash2 } from 'lucide-react'
+import { Copy, PanelLeft, Send, Save, Globe, Clock, Database, Download, Edit2, Trash2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
 import { useSession } from '@/contexts/SessionContext'
@@ -18,14 +18,14 @@ const methodColorMap: Record<string, string> = {
     OPTIONS: '#8c8c8c',
 }
 
-export function HttpToolbar({ state, onClose }: { state: ApiState; onClose: () => void }) {
+export function HttpToolbar({ state, active = true }: { state: ApiState; active?: boolean }) {
     const { t } = useTranslation(['api', 'common'])
     const { activeTarget } = useSession()
-    const isApiActive = activeTarget?.kind === 'api'
+    const isApiActive = active && activeTarget?.kind === 'api'
 
     const {
         mode, wsStatus, wsConnect, wsDisconnect, wsConnecting, wsSendMsg,
-        method, setMethod, methods, url, updateUrl, doSend, sending, showApiTree, setShowApiTree,
+        method, setMethod, methods, url, updateUrl, doSend, cancelSend, sending, showApiTree, setShowApiTree,
         currentApiName, currentApiId, renameTreeNode, saveCurrentApi, setSaveModalOpen, setSaveModalMode,
         isModified,
     } = state
@@ -211,15 +211,27 @@ export function HttpToolbar({ state, onClose }: { state: ApiState; onClose: () =
                     </Button>
                 )
             ) : (
-                <Button
-                    type="primary"
-                    style={{ flexShrink: 0, height: 34, padding: '0 16px', fontWeight: 600 }}
-                    icon={<Send size={14} />}
-                    loading={sending}
-                    onClick={doSend}
-                >
-                    {t('api:request.send', { defaultValue: '发送' })}
-                </Button>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                    <Button
+                        type="primary"
+                        style={{ flexShrink: 0, height: 34, padding: '0 16px', fontWeight: 600 }}
+                        icon={<Send size={14} />}
+                        loading={sending}
+                        onClick={doSend}
+                    >
+                        {t('api:request.send', { defaultValue: '发送' })}
+                    </Button>
+                    {sending && (
+                        <Tooltip title={t('common:cancel', { defaultValue: '取消' })}>
+                            <Button
+                                danger
+                                style={{ flexShrink: 0, height: 34, width: 34, padding: 0 }}
+                                icon={<X size={14} />}
+                                onClick={cancelSend}
+                            />
+                        </Tooltip>
+                    )}
+                </div>
             )}
         </div>
     )
@@ -308,6 +320,14 @@ export function HttpResponseArea({ state }: { state: ApiState }) {
                             >
                                 {t('api:request.prettifyJson', { defaultValue: '美化 JSON' })}
                             </Checkbox>
+                            {state.isLargeResponse && !state.forcePrettyLarge && (
+                                <Button
+                                    size="small"
+                                    onClick={() => state.setForcePrettyLarge(true)}
+                                >
+                                    {t('api:request.formatLargeJson', { defaultValue: '格式化大 JSON' })}
+                                </Button>
+                            )}
                             <Button
                                 icon={<Copy size={13} />}
                                 onClick={() => copy(prettyBody)}
@@ -363,14 +383,5 @@ export function HttpResponseArea({ state }: { state: ApiState }) {
                 )}
             </div>
         </div>
-    )
-}
-
-export default function HttpRequest({ state, onClose }: { state: ApiState; onClose: () => void }) {
-    return (
-        <>
-            <HttpToolbar state={state} onClose={onClose} />
-            {state.mode === 'http' && <HttpResponseArea state={state} />}
-        </>
     )
 }

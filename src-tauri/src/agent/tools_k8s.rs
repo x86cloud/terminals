@@ -338,16 +338,22 @@ impl AgentTool for K8sExecTool {
             return ToolResult::err(e);
         }
 
-        match cli
-            .exec_command_non_interactive(
+        if ctx.cancel.is_cancelled() {
+            return ToolResult::err("Pod 命令执行已取消");
+        }
+
+        let exec_res = tokio::select! {
+            _ = ctx.cancel.cancelled() => return ToolResult::err("Pod 命令执行已取消"),
+            res = cli.exec_command_non_interactive(
                 &namespace,
                 &pod,
                 container.as_deref().unwrap_or(""),
                 &command,
                 Duration::from_secs(timeout_sec),
-            )
-            .await
-        {
+            ) => res,
+        };
+
+        match exec_res {
             Ok((stdout, stderr, exit_code)) => {
                 let (out_clip, out_trunc) = truncate_head_tail(&stdout, 12_000);
                 let (err_clip, err_trunc) = truncate_head_tail(&stderr, 4_000);
@@ -455,7 +461,7 @@ impl AgentTool for K8sYamlTool {
                         "resourcesSummary": r.resources_summary,
                         "resources": r.resources,
                         "updatedAt": r.updated_at,
-                        "yamlPreview": truncate_head_tail(&r.yaml_content, 1200).0,
+                        "yamlPreview": truncate_head_tail(&redact_secret_yaml(&r.yaml_content), 1200).0,
                     })
                 })
                 .collect();

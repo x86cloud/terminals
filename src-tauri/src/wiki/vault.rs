@@ -223,16 +223,28 @@ fn parse_yaml_string_list(val: Option<&serde_yaml::Value>) -> Vec<String> {
     }
 }
 
+fn fence_regex() -> &'static Regex {
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?s)```.*?```").expect("valid fence regex"))
+}
+
+fn inline_code_regex() -> &'static Regex {
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"`[^`\n]+`").expect("valid inline code regex"))
+}
+
+fn wikilink_regex() -> &'static Regex {
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\[\[([^\[\]\n]+?)\]\]").expect("valid wikilink regex"))
+}
+
 pub fn extract_wikilinks(markdown: &str) -> Vec<String> {
-    let re_fence = Regex::new(r"(?s)```.*?```").expect("valid fence regex");
-    let without_fences = re_fence.replace_all(markdown, " ");
-    let re_inline = Regex::new(r"`[^`\n]+`").expect("valid inline code regex");
-    let cleaned = re_inline.replace_all(&without_fences, " ");
-    let re_link = Regex::new(r"\[\[([^\[\]\n]+?)\]\]").expect("valid wikilink regex");
+    let without_fences = fence_regex().replace_all(markdown, " ");
+    let cleaned = inline_code_regex().replace_all(&without_fences, " ");
 
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for cap in re_link.captures_iter(&cleaned) {
+    for cap in wikilink_regex().captures_iter(&cleaned) {
         let inner = cap.get(1).map(|m| m.as_str()).unwrap_or("").trim();
         let target_part = inner.split('|').next().unwrap_or("").trim();
         let target_no_anchor = target_part.split('#').next().unwrap_or("").trim();
@@ -343,6 +355,13 @@ fn unique_raw_rel_path(root: &Path, stem: &str, ext: &str) -> String {
 }
 
 pub fn ingest_local_file_to_raw(root: &Path, local_path: &str) -> Result<WikiIngestResult, String> {
+    ingest_local_file_to_raw_with_content(root, local_path).map(|(res, _)| res)
+}
+
+pub fn ingest_local_file_to_raw_with_content(
+    root: &Path,
+    local_path: &str,
+) -> Result<(WikiIngestResult, String), String> {
     let src = PathBuf::from(local_path.trim());
     if !src.exists() || !src.is_file() {
         return Err(format!("源文件不存在: {}", local_path));
@@ -360,11 +379,15 @@ pub fn ingest_local_file_to_raw(root: &Path, local_path: &str) -> Result<WikiIng
     let rel_path = unique_raw_rel_path(root, &stem, ext);
     let target = root.join(&rel_path);
     storage::write_file_atomic(&target, content.as_bytes())?;
-    Ok(WikiIngestResult {
-        rel_path,
-        title: stem,
-        bytes: content.len(),
-    })
+    let bytes = content.len();
+    Ok((
+        WikiIngestResult {
+            rel_path,
+            title: stem,
+            bytes,
+        },
+        content,
+    ))
 }
 
 pub fn ingest_text_to_raw(
@@ -374,6 +397,17 @@ pub fn ingest_text_to_raw(
     source_label: &str,
     source_url: Option<&str>,
 ) -> Result<WikiIngestResult, String> {
+    ingest_text_to_raw_with_content(root, title, content, source_label, source_url)
+        .map(|(res, _)| res)
+}
+
+pub fn ingest_text_to_raw_with_content(
+    root: &Path,
+    title: &str,
+    content: &str,
+    source_label: &str,
+    source_url: Option<&str>,
+) -> Result<(WikiIngestResult, String), String> {
     let clean_title = title.trim();
     if clean_title.is_empty() {
         return Err("归档标题不能为空".to_string());
@@ -402,11 +436,15 @@ pub fn ingest_text_to_raw(
 
     let target = root.join(&rel_path);
     storage::write_file_atomic(&target, full_doc.as_bytes())?;
-    Ok(WikiIngestResult {
-        rel_path,
-        title: clean_title.to_string(),
-        bytes: full_doc.len(),
-    })
+    let bytes = full_doc.len();
+    Ok((
+        WikiIngestResult {
+            rel_path,
+            title: clean_title.to_string(),
+            bytes,
+        },
+        full_doc,
+    ))
 }
 
 pub fn append_log_entry(root: &Path, action: &str, title: &str, detail: &str) -> Result<(), String> {

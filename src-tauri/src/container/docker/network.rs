@@ -2,7 +2,6 @@ use crate::container::docker::manager::DockerClient;
 use crate::container::docker::types::DockerNetworkInfo;
 use crate::container::docker::utils::{bool_field, str_field, str_map_field};
 use crate::AppState;
-use serde_json::Value;
 use std::collections::HashMap;
 use tauri::State;
 
@@ -96,12 +95,9 @@ impl DockerClient {
 pub async fn docker_list_networks(
     state: State<'_, AppState>,
     id: String,
-) -> Result<Vec<Value>, String> {
+) -> Result<Vec<crate::container::docker::types::DockerNetworkInfo>, String> {
     let cli = state.docker.get_client(&id).await?;
-    let list = cli.list_networks().await?;
-    list.into_iter()
-        .map(|n| serde_json::to_value(n).map_err(|e| e.to_string()))
-        .collect()
+    cli.list_networks().await
 }
 
 #[tauri::command]

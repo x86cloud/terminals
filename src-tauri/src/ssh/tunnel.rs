@@ -1,12 +1,14 @@
 use async_trait::async_trait;
 use russh::client;
 use russh_keys::key;
-use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot, Notify};
+use tokio::task::AbortHandle;
+
+const MAX_EXEC_OUTPUT: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct SshTransportDisconnect {
@@ -77,12 +79,14 @@ impl client::Handler for SshClientHandler {
     }
 }
 
-pub fn load_pem_or_file(str_or_path: &str) -> Result<String, String> {
+pub async fn load_pem_or_file(str_or_path: &str) -> Result<String, String> {
     let trimmed = str_or_path.trim();
     if trimmed.contains("-----BEGIN") {
         return Ok(trimmed.to_string());
     }
-    fs::read_to_string(trimmed).map_err(|e| format!("读取密钥/证书文件失败 [{}]: {}", trimmed, e))
+    tokio::fs::read_to_string(trimmed)
+        .await
+        .map_err(|e| format!("读取密钥/证书文件失败 [{}]: {}", trimmed, e))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -124,7 +128,7 @@ async fn connect_russh_with_handler(
 
     let authed = if auth_type == "key" || (!key_data_or_path.trim().is_empty() && password.is_empty())
     {
-        let pem = load_pem_or_file(key_data_or_path)?;
+        let pem = load_pem_or_file(key_data_or_path).await?;
         let pass_opt = if passphrase.is_empty() {
             None
         } else {
@@ -228,10 +232,18 @@ pub async fn exec_ssh_command(
     while let Some(msg) = channel.wait().await {
         match msg {
             russh::ChannelMsg::Data { ref data } => {
+                if out.len() + data.len() > MAX_EXEC_OUTPUT {
+                    let _ = channel.close().await;
+                    return Err("命令输出超过 16 MB 上限".to_string());
+                }
                 out.extend_from_slice(data);
             }
             russh::ChannelMsg::ExtendedData { ref data, ext } => {
                 if ext == 1 {
+                    if err_out.len() + data.len() > MAX_EXEC_OUTPUT {
+                        let _ = channel.close().await;
+                        return Err("命令错误输出超过 16 MB 上限".to_string());
+                    }
                     err_out.extend_from_slice(data);
                 }
             }
@@ -304,10 +316,18 @@ pub async fn exec_ssh_command_cancellable(
             msg = channel.wait() => {
                 match msg {
                     Some(russh::ChannelMsg::Data { ref data }) => {
+                        if out.len() + data.len() > MAX_EXEC_OUTPUT {
+                            let _ = channel.close().await;
+                            return Err("命令输出超过 16 MB 上限".to_string());
+                        }
                         out.extend_from_slice(data);
                     }
                     Some(russh::ChannelMsg::ExtendedData { ref data, ext }) => {
                         if ext == 1 {
+                            if err_out.len() + data.len() > MAX_EXEC_OUTPUT {
+                                let _ = channel.close().await;
+                                return Err("命令错误输出超过 16 MB 上限".to_string());
+                            }
                             err_out.extend_from_slice(data);
                         }
                     }
@@ -336,6 +356,9 @@ pub struct SshTunnel {
     pub local_addr: String,
     pub local_port: u16,
     stop_tx: Option<oneshot::Sender<()>>,
+    accept_abort: Option<AbortHandle>,
+    child_aborts: Arc<StdMutex<Vec<AbortHandle>>>,
+    handle: Option<Arc<client::Handle<SshClientHandler>>>,
 }
 
 impl SshTunnel {
@@ -409,8 +432,11 @@ impl SshTunnel {
         let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
         let t_host = target_host.to_string();
         let t_port = target_port as u32;
+        let child_aborts: Arc<StdMutex<Vec<AbortHandle>>> = Arc::new(StdMutex::new(Vec::new()));
+        let child_aborts_loop = child_aborts.clone();
+        let handle_loop = handle.clone();
 
-        tokio::spawn(async move {
+        let accept_task = tokio::spawn(async move {
             loop {
                 tokio::select! {
                     _ = &mut stop_rx => {
@@ -430,9 +456,9 @@ impl SshTunnel {
                             Ok(v) => v,
                             Err(_) => break,
                         };
-                        let h = handle.clone();
+                        let h = handle_loop.clone();
                         let remote_host = t_host.clone();
-                        tokio::spawn(async move {
+                        let child = tokio::spawn(async move {
                             let ch = match h.channel_open_direct_tcpip(
                                 &remote_host,
                                 t_port,
@@ -445,6 +471,10 @@ impl SshTunnel {
                             let mut remote_stream = ch.into_stream();
                             let _ = tokio::io::copy_bidirectional(&mut local_stream, &mut remote_stream).await;
                         });
+                        if let Ok(mut aborts) = child_aborts_loop.lock() {
+                            aborts.retain(|a| !a.is_finished());
+                            aborts.push(child.abort_handle());
+                        }
                     }
                 }
             }
@@ -454,6 +484,9 @@ impl SshTunnel {
             local_addr,
             local_port,
             stop_tx: Some(stop_tx),
+            accept_abort: Some(accept_task.abort_handle()),
+            child_aborts,
+            handle: Some(handle),
         })
     }
 
@@ -527,8 +560,11 @@ impl SshTunnel {
         } else {
             remote_socket.trim().to_string()
         };
+        let child_aborts: Arc<StdMutex<Vec<AbortHandle>>> = Arc::new(StdMutex::new(Vec::new()));
+        let child_aborts_loop = child_aborts.clone();
+        let handle_loop = handle.clone();
 
-        tokio::spawn(async move {
+        let accept_task = tokio::spawn(async move {
             loop {
                 tokio::select! {
                     _ = &mut stop_rx => {
@@ -548,9 +584,9 @@ impl SshTunnel {
                             Ok(v) => v,
                             Err(_) => break,
                         };
-                        let h = handle.clone();
+                        let h = handle_loop.clone();
                         let sp = sock_path.clone();
-                        tokio::spawn(async move {
+                        let child = tokio::spawn(async move {
                             if let Ok(ch) = h.channel_open_direct_streamlocal(&sp).await {
                                 let mut remote_stream = ch.into_stream();
                                 let _ = tokio::io::copy_bidirectional(&mut local_stream, &mut remote_stream).await;
@@ -563,6 +599,10 @@ impl SshTunnel {
                                 }
                             }
                         });
+                        if let Ok(mut aborts) = child_aborts_loop.lock() {
+                            aborts.retain(|a| !a.is_finished());
+                            aborts.push(child.abort_handle());
+                        }
                     }
                 }
             }
@@ -572,12 +612,32 @@ impl SshTunnel {
             local_addr,
             local_port,
             stop_tx: Some(stop_tx),
+            accept_abort: Some(accept_task.abort_handle()),
+            child_aborts,
+            handle: Some(handle),
         })
     }
 
     pub fn close(&mut self) {
         if let Some(tx) = self.stop_tx.take() {
             let _ = tx.send(());
+        }
+        if let Some(abort) = self.accept_abort.take() {
+            abort.abort();
+        }
+        if let Ok(mut aborts) = self.child_aborts.lock() {
+            for abort in aborts.drain(..) {
+                abort.abort();
+            }
+        }
+        if let Some(handle) = self.handle.take() {
+            if let Ok(rt) = tokio::runtime::Handle::try_current() {
+                rt.spawn(async move {
+                    let _ = handle
+                        .disconnect(russh::Disconnect::ByApplication, "Tunnel closed", "en")
+                        .await;
+                });
+            }
         }
     }
 }

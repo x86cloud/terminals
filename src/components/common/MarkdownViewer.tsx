@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import MarkdownIt from 'markdown-it'
 import hljs from 'highlight.js'
 import 'highlight.js/styles/atom-one-dark.css'
@@ -39,8 +39,17 @@ const md = new MarkdownIt({
     typographer: false,
 })
 
-// 辅助函数：渲染统一且紧凑的代码块卡片
+const MAX_CODE_CARD_CACHE = 200
+const codeCardCache = new Map<string, string>()
+
+// 辅助函数：渲染统一且紧凑的代码块卡片（带有限容量缓存，避免流式输出时重复高亮已完成代码块）
 function renderCodeCard(content: string, rawLang: string): string {
+    const cacheKey = `${i18n.language}\0${rawLang}\0${content}`
+    const cached = codeCardCache.get(cacheKey)
+    if (cached !== undefined) {
+        return cached
+    }
+
     const validLang = rawLang && hljs.getLanguage(rawLang) ? rawLang : ''
     // 去除首尾多余换行符，防止 pre-wrap 模式下在代码块首尾渲染空白空行
     const cleanContent = content.replace(/\r\n/g, '\n').replace(/^\n+/, '').replace(/\n+$/, '')
@@ -69,7 +78,15 @@ function renderCodeCard(content: string, rawLang: string): string {
     )
 
     // 注意：整个 HTML 必须保持单行紧凑无多余模板换行与制表符缩进，避免在 pre/code 内被解析为实际空行
-    return `<div class="${s.codeBlockContainer} ${isLongCode ? s.collapsibleCode : ''}"><div class="${s.codeHeader}"><span class="${s.langTag}">${safeLang}</span><button type="button" class="${s.copyCodeBtn}" data-raw-code="${rawCodeAttr}" title="${copyTitle}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span>${copyLabel}</span></button></div><div class="${s.codeContentWrap}"><pre class="${s.codePre}"><code class="hljs ${s.wrapCode} ${safeClassLang}">${highlighted}</code></pre>${isLongCode ? `<div class="${s.codeExpandOverlay}"><button type="button" class="${s.expandCodeBtn}">${expandText}</button></div>` : ''}</div></div>\n`
+    const html = `<div class="${s.codeBlockContainer} ${isLongCode ? s.collapsibleCode : ''}"><div class="${s.codeHeader}"><span class="${s.langTag}">${safeLang}</span><button type="button" class="${s.copyCodeBtn}" data-raw-code="${rawCodeAttr}" title="${copyTitle}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span>${copyLabel}</span></button></div><div class="${s.codeContentWrap}"><pre class="${s.codePre}"><code class="hljs ${s.wrapCode} ${safeClassLang}">${highlighted}</code></pre>${isLongCode ? `<div class="${s.codeExpandOverlay}"><button type="button" class="${s.expandCodeBtn}">${expandText}</button></div>` : ''}</div></div>\n`
+    if (codeCardCache.size >= MAX_CODE_CARD_CACHE) {
+        const oldestKey = codeCardCache.keys().next().value
+        if (oldestKey !== undefined) {
+            codeCardCache.delete(oldestKey)
+        }
+    }
+    codeCardCache.set(cacheKey, html)
+    return html
 }
 
 // 自定义代码块 (fence 语法 ```lang ... ```) 渲染器
@@ -107,6 +124,49 @@ md.renderer.rules.table_close = function () {
     return `</table></div>`
 }
 
+function renderMarkdownText(raw: string, enableWikiLinks: boolean): string {
+    return md.render(enableWikiLinks ? preprocessWikiLinks(raw || '') : raw || '')
+}
+
+function splitStableMarkdownBlocks(raw: string): { stable: string[]; trailing: string } {
+    const normalized = raw.replace(/\r\n/g, '\n')
+    const lines = normalized.split('\n')
+    const blocks: string[] = []
+    let startIdx = 0
+    let fenceMarker: string | null = null
+
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i]
+        const trimmed = line.trimStart()
+        const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/)
+        if (fenceMatch) {
+            const marker = fenceMatch[1]
+            if (!fenceMarker) {
+                fenceMarker = marker
+            } else if (marker[0] === fenceMarker[0] && marker.length >= fenceMarker.length) {
+                fenceMarker = null
+            }
+        } else if (!fenceMarker && trimmed === '' && i > startIdx) {
+            const chunk = lines.slice(startIdx, i).join('\n').trim()
+            if (chunk) {
+                blocks.push(chunk)
+            }
+            startIdx = i + 1
+        }
+    }
+
+    const trailing = lines.slice(startIdx).join('\n')
+    if (blocks.length === 0) {
+        return { stable: [], trailing: normalized }
+    }
+    return { stable: blocks, trailing }
+}
+
+const StableMarkdownBlock = React.memo(({ raw, enableWikiLinks }: { raw: string; enableWikiLinks: boolean }) => {
+    const html = useMemo(() => renderMarkdownText(raw, enableWikiLinks), [raw, enableWikiLinks])
+    return <div dangerouslySetInnerHTML={{ __html: html }} />
+})
+
 export const MarkdownViewer: React.FC<MarkdownViewerProps> = React.memo(({
     content = '',
     streaming = false,
@@ -115,9 +175,11 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = React.memo(({
 }) => {
     const containerRef = useRef<HTMLDivElement>(null)
     const [renderedHtml, setRenderedHtml] = useState<string>('')
+    const [stableBlocks, setStableBlocks] = useState<string[]>([])
     const rafIdRef = useRef<number | null>(null)
     const latestContentRef = useRef<string>(content)
     const copyTimersRef = useRef<Set<number>>(new Set())
+    const enableWikiLinks = Boolean(onWikiLinkClick)
 
     latestContentRef.current = content
 
@@ -133,27 +195,32 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = React.memo(({
         }
     }, [])
 
-    // 流式 60fps 节流渲染：不取消已排队的 rAF，确保高频 chunk 到达时持续平滑刷新
+    // 流式 60fps 节流渲染：已完成的块保持稳定挂载，仅尾部活动块随 rAF 更新
     useEffect(() => {
-        const renderText = (raw: string) =>
-            md.render(onWikiLinkClick ? preprocessWikiLinks(raw || '') : raw || '')
-
         if (!streaming) {
             if (rafIdRef.current !== null) {
                 cancelAnimationFrame(rafIdRef.current)
                 rafIdRef.current = null
             }
-            setRenderedHtml(renderText(content))
+            setStableBlocks((prev) => (prev.length > 0 ? [] : prev))
+            setRenderedHtml(renderMarkdownText(content, enableWikiLinks))
             return
         }
 
         if (rafIdRef.current === null) {
             rafIdRef.current = requestAnimationFrame(() => {
                 rafIdRef.current = null
-                setRenderedHtml(renderText(latestContentRef.current))
+                const { stable, trailing } = splitStableMarkdownBlocks(latestContentRef.current)
+                setStableBlocks((prev) => {
+                    if (prev.length === stable.length && prev.every((v, i) => v === stable[i])) {
+                        return prev
+                    }
+                    return stable
+                })
+                setRenderedHtml(renderMarkdownText(trailing, enableWikiLinks))
             })
         }
-    }, [content, streaming, onWikiLinkClick])
+    }, [content, streaming, enableWikiLinks])
 
     // 事件委托：处理复制代码按钮、展开超长代码块与 Wiki 双向链接点击
     const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -220,6 +287,9 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = React.memo(({
             className={`${s.markdownWrapper} ${className}`}
             onClick={handleClick}
         >
+            {stableBlocks.map((block, idx) => (
+                <StableMarkdownBlock key={idx} raw={block} enableWikiLinks={enableWikiLinks} />
+            ))}
             <div dangerouslySetInnerHTML={{ __html: renderedHtml }} />
         </div>
     )

@@ -15,6 +15,7 @@ interface Props {
 
 const PRESETS = [
     {
+        id: 'deepseek',
         label: 'DeepSeek (64K)',
         color: 'blue',
         data: {
@@ -27,6 +28,7 @@ const PRESETS = [
         },
     },
     {
+        id: 'openai',
         get label() {
             return i18n.t('settings:aiAgent.presetOpenAi', { defaultValue: 'OpenAI (128K 视觉)' })
         },
@@ -41,6 +43,7 @@ const PRESETS = [
         },
     },
     {
+        id: 'openai',
         get label() {
             return i18n.t('settings:aiAgent.presetQwen', { defaultValue: '通义千问 (128K)' })
         },
@@ -57,6 +60,7 @@ const PRESETS = [
         },
     },
     {
+        id: 'openai',
         get label() {
             return i18n.t('settings:aiAgent.presetOllama', { defaultValue: 'Ollama 本地 (32K)' })
         },
@@ -199,7 +203,7 @@ export const ModelEditModal: React.FC<Props> = ({
                     <div className={s.presetButtons}>
                         {PRESETS.map((p) => (
                             <Tag
-                                key={p.label}
+                                key={p.id}
                                 color={p.color}
                                 style={{ cursor: 'pointer', padding: '2px 8px' }}
                                 onClick={() => handleApplyPreset(p.data)}

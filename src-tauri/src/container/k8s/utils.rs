@@ -556,10 +556,12 @@ pub(crate) fn resolve_resource_paths(
         };
 
     let coll_path = if namespaced {
+        validate_k8s_segment(ns, "namespace")?;
         format!("{}/namespaces/{}/{}", base_prefix, ns, plural)
     } else {
         format!("{}/{}", base_prefix, plural)
     };
+    validate_k8s_segment(name, "name")?;
     let item_path = format!("{}/{}", coll_path, name);
     Ok((
         coll_path,
@@ -567,6 +569,23 @@ pub(crate) fn resolve_resource_paths(
         resolved_api_ver.to_string(),
         canonical_kind.to_string(),
     ))
+}
+
+pub(crate) fn validate_k8s_segment(val: &str, field: &str) -> Result<(), String> {
+    if val.is_empty() {
+        return Err(format!("{} 不能为空", field));
+    }
+    if val.contains('/')
+        || val.contains('\\')
+        || val.contains('?')
+        || val.contains('#')
+        || val.contains('%')
+        || val.contains("..")
+        || val.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(format!("{} 包含非法字符: {}", field, val));
+    }
+    Ok(())
 }
 
 pub(crate) fn parse_yaml_documents(yaml_content: &str) -> Result<Vec<Value>, String> {

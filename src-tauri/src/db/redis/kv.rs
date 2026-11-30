@@ -6,6 +6,7 @@ use crate::db::redis::manager::{
 use crate::db::redis::types::{RedisKeyItem, RedisKeysResult, RedisValue};
 use crate::storage;
 use crate::AppState;
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 use tauri::State;
 
@@ -72,6 +73,7 @@ pub async fn redis_select_db(state: State<'_, AppState>, id: String, db: i64) ->
     let mut c = redis::cmd("SELECT");
     c.arg(db);
     rc.exec_cmd(&c).await?;
+    rc.cur_db.store(db as i32, Ordering::SeqCst);
     Ok(())
 }
 
@@ -204,41 +206,63 @@ pub async fn redis_get(
             val.value = s;
         }
         "hash" => {
-            let mut c = redis::cmd("HGETALL");
-            c.arg(&key);
+            let mut hlen_cmd = redis::cmd("HLEN");
+            hlen_cmd.arg(&key);
+            let total_len = rc
+                .exec_cmd(&hlen_cmd)
+                .await
+                .ok()
+                .and_then(|v| value_to_i64(&v))
+                .unwrap_or(0);
+
+            let mut c = redis::cmd("HSCAN");
+            c.arg(&key).arg(0).arg("COUNT").arg(500);
             let res = rc.exec_cmd(&c).await?;
             let mut map = serde_json::Map::new();
             let mut lines = Vec::new();
-            match res {
-                redis::Value::Array(arr) => {
-                    let mut i = 0;
-                    while i + 1 < arr.len() {
-                        let fk = value_to_string(&arr[i]);
-                        let fv = value_to_string(&arr[i + 1]);
-                        lines.push(fk.clone());
-                        lines.push(fv.clone());
-                        map.insert(fk, serde_json::Value::String(fv));
-                        i += 2;
+            if let redis::Value::Array(outer) = res {
+                if let Some(items) = outer.get(1) {
+                    match items {
+                        redis::Value::Array(arr) => {
+                            let mut i = 0;
+                            while i + 1 < arr.len() {
+                                let fk = value_to_string(&arr[i]);
+                                let fv = value_to_string(&arr[i + 1]);
+                                lines.push(fk.clone());
+                                lines.push(fv.clone());
+                                map.insert(fk, serde_json::Value::String(fv));
+                                i += 2;
+                            }
+                        }
+                        redis::Value::Map(pairs) => {
+                            for (fk_val, fv_val) in pairs {
+                                let fk = value_to_string(fk_val);
+                                let fv = value_to_string(fv_val);
+                                lines.push(fk.clone());
+                                lines.push(fv.clone());
+                                map.insert(fk, serde_json::Value::String(fv));
+                            }
+                        }
+                        _ => {}
                     }
                 }
-                redis::Value::Map(pairs) => {
-                    for (fk_val, fv_val) in pairs {
-                        let fk = value_to_string(&fk_val);
-                        let fv = value_to_string(&fv_val);
-                        lines.push(fk.clone());
-                        lines.push(fv.clone());
-                        map.insert(fk, serde_json::Value::String(fv));
-                    }
-                }
-                _ => {}
             }
-            val.size = map.len() as i64;
+            val.size = if total_len > 0 { total_len } else { map.len() as i64 };
             val.value = lines.join("\n");
             val.raw_json = Some(serde_json::Value::Object(map));
         }
         "list" => {
+            let mut llen_cmd = redis::cmd("LLEN");
+            llen_cmd.arg(&key);
+            let total_len = rc
+                .exec_cmd(&llen_cmd)
+                .await
+                .ok()
+                .and_then(|v| value_to_i64(&v))
+                .unwrap_or(0);
+
             let mut c = redis::cmd("LRANGE");
-            c.arg(&key).arg(0).arg(-1);
+            c.arg(&key).arg(0).arg(499);
             let res = rc.exec_cmd(&c).await?;
             let mut list = Vec::new();
             if let redis::Value::Array(arr) = res {
@@ -246,30 +270,47 @@ pub async fn redis_get(
                     list.push(value_to_string(&item));
                 }
             }
-            val.size = list.len() as i64;
+            val.size = if total_len > 0 { total_len } else { list.len() as i64 };
             val.value = list.join("\n");
             val.raw_json = Some(serde_json::json!(list));
         }
         "set" => {
-            let mut c = redis::cmd("SMEMBERS");
-            c.arg(&key);
+            let mut scard_cmd = redis::cmd("SCARD");
+            scard_cmd.arg(&key);
+            let total_len = rc
+                .exec_cmd(&scard_cmd)
+                .await
+                .ok()
+                .and_then(|v| value_to_i64(&v))
+                .unwrap_or(0);
+
+            let mut c = redis::cmd("SSCAN");
+            c.arg(&key).arg(0).arg("COUNT").arg(500);
             let res = rc.exec_cmd(&c).await?;
             let mut members = Vec::new();
-            match res {
-                redis::Value::Array(arr) | redis::Value::Set(arr) => {
+            if let redis::Value::Array(outer) = res {
+                if let Some(redis::Value::Array(arr) | redis::Value::Set(arr)) = outer.get(1) {
                     for item in arr {
-                        members.push(value_to_string(&item));
+                        members.push(value_to_string(item));
                     }
                 }
-                _ => {}
             }
-            val.size = members.len() as i64;
+            val.size = if total_len > 0 { total_len } else { members.len() as i64 };
             val.value = members.join("\n");
             val.raw_json = Some(serde_json::json!(members));
         }
         "zset" => {
+            let mut zcard_cmd = redis::cmd("ZCARD");
+            zcard_cmd.arg(&key);
+            let total_len = rc
+                .exec_cmd(&zcard_cmd)
+                .await
+                .ok()
+                .and_then(|v| value_to_i64(&v))
+                .unwrap_or(0);
+
             let mut c = redis::cmd("ZRANGE");
-            c.arg(&key).arg(0).arg(-1).arg("WITHSCORES");
+            c.arg(&key).arg(0).arg(499).arg("WITHSCORES");
             let res = rc.exec_cmd(&c).await?;
             let mut lines = Vec::new();
             let mut z_list = Vec::new();
@@ -288,7 +329,7 @@ pub async fn redis_get(
                     i += 2;
                 }
             }
-            val.size = z_list.len() as i64;
+            val.size = if total_len > 0 { total_len } else { z_list.len() as i64 };
             val.value = lines.join("\n");
             val.raw_json = Some(serde_json::Value::Array(z_list));
         }
@@ -351,102 +392,129 @@ pub async fn redis_set(
     ttl: i64,
 ) -> Result<(), String> {
     let rc = state.redis.get(&id).await?;
-    match typ.as_str() {
-        "string" => {
-            let mut c = redis::cmd("SET");
-            c.arg(&key).arg(&val);
-            if ttl > 0 {
-                c.arg("EX").arg(ttl);
-            }
-            rc.exec_cmd(&c).await?;
-            return Ok(());
+    if typ == "string" {
+        let mut c = redis::cmd("SET");
+        c.arg(&key).arg(&val);
+        if ttl > 0 {
+            c.arg("EX").arg(ttl);
         }
+        rc.exec_cmd(&c).await?;
+        return Ok(());
+    }
+
+    if typ == "stream" {
+        for line in split_lines(&val) {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed == "---" {
+                continue;
+            }
+            let mut fields = Vec::new();
+            for part in trimmed.split_whitespace() {
+                if let Some((fk, fv)) = part.split_once('=') {
+                    fields.push((fk.to_string(), fv.to_string()));
+                }
+            }
+            if !fields.is_empty() {
+                let mut xa = redis::cmd("XADD");
+                xa.arg(&key).arg("*");
+                for (fk, fv) in fields {
+                    xa.arg(fk).arg(fv);
+                }
+                rc.exec_cmd(&xa).await?;
+            }
+        }
+        if ttl > 0 {
+            let mut exp = redis::cmd("EXPIRE");
+            exp.arg(&key).arg(ttl);
+            let _ = rc.exec_cmd(&exp).await;
+        }
+        return Ok(());
+    }
+
+    let mut pipe = redis::pipe();
+    pipe.atomic();
+    pipe.cmd("DEL").arg(&key);
+
+    match typ.as_str() {
         "list" => {
-            let mut del = redis::cmd("DEL");
-            del.arg(&key);
-            rc.exec_cmd(&del).await?;
-            let items = split_lines(&val);
+            let items: Vec<String> = serde_json::from_str(&val)
+                .ok()
+                .unwrap_or_else(|| split_lines(&val));
             if !items.is_empty() {
                 let mut rp = redis::cmd("RPUSH");
                 rp.arg(&key);
                 for item in items {
                     rp.arg(item);
                 }
-                rc.exec_cmd(&rp).await?;
+                pipe.add_command(rp);
             }
         }
         "set" => {
-            let mut del = redis::cmd("DEL");
-            del.arg(&key);
-            rc.exec_cmd(&del).await?;
-            let items = split_lines(&val);
+            let items: Vec<String> = serde_json::from_str(&val)
+                .ok()
+                .unwrap_or_else(|| split_lines(&val));
             if !items.is_empty() {
                 let mut sa = redis::cmd("SADD");
                 sa.arg(&key);
                 for item in items {
                     sa.arg(item);
                 }
-                rc.exec_cmd(&sa).await?;
+                pipe.add_command(sa);
             }
         }
         "hash" => {
-            let mut del = redis::cmd("DEL");
-            del.arg(&key);
-            rc.exec_cmd(&del).await?;
-            let pairs = pairs_to_map(&val);
+            let pairs: Vec<(String, String)> =
+                if let Ok(map) = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&val) {
+                    map.into_iter()
+                        .map(|(k, v)| {
+                            let s = match v {
+                                serde_json::Value::String(s) => s,
+                                other => other.to_string(),
+                            };
+                            (k, s)
+                        })
+                        .collect()
+                } else {
+                    pairs_to_map(&val)
+                };
             if !pairs.is_empty() {
                 let mut hs = redis::cmd("HSET");
                 hs.arg(&key);
                 for (fk, fv) in pairs {
                     hs.arg(fk).arg(fv);
                 }
-                rc.exec_cmd(&hs).await?;
+                pipe.add_command(hs);
             }
         }
         "zset" => {
-            let mut del = redis::cmd("DEL");
-            del.arg(&key);
-            rc.exec_cmd(&del).await?;
-            let pairs = zset_to_pairs(&val);
+            let pairs: Vec<(String, f64)> =
+                if let Ok(arr) = serde_json::from_str::<Vec<serde_json::Value>>(&val) {
+                    arr.into_iter()
+                        .filter_map(|item| {
+                            let m = item.get("member")?.as_str()?.to_string();
+                            let s = item.get("score")?.as_f64().unwrap_or(0.0);
+                            Some((m, s))
+                        })
+                        .collect()
+                } else {
+                    zset_to_pairs(&val)
+                };
             if !pairs.is_empty() {
                 let mut za = redis::cmd("ZADD");
                 za.arg(&key);
                 for (member, score) in pairs {
                     za.arg(score).arg(member);
                 }
-                rc.exec_cmd(&za).await?;
-            }
-        }
-        "stream" => {
-            for line in split_lines(&val) {
-                let trimmed = line.trim();
-                if trimmed.is_empty() || trimmed == "---" {
-                    continue;
-                }
-                let mut fields = Vec::new();
-                for part in trimmed.split_whitespace() {
-                    if let Some((fk, fv)) = part.split_once('=') {
-                        fields.push((fk.to_string(), fv.to_string()));
-                    }
-                }
-                if !fields.is_empty() {
-                    let mut xa = redis::cmd("XADD");
-                    xa.arg(&key).arg("*");
-                    for (fk, fv) in fields {
-                        xa.arg(fk).arg(fv);
-                    }
-                    let _ = rc.exec_cmd(&xa).await;
-                }
+                pipe.add_command(za);
             }
         }
         _ => return Err(format!("不支持的 keyType: {}", typ)),
     }
 
     if ttl > 0 {
-        let mut exp = redis::cmd("EXPIRE");
-        exp.arg(&key).arg(ttl);
-        let _ = rc.exec_cmd(&exp).await;
+        pipe.cmd("EXPIRE").arg(&key).arg(ttl);
     }
+    rc.exec_pipe(&pipe).await?;
     Ok(())
 }
 

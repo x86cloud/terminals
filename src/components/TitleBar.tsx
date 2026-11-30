@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Tooltip, Dropdown } from 'antd'
 import type { MenuProps } from 'antd'
 import {
@@ -56,8 +56,9 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     const [isMaximised, setIsMaximised] = useState<boolean>(false)
     const [isAlwaysOnTop, setIsAlwaysOnTop] = useState<boolean>(false)
     const [langDropdownOpen, setLangDropdownOpen] = useState<boolean>(false)
+    const resizeRafRef = useRef<number>(0)
 
-    const updateWindowStates = async () => {
+    const updateWindowStates = useCallback(async () => {
         try {
             const appWin = getCurrentWindow()
             const max = await appWin.isMaximized()
@@ -65,29 +66,42 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         } catch {
             // fallback
         }
-    }
+    }, [])
 
     useEffect(() => {
-        void updateWindowStates()
-        window.addEventListener('resize', updateWindowStates)
-
+        let active = true
         let unlistenResize: (() => void) | null = null
+        void updateWindowStates()
+
+        const scheduleUpdate = () => {
+            if (!active || resizeRafRef.current) return
+            resizeRafRef.current = requestAnimationFrame(() => {
+                resizeRafRef.current = 0
+                if (active) void updateWindowStates()
+            })
+        }
+
         try {
-            const appWin = getCurrentWindow()
-            appWin.onResized(() => {
-                void updateWindowStates()
-            }).then((unlisten) => {
-                unlistenResize = unlisten
-            }).catch(() => {})
+            getCurrentWindow()
+                .onResized(scheduleUpdate)
+                .then((unlisten) => {
+                    if (active) unlistenResize = unlisten
+                    else unlisten()
+                })
+                .catch(() => {})
         } catch {
             // fallback
         }
 
         return () => {
-            window.removeEventListener('resize', updateWindowStates)
+            active = false
+            if (resizeRafRef.current) {
+                cancelAnimationFrame(resizeRafRef.current)
+                resizeRafRef.current = 0
+            }
             if (unlistenResize) unlistenResize()
         }
-    }, [])
+    }, [updateWindowStates])
 
     const handleMinimise = () => {
         try {
@@ -97,11 +111,10 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         }
     }
 
-    const handleToggleMaximise = () => {
+    const handleToggleMaximise = async () => {
         try {
-            void getCurrentWindow().toggleMaximize().then(() => {
-                setTimeout(updateWindowStates, 100)
-            })
+            await getCurrentWindow().toggleMaximize()
+            void updateWindowStates()
         } catch (e) {
             console.warn('toggleMaximize not supported:', e)
         }

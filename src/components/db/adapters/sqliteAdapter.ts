@@ -1,6 +1,7 @@
 import { API } from '@/api'
 import i18n from '@/i18n'
 import { ColumnFilterState } from '@/components/ColumnFilterPopover'
+import { escapeSqlString, formatDefaultSqlLiteral } from './sqlHelpers'
 import {
     DbAdapter,
     DbSqlEditorAdapter,
@@ -80,7 +81,7 @@ async function getExistingIndexSqls(sessionId: string, tableName: string): Promi
     try {
         const res = await API.sqliteRun(
             sessionId,
-            `SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = '${tableName.replace(/'/g, "''")}' AND sql IS NOT NULL;`
+            `SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = '${escapeSqlString(tableName)}' AND sql IS NOT NULL;`
         )
         if (res && res.rows) {
             return res.rows
@@ -94,6 +95,135 @@ async function getExistingIndexSqls(sessionId: string, tableName: string): Promi
         console.warn('获取 SQLite 既有索引失败:', e)
     }
     return []
+}
+
+function parseSqliteCheckConstraints(ddl: string): DbConstraintMeta[] {
+    if (!ddl) return []
+    const results: DbConstraintMeta[] = []
+    const regex = /(?:CONSTRAINT\s+(?:"([^"]+)"|`([^`]+)`|(\w+))\s+)?CHECK\s*\(/gi
+    let match: RegExpExecArray | null
+    let unnamedIdx = 1
+    while ((match = regex.exec(ddl)) !== null) {
+        const name = match[1] || match[2] || match[3] || `chk_${unnamedIdx++}`
+        let depth = 1
+        let i = regex.lastIndex
+        let inSingle = false
+        let inDouble = false
+        while (i < ddl.length && depth > 0) {
+            const ch = ddl[i]
+            if (ch === "'" && !inDouble) {
+                if (ddl[i + 1] === "'") {
+                    i += 2
+                    continue
+                }
+                inSingle = !inSingle
+            } else if (ch === '"' && !inSingle) {
+                if (ddl[i + 1] === '"') {
+                    i += 2
+                    continue
+                }
+                inDouble = !inDouble
+            } else if (!inSingle && !inDouble) {
+                if (ch === '(') depth++
+                else if (ch === ')') depth--
+            }
+            i++
+        }
+        if (depth === 0) {
+            const expr = ddl.slice(regex.lastIndex, i - 1).trim()
+            results.push({ name, type: 'CHECK', def: expr })
+            regex.lastIndex = i
+        }
+    }
+    return results
+}
+
+async function buildSqliteRebuildPlan(opts: {
+    sessionId: string
+    tableName: string
+    quoteIdent: (name: string) => string
+    columns: DbColumnMeta[]
+    origMap?: Map<string, DbColumnMeta>
+    existingConstraints: DbConstraintMeta[]
+    droppedColNames?: Set<string>
+    newConstraint?: CreateConstraintParams
+    dropConstraintName?: string
+}): Promise<string[]> {
+    const { sessionId, tableName, quoteIdent, columns, origMap, existingConstraints, droppedColNames, newConstraint, dropConstraintName } = opts
+    const tempTable = `${tableName}_dg_tmp`
+    const colDefs: string[] = []
+    const pkCols: string[] = []
+
+    for (const col of columns) {
+        let cDef = `${quoteIdent(col.name)} ${col.dataType || 'TEXT'}`
+        if (!col.isNullable) cDef += ' NOT NULL'
+        if (col.defaultVal !== undefined && col.defaultVal.trim() !== '') {
+            cDef += ` DEFAULT ${formatDefaultSqlLiteral(col.defaultVal)}`
+        }
+        if (col.isPrimaryKey) pkCols.push(quoteIdent(col.name))
+        colDefs.push(cDef)
+    }
+    if (pkCols.length > 0) {
+        colDefs.push(`PRIMARY KEY (${pkCols.join(', ')})`)
+    }
+
+    for (const c of existingConstraints) {
+        if (dropConstraintName && c.name === dropConstraintName) continue
+        if (c.type === 'FOREIGN KEY' && c.foreignTable && c.column && c.foreignColumn) {
+            if (droppedColNames?.has(c.column)) continue
+            let fkSql = `CONSTRAINT ${quoteIdent(c.name)} FOREIGN KEY (${quoteIdent(c.column)}) REFERENCES ${quoteIdent(c.foreignTable)} (${quoteIdent(c.foreignColumn)})`
+            if (c.onDelete && c.onDelete.toUpperCase() !== 'NO ACTION') fkSql += ` ON DELETE ${c.onDelete}`
+            if (c.onUpdate && c.onUpdate.toUpperCase() !== 'NO ACTION') fkSql += ` ON UPDATE ${c.onUpdate}`
+            colDefs.push(fkSql)
+        } else if (c.type === 'CHECK' && c.def) {
+            colDefs.push(`CONSTRAINT ${quoteIdent(c.name)} CHECK (${c.def})`)
+        }
+    }
+
+    if (newConstraint) {
+        if (newConstraint.type === 'FOREIGN KEY' && newConstraint.foreignTable && newConstraint.column && newConstraint.foreignColumn) {
+            let fkSql = `CONSTRAINT ${quoteIdent(newConstraint.name)} FOREIGN KEY (${quoteIdent(newConstraint.column)}) REFERENCES ${quoteIdent(newConstraint.foreignTable)} (${quoteIdent(newConstraint.foreignColumn)})`
+            if (newConstraint.onDelete && newConstraint.onDelete !== 'RESTRICT') fkSql += ` ON DELETE ${newConstraint.onDelete}`
+            if (newConstraint.onUpdate && newConstraint.onUpdate !== 'RESTRICT') fkSql += ` ON UPDATE ${newConstraint.onUpdate}`
+            colDefs.push(fkSql)
+        } else if (newConstraint.type === 'CHECK' && newConstraint.checkExpr) {
+            colDefs.push(`CONSTRAINT ${quoteIdent(newConstraint.name)} CHECK (${newConstraint.checkExpr})`)
+        }
+    }
+
+    const sqls: string[] = [
+        `PRAGMA foreign_keys = OFF;`,
+        `BEGIN TRANSACTION;`,
+        `DROP TABLE IF EXISTS ${quoteIdent(tempTable)};`,
+        `CREATE TABLE ${quoteIdent(tempTable)} (\n  ${colDefs.join(',\n  ')}\n);`,
+    ]
+
+    if (origMap) {
+        const matchedCols = columns.filter((c) => c.origName && origMap.has(c.origName))
+        if (matchedCols.length > 0) {
+            const targetNames = matchedCols.map((c) => quoteIdent(c.name)).join(', ')
+            const sourceNames = matchedCols.map((c) => quoteIdent(c.origName!)).join(', ')
+            sqls.push(`INSERT INTO ${quoteIdent(tempTable)} (${targetNames}) SELECT ${sourceNames} FROM ${quoteIdent(tableName)};`)
+        }
+    } else if (columns.length > 0) {
+        const colNames = columns.map((c) => quoteIdent(c.name)).join(', ')
+        sqls.push(`INSERT INTO ${quoteIdent(tempTable)} (${colNames}) SELECT ${colNames} FROM ${quoteIdent(tableName)};`)
+    }
+
+    sqls.push(`DROP TABLE ${quoteIdent(tableName)};`)
+    sqls.push(`ALTER TABLE ${quoteIdent(tempTable)} RENAME TO ${quoteIdent(tableName)};`)
+
+    const existingIndexes = await getExistingIndexSqls(sessionId, tableName)
+    for (const idxSql of existingIndexes) {
+        const hasDroppedCol = droppedColNames ? Array.from(droppedColNames).some((dc) => idxSql.toLowerCase().includes(dc.toLowerCase())) : false
+        if (!hasDroppedCol) {
+            sqls.push(idxSql)
+        }
+    }
+
+    sqls.push(`COMMIT;`)
+    sqls.push(`PRAGMA foreign_keys = ON;`)
+    return sqls
 }
 
 export function createSqliteAdapter(
@@ -117,22 +247,22 @@ export function createSqliteAdapter(
                 API.sqliteIndexes(sessionId, tableName).catch(() => []),
             ])
 
-            // 外键与约束：PRAGMA foreign_key_list("tableName")
+            // 外键与约束：PRAGMA foreign_key_list("tableName") + sqlite_master CHECK 约束
             let fkRows: any[] = []
+            let tableDdl = ''
             try {
-                const fkRes = await API.sqliteRun(
-                    sessionId,
-                    `PRAGMA foreign_key_list("${tableName.replace(/"/g, '""')}")`
-                )
-                if (fkRes && fkRes.rows) {
-                    fkRows = fkRes.rows
-                }
+                const [fkRes, ddlRes] = await Promise.all([
+                    API.sqliteRun(sessionId, `PRAGMA foreign_key_list("${tableName.replace(/"/g, '""')}")`),
+                    API.sqliteRun(sessionId, `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = '${escapeSqlString(tableName)}'`),
+                ])
+                if (fkRes && fkRes.rows) fkRows = fkRes.rows
+                if (ddlRes?.rows?.[0]?.sql) tableDdl = String(ddlRes.rows[0].sql)
             } catch (e) {
-                console.warn('获取 SQLite 外键失败:', e)
+                console.warn('获取 SQLite 外键/约束失败:', e)
             }
 
             const fkColSet = new Set<string>()
-            const constraints: DbConstraintMeta[] = fkRows.map((r: any) => {
+            const fkConstraints: DbConstraintMeta[] = fkRows.map((r: any) => {
                 const fromCol = String(r.from || '')
                 const toTable = String(r.table || '')
                 const toCol = String(r.to || '')
@@ -143,8 +273,12 @@ export function createSqliteAdapter(
                     column: fromCol,
                     foreignTable: toTable,
                     foreignColumn: toCol,
+                    onDelete: r.on_delete ? String(r.on_delete) : undefined,
+                    onUpdate: r.on_update ? String(r.on_update) : undefined,
                 }
             })
+            const checkConstraints = parseSqliteCheckConstraints(tableDdl)
+            const constraints: DbConstraintMeta[] = [...fkConstraints, ...checkConstraints]
 
             const rawCols: any[] = Array.isArray(colsData)
                 ? colsData
@@ -362,74 +496,19 @@ export function createSqliteAdapter(
             if (requiresRebuild) {
                 const rebuildWarning = i18n.t('db:adapters.sqliteRebuildWarning')
                 warning = warning ? `${warning}\n${rebuildWarning}` : rebuildWarning
-
-                const tempTableName = `${tableName}_dg_tmp`
-
-                sqls.push(`PRAGMA foreign_keys = OFF;`)
-                sqls.push(`BEGIN TRANSACTION;`)
-
-                // 构建 CREATE TABLE temp
-                const colDefs: string[] = []
-                const pkCols: string[] = []
-                for (const col of currentCols) {
-                    let cDef = `${quoteIdent(col.name)} ${col.dataType || 'TEXT'}`
-                    if (!col.isNullable) {
-                        cDef += ' NOT NULL'
-                    }
-                    if (col.defaultVal !== undefined && col.defaultVal.trim() !== '') {
-                        const dv = col.defaultVal.trim()
-                        if (
-                            dv.toUpperCase() === 'NULL' ||
-                            dv.toUpperCase().includes('()') ||
-                            /^-?\d+(\.\d+)?$/.test(dv) ||
-                            dv.toUpperCase().startsWith('CURRENT_')
-                        ) {
-                            cDef += ` DEFAULT ${dv}`
-                        } else {
-                            cDef += ` DEFAULT '${dv.replace(/'/g, "''")}'`
-                        }
-                    }
-                    if (col.isPrimaryKey) {
-                        pkCols.push(quoteIdent(col.name))
-                    }
-                    colDefs.push(cDef)
-                }
-
-                if (pkCols.length > 0) {
-                    colDefs.push(`PRIMARY KEY (${pkCols.join(', ')})`)
-                }
-
-                sqls.push(`DROP TABLE IF EXISTS ${quoteIdent(tempTableName)};`)
-                sqls.push(`CREATE TABLE ${quoteIdent(tempTableName)} (\n  ${colDefs.join(',\n  ')}\n);`)
-
-                // 复制数据 (仅从原表存在的旧列中读取)
-                const matchedCols = currentCols.filter((c) => c.origName && origMap.has(c.origName))
-                if (matchedCols.length > 0) {
-                    const targetNames = matchedCols.map((c) => quoteIdent(c.name)).join(', ')
-                    const sourceNames = matchedCols.map((c) => quoteIdent(c.origName!)).join(', ')
-                    sqls.push(`INSERT INTO ${quoteIdent(tempTableName)} (${targetNames}) SELECT ${sourceNames} FROM ${quoteIdent(tableName)};`)
-                }
-
-                // 删除旧表
-                sqls.push(`DROP TABLE ${quoteIdent(tableName)};`)
-
-                // 重命名临时表为原表名
-                sqls.push(`ALTER TABLE ${quoteIdent(tempTableName)} RENAME TO ${quoteIdent(tableName)};`)
-
-                // 重新创建未受影响的既有二级索引
-                const existingIndexes = await getExistingIndexSqls(sessionId, tableName)
-                for (const idxSql of existingIndexes) {
-                    const hasDroppedCol = droppedCols.some((dc) => idxSql.toLowerCase().includes(dc.name.toLowerCase()))
-                    if (!hasDroppedCol) {
-                        sqls.push(idxSql)
-                    }
-                }
-
-                sqls.push(`COMMIT;`)
-                sqls.push(`PRAGMA foreign_keys = ON;`)
-
+                const struct = await this.loadStructure()
+                const droppedColNames = new Set(droppedCols.map((c) => c.name))
+                const rebuildSqls = await buildSqliteRebuildPlan({
+                    sessionId,
+                    tableName,
+                    quoteIdent,
+                    columns: currentCols,
+                    origMap,
+                    existingConstraints: struct.constraints,
+                    droppedColNames,
+                })
                 return {
-                    sqls,
+                    sqls: rebuildSqls,
                     isRebuild: true,
                     warning,
                 }
@@ -456,17 +535,7 @@ export function createSqliteAdapter(
                         cDef += ' NOT NULL'
                     }
                     if (col.defaultVal !== undefined && col.defaultVal.trim() !== '') {
-                        const dv = col.defaultVal.trim()
-                        if (
-                            dv.toUpperCase() === 'NULL' ||
-                            dv.toUpperCase().includes('()') ||
-                            /^-?\d+(\.\d+)?$/.test(dv) ||
-                            dv.toUpperCase().startsWith('CURRENT_')
-                        ) {
-                            cDef += ` DEFAULT ${dv}`
-                        } else {
-                            cDef += ` DEFAULT '${dv.replace(/'/g, "''")}'`
-                        }
+                        cDef += ` DEFAULT ${formatDefaultSqlLiteral(col.defaultVal)}`
                     }
                     sqls.push(`ALTER TABLE ${quoteIdent(tableName)} ADD COLUMN ${cDef};`)
                 }
@@ -509,70 +578,14 @@ export function createSqliteAdapter(
 
         async previewCreateConstraintSql(params: CreateConstraintParams): Promise<AlterTablePlan> {
             const struct = await this.loadStructure()
-            const tempTable = `${tableName}_dg_tmp`
-            const colDefs: string[] = []
-            const pkCols: string[] = []
-            for (const col of struct.columns) {
-                let cDef = `${quoteIdent(col.name)} ${col.dataType || 'TEXT'}`
-                if (!col.isNullable) cDef += ' NOT NULL'
-                if (col.defaultVal) {
-                    const dv = col.defaultVal.trim()
-                    if (
-                        dv.toUpperCase() === 'NULL' ||
-                        dv.toUpperCase().includes('()') ||
-                        /^-?\d+(\.\d+)?$/.test(dv) ||
-                        dv.toUpperCase().startsWith('CURRENT_')
-                    ) {
-                        cDef += ` DEFAULT ${dv}`
-                    } else {
-                        cDef += ` DEFAULT '${dv.replace(/'/g, "''")}'`
-                    }
-                }
-                if (col.isPrimaryKey) pkCols.push(quoteIdent(col.name))
-                colDefs.push(cDef)
-            }
-            if (pkCols.length > 0) {
-                colDefs.push(`PRIMARY KEY (${pkCols.join(', ')})`)
-            }
-
-            // 既有外键
-            for (const c of struct.constraints) {
-                if (c.type === 'FOREIGN KEY' && c.foreignTable && c.column && c.foreignColumn) {
-                    colDefs.push(
-                        `CONSTRAINT ${quoteIdent(c.name)} FOREIGN KEY (${quoteIdent(c.column)}) REFERENCES ${quoteIdent(
-                            c.foreignTable
-                        )} (${quoteIdent(c.foreignColumn)})`
-                    )
-                }
-            }
-
-            // 新增约束
-            if (params.type === 'FOREIGN KEY' && params.foreignTable && params.column && params.foreignColumn) {
-                let fkSql = `CONSTRAINT ${quoteIdent(params.name)} FOREIGN KEY (${quoteIdent(
-                    params.column
-                )}) REFERENCES ${quoteIdent(params.foreignTable)} (${quoteIdent(params.foreignColumn)})`
-                if (params.onDelete && params.onDelete !== 'RESTRICT') fkSql += ` ON DELETE ${params.onDelete}`
-                if (params.onUpdate && params.onUpdate !== 'RESTRICT') fkSql += ` ON UPDATE ${params.onUpdate}`
-                colDefs.push(fkSql)
-            } else if (params.type === 'CHECK' && params.checkExpr) {
-                colDefs.push(`CONSTRAINT ${quoteIdent(params.name)} CHECK (${params.checkExpr})`)
-            }
-
-            const colNames = struct.columns.map((c) => quoteIdent(c.name)).join(', ')
-            const indexSqls = await getExistingIndexSqls(sessionId, tableName)
-
-            const sqls: string[] = [
-                `PRAGMA foreign_keys = OFF;`,
-                `BEGIN TRANSACTION;`,
-                `DROP TABLE IF EXISTS ${quoteIdent(tempTable)};`,
-                `CREATE TABLE ${quoteIdent(tempTable)} (\n  ${colDefs.join(',\n  ')}\n);`,
-                `INSERT INTO ${quoteIdent(tempTable)} (${colNames}) SELECT ${colNames} FROM ${quoteIdent(tableName)};`,
-                `DROP TABLE ${quoteIdent(tableName)};`,
-                `ALTER TABLE ${quoteIdent(tempTable)} RENAME TO ${quoteIdent(tableName)};`,
-                ...indexSqls,
-                `COMMIT;`,
-                `PRAGMA foreign_keys = ON;`,
-            ]
+            const sqls = await buildSqliteRebuildPlan({
+                sessionId,
+                tableName,
+                quoteIdent,
+                columns: struct.columns,
+                existingConstraints: struct.constraints,
+                newConstraint: params,
+            })
 
             return {
                 sqls,
@@ -588,59 +601,14 @@ export function createSqliteAdapter(
 
         async previewDropConstraintSql(constraint: DbConstraintMeta): Promise<AlterTablePlan> {
             const struct = await this.loadStructure()
-            const tempTable = `${tableName}_dg_tmp`
-            const colDefs: string[] = []
-            const pkCols: string[] = []
-            for (const col of struct.columns) {
-                let cDef = `${quoteIdent(col.name)} ${col.dataType || 'TEXT'}`
-                if (!col.isNullable) cDef += ' NOT NULL'
-                if (col.defaultVal) {
-                    const dv = col.defaultVal.trim()
-                    if (
-                        dv.toUpperCase() === 'NULL' ||
-                        dv.toUpperCase().includes('()') ||
-                        /^-?\d+(\.\d+)?$/.test(dv) ||
-                        dv.toUpperCase().startsWith('CURRENT_')
-                    ) {
-                        cDef += ` DEFAULT ${dv}`
-                    } else {
-                        cDef += ` DEFAULT '${dv.replace(/'/g, "''")}'`
-                    }
-                }
-                if (col.isPrimaryKey) pkCols.push(quoteIdent(col.name))
-                colDefs.push(cDef)
-            }
-            if (pkCols.length > 0) {
-                colDefs.push(`PRIMARY KEY (${pkCols.join(', ')})`)
-            }
-
-            // 保留未被删除的约束
-            for (const c of struct.constraints) {
-                if (c.name === constraint.name) continue
-                if (c.type === 'FOREIGN KEY' && c.foreignTable && c.column && c.foreignColumn) {
-                    colDefs.push(
-                        `CONSTRAINT ${quoteIdent(c.name)} FOREIGN KEY (${quoteIdent(c.column)}) REFERENCES ${quoteIdent(
-                            c.foreignTable
-                        )} (${quoteIdent(c.foreignColumn)})`
-                    )
-                }
-            }
-
-            const colNames = struct.columns.map((c) => quoteIdent(c.name)).join(', ')
-            const indexSqls = await getExistingIndexSqls(sessionId, tableName)
-
-            const sqls: string[] = [
-                `PRAGMA foreign_keys = OFF;`,
-                `BEGIN TRANSACTION;`,
-                `DROP TABLE IF EXISTS ${quoteIdent(tempTable)};`,
-                `CREATE TABLE ${quoteIdent(tempTable)} (\n  ${colDefs.join(',\n  ')}\n);`,
-                `INSERT INTO ${quoteIdent(tempTable)} (${colNames}) SELECT ${colNames} FROM ${quoteIdent(tableName)};`,
-                `DROP TABLE ${quoteIdent(tableName)};`,
-                `ALTER TABLE ${quoteIdent(tempTable)} RENAME TO ${quoteIdent(tableName)};`,
-                ...indexSqls,
-                `COMMIT;`,
-                `PRAGMA foreign_keys = ON;`,
-            ]
+            const sqls = await buildSqliteRebuildPlan({
+                sessionId,
+                tableName,
+                quoteIdent,
+                columns: struct.columns,
+                existingConstraints: struct.constraints,
+                dropConstraintName: constraint.name,
+            })
 
             return {
                 sqls,

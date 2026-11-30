@@ -142,7 +142,9 @@ fn build_mqtt_rustls_client_config(
         .with_safe_default_protocol_versions()
         .map_err(|e| format!("初始化 MQTT TLS 失败: {}", e))?;
 
-    let mut root_store = mqtt_rustls::RootCertStore::empty();
+    let mut root_store = mqtt_rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.iter().cloned().collect(),
+    };
     let ca_bytes = read_pem_bytes(ca_input);
     if !ca_bytes.is_empty() {
         let certs = rustls_pemfile::certs(&mut BufReader::new(Cursor::new(ca_bytes)))
@@ -169,7 +171,7 @@ fn build_mqtt_rustls_client_config(
         None
     };
 
-    let config = if insecure || root_store.is_empty() {
+    let config = if insecure {
         let verifier = Arc::new(NoCertificateVerification);
         let b = builder.dangerous().with_custom_certificate_verifier(verifier);
         if let Some((certs, key)) = client_auth {
@@ -328,21 +330,48 @@ pub async fn mqtt_connect(
     };
 
     tokio::spawn(async move {
+        const MAX_MQTT_PAYLOAD: usize = 256 * 1024;
+        const MAX_BATCH_SIZE: usize = 128;
         let mut was_disconnected = false;
+        let mut msg_buf: Vec<serde_json::Value> = Vec::new();
+        let mut flush_tick = tokio::time::interval(Duration::from_millis(40));
+        flush_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
         loop {
             tokio::select! {
-                _ = &mut stop_rx => break,
+                _ = &mut stop_rx => {
+                    for m in msg_buf.drain(..) {
+                        let _ = app.emit(&msg_event, m);
+                    }
+                    break;
+                }
+                _ = flush_tick.tick(), if !msg_buf.is_empty() => {
+                    for m in msg_buf.drain(..) {
+                        let _ = app.emit(&msg_event, m);
+                    }
+                }
                 ev = eventloop.poll() => {
                     match ev {
                         Ok(Event::Incoming(Incoming::Publish(p))) => {
-                            let payload_str = String::from_utf8_lossy(&p.payload).to_string();
-                            let _ = app.emit(&msg_event, serde_json::json!({
-                                "topic": p.topic,
-                                "payload": payload_str,
-                                "qos": from_qos(p.qos),
-                                "retained": p.retain,
-                                "ts": Utc::now().timestamp_millis(),
-                            }));
+                            let truncated = p.payload.len() > MAX_MQTT_PAYLOAD;
+                            let slice = if truncated {
+                                &p.payload[..MAX_MQTT_PAYLOAD]
+                            } else {
+                                &p.payload[..]
+                            };
+                            let mut payload_str = String::from_utf8_lossy(slice).to_string();
+                            if truncated {
+                                payload_str.push_str("\n...[已截断至 256KB]");
+                            }
+                            if msg_buf.len() < MAX_BATCH_SIZE {
+                                msg_buf.push(serde_json::json!({
+                                    "topic": p.topic,
+                                    "payload": payload_str,
+                                    "qos": from_qos(p.qos),
+                                    "retained": p.retain,
+                                    "ts": Utc::now().timestamp_millis(),
+                                }));
+                            }
                         }
                         Ok(Event::Incoming(Incoming::ConnAck(_))) => {
                             let _ = app.emit(&status_event, serde_json::json!({

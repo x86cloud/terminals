@@ -162,7 +162,7 @@ impl AgentTool for DispatchTaskTool {
 
         let sem = self.runtime.dispatch_semaphore();
         let permit = tokio::select! {
-            _ = ctx.cancel.notify.notified() => {
+            _ = ctx.cancel.cancelled() => {
                 return ToolResult::err("任务已取消");
             }
             p = sem.acquire_owned() => {
@@ -587,7 +587,7 @@ impl AgentTool for AskUserTool {
 
         let started = Instant::now();
         let answer_opt = tokio::select! {
-            _ = ctx.cancel.notify.notified() => {
+            _ = ctx.cancel.cancelled() => {
                 self.runtime.remove_pending_ask(&ask_id);
                 None
             }

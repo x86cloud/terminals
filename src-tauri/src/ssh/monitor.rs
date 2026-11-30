@@ -5,8 +5,6 @@ use crate::ssh::types::{
     SSHProcessInfo, SSHServiceInfo,
 };
 use crate::AppState;
-use base64::engine::general_purpose::STANDARD as BASE64;
-use base64::Engine;
 use std::collections::HashMap;
 use tauri::State;
 
@@ -552,14 +550,30 @@ pub async fn ssh_save_cron_list(
     let session = state.ssh.get_session(&session_id).await?;
     let mut lines = Vec::new();
     for item in items {
+        if item.expression.contains('\n')
+            || item.expression.contains('\r')
+            || item.command.contains('\n')
+            || item.command.contains('\r')
+        {
+            return Err("Cron 表达式或命令不能包含换行符".to_string());
+        }
         if !item.comment.is_empty() {
-            lines.push(format!("# {}", item.comment));
+            for comment_line in item.comment.lines() {
+                let trimmed = comment_line.trim_end_matches('\r');
+                if !trimmed.is_empty() {
+                    lines.push(format!("# {}", trimmed));
+                }
+            }
         }
         if !item.expression.is_empty() && !item.command.is_empty() {
+            let expr_fields: Vec<&str> = item.expression.split_whitespace().collect();
+            if expr_fields.len() != 5 || !is_cron_expression(&expr_fields) {
+                return Err(format!("无效的 Cron 表达式: {}", item.expression));
+            }
             if item.enabled {
-                lines.push(format!("{} {}", item.expression, item.command));
+                lines.push(format!("{} {}", item.expression.trim(), item.command.trim()));
             } else {
-                lines.push(format!("# {} {}", item.expression, item.command));
+                lines.push(format!("# {} {}", item.expression.trim(), item.command.trim()));
             }
         }
     }
@@ -569,11 +583,46 @@ pub async fn ssh_save_cron_list(
         cron_content.push('\n');
     }
 
-    let encoded = BASE64.encode(cron_content.as_bytes());
-    let cmd = format!("sh -c 'echo {} | base64 -d | crontab - 2>&1'", encoded);
-    let (out, code) = exec_ssh_command(&session.handle, &cmd).await?;
+    let mut channel = session
+        .handle
+        .channel_open_session()
+        .await
+        .map_err(|e| format!("打开 SSH 会话通道失败: {}", e))?;
+    channel
+        .exec(true, "crontab - 2>&1")
+        .await
+        .map_err(|e| format!("执行 crontab 命令失败: {}", e))?;
+    for chunk in cron_content.as_bytes().chunks(32 * 1024) {
+        channel
+            .data(chunk)
+            .await
+            .map_err(|e| format!("发送 Crontab 内容失败: {}", e))?;
+    }
+    channel
+        .eof()
+        .await
+        .map_err(|e| format!("结束 Crontab 输入流失败: {}", e))?;
+
+    let mut out = Vec::new();
+    let mut code = 0u32;
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        while let Some(msg) = channel.wait().await {
+            match msg {
+                russh::ChannelMsg::Data { ref data } => out.extend_from_slice(data),
+                russh::ChannelMsg::ExtendedData { ref data, ext } if ext == 1 => {
+                    out.extend_from_slice(data);
+                }
+                russh::ChannelMsg::ExitStatus { exit_status } => code = exit_status,
+                russh::ChannelMsg::Close => break,
+                _ => {}
+            }
+        }
+    })
+    .await;
+
     if code != 0 {
-        let msg = out.trim();
+        let out_str = String::from_utf8_lossy(&out);
+        let msg = out_str.trim();
         if !msg.is_empty() {
             return Err(format!("更新 Crontab 失败: {}", msg));
         }

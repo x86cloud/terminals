@@ -3,15 +3,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::Notify;
+use tokio_util::sync::CancellationToken;
 
 /// Hierarchical cancellation token shared by a main run and its dispatched sub-agent runs.
 pub struct RunCancel {
+    token: CancellationToken,
     pub flag: Arc<AtomicBool>,
     pub notify: Arc<Notify>,
-    children: Mutex<Vec<Arc<RunCancel>>>,
+    children: Mutex<Vec<Weak<RunCancel>>>,
 }
 
 impl Default for RunCancel {
@@ -23,34 +25,53 @@ impl Default for RunCancel {
 impl RunCancel {
     pub fn new() -> Self {
         Self {
+            token: CancellationToken::new(),
             flag: Arc::new(AtomicBool::new(false)),
             notify: Arc::new(Notify::new()),
             children: Mutex::new(Vec::new()),
         }
     }
 
+    fn from_token(token: CancellationToken) -> Self {
+        let cancelled = token.is_cancelled();
+        Self {
+            token,
+            flag: Arc::new(AtomicBool::new(cancelled)),
+            notify: Arc::new(Notify::new()),
+            children: Mutex::new(Vec::new()),
+        }
+    }
+
     pub fn child(&self) -> Arc<Self> {
-        let c = Arc::new(Self::new());
+        let c = Arc::new(Self::from_token(self.token.child_token()));
         if self.is_cancelled() {
             c.cancel();
             return c;
         }
         if let Ok(mut guard) = self.children.lock() {
-            guard.push(c.clone());
+            guard.retain(|w| w.strong_count() > 0);
+            guard.push(Arc::downgrade(&c));
         }
         c
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.flag.load(Ordering::SeqCst)
+        self.token.is_cancelled() || self.flag.load(Ordering::SeqCst)
+    }
+
+    pub async fn cancelled(&self) {
+        self.token.cancelled().await;
     }
 
     pub fn cancel(&self) {
         self.flag.store(true, Ordering::SeqCst);
+        self.token.cancel();
         self.notify.notify_waiters();
         if let Ok(guard) = self.children.lock() {
-            for child in guard.iter() {
-                child.cancel();
+            for weak in guard.iter() {
+                if let Some(child) = weak.upgrade() {
+                    child.cancel();
+                }
             }
         }
     }
@@ -106,6 +127,17 @@ impl StepCollector {
                 existing.data = step.data;
                 existing.status = step.status;
                 existing.title = step.title;
+            } else {
+                list.push(step);
+            }
+        }
+    }
+
+    pub fn upsert(&self, run_id: &str, step: StepNode) {
+        if let Ok(mut guard) = self.runs.lock() {
+            let list = guard.entry(run_id.to_string()).or_default();
+            if let Some(existing) = list.iter_mut().find(|s| s.id == step.id) {
+                *existing = step;
             } else {
                 list.push(step);
             }

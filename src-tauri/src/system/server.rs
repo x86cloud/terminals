@@ -4,7 +4,6 @@ use crate::AppState;
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use tauri::State;
 use uuid::Uuid;
 
@@ -116,7 +115,10 @@ pub async fn export_servers_config(state: State<'_, AppState>) -> Result<ConfigI
         groups: groups.clone(),
     };
 
-    storage::write_json_atomic(&file_path, &data)?;
+    let fp = file_path.clone();
+    tokio::task::spawn_blocking(move || storage::write_json_atomic(&fp, &data))
+        .await
+        .map_err(|e| e.to_string())??;
 
     let path_str = file_path.to_string_lossy().to_string();
     Ok(ConfigIOResult {
@@ -151,8 +153,9 @@ pub async fn import_servers_config(state: State<'_, AppState>) -> Result<ConfigI
         }
     };
 
-    let raw_bytes =
-        fs::read(&file_path).map_err(|e| format!("读取配置文件失败: {}", e))?;
+    let raw_bytes = tokio::fs::read(&file_path)
+        .await
+        .map_err(|e| format!("读取配置文件失败: {}", e))?;
 
     let mut export_data: ServersExportData =
         if let Ok(d) = serde_json::from_slice::<ServersExportData>(&raw_bytes) {

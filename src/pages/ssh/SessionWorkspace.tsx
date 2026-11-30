@@ -23,6 +23,8 @@ export interface SessionWorkspaceProps {
     session: SessionInfo
     active: boolean
     nativeDrop: boolean
+    fontFamily?: string
+    fontSize?: number
     onPathChange: (sessionId: string, p: string) => void
 }
 
@@ -30,6 +32,8 @@ export default function SessionWorkspace({
     session,
     active,
     nativeDrop,
+    fontFamily,
+    fontSize,
     onPathChange,
 }: SessionWorkspaceProps) {
     const { t } = useTranslation('ssh')
@@ -299,6 +303,8 @@ export default function SessionWorkspace({
                     disabled={connStatus !== 'connected'}
                     reconnectSeq={reconnectSeq}
                     reconnectHost={session.title || `${session.host}:${session.port}`}
+                    fontFamily={fontFamily}
+                    fontSize={fontSize}
                     onDimensionsChange={handleTermDimensions}
                 />
             </div>
@@ -365,22 +371,22 @@ export default function SessionWorkspace({
                     </div>
                     <DashboardPanel
                         sessionId={session.id}
-                        active={showPanel && activeTab === 'dashboard'}
+                        active={active && showPanel && activeTab === 'dashboard'}
                         reconnectSeq={reconnectSeq}
                     />
                     <ProcessPanel
                         sessionId={session.id}
-                        active={showPanel && activeTab === 'process'}
+                        active={active && showPanel && activeTab === 'process'}
                         reconnectSeq={reconnectSeq}
                     />
                     <ServicePanel
                         sessionId={session.id}
-                        active={showPanel && activeTab === 'service'}
+                        active={active && showPanel && activeTab === 'service'}
                         reconnectSeq={reconnectSeq}
                     />
                     <CronPanel
                         sessionId={session.id}
-                        active={showPanel && activeTab === 'cron'}
+                        active={active && showPanel && activeTab === 'cron'}
                         reconnectSeq={reconnectSeq}
                     />
                 </div>

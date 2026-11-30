@@ -39,10 +39,20 @@ export default function WikiIngestModal({ open, onClose, onIngested }: Props) {
                 }
                 res = await API.wikiIngestFile(pickedFile)
             } else if (tab === 'url') {
-                if (!url.trim()) return
+                if (!url.trim()) {
+                    message.warning(t('wiki:ingest.urlRequired', '请输入网页地址'))
+                    return
+                }
                 res = await API.wikiIngestUrl(url.trim())
             } else {
-                if (!title.trim() || !content.trim()) return
+                if (!title.trim()) {
+                    message.warning(t('wiki:ingest.titleRequired', '请输入资料标题'))
+                    return
+                }
+                if (!content.trim()) {
+                    message.warning(t('wiki:ingest.contentRequired', '请输入正文内容'))
+                    return
+                }
                 res = await API.wikiIngestText(title.trim(), content.trim(), 'manual')
             }
 

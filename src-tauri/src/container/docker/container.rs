@@ -388,12 +388,9 @@ pub async fn docker_list_containers(
     state: State<'_, AppState>,
     id: String,
     all: bool,
-) -> Result<Vec<Value>, String> {
+) -> Result<Vec<DockerContainerInfo>, String> {
     let cli = state.docker.get_client(&id).await?;
-    let list = cli.list_containers(all).await?;
-    list.into_iter()
-        .map(|c| serde_json::to_value(c).map_err(|e| e.to_string()))
-        .collect()
+    cli.list_containers(all).await
 }
 
 #[tauri::command]
@@ -433,12 +430,10 @@ pub async fn docker_get_container_logs(
 pub async fn docker_create_container(
     state: State<'_, AppState>,
     id: String,
-    req: Value,
+    req: DockerCreateContainerReq,
 ) -> Result<String, String> {
     let cli = state.docker.get_client(&id).await?;
-    let parsed: DockerCreateContainerReq =
-        serde_json::from_value(req).map_err(|e| format!("参数解析失败: {}", e))?;
-    cli.create_container(parsed).await
+    cli.create_container(req).await
 }
 
 #[tauri::command]

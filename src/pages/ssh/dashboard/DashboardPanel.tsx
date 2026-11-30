@@ -302,7 +302,7 @@ export default function DashboardPanel({ sessionId, active, reconnectSeq = 0 }: 
                             </div>
 
                             <Table
-                                rowKey={(r, idx) => `${r.mount}-${idx}`}
+                                rowKey={(r) => `${r.mount}-${r.filesystem}`}
                                 size="small"
                                 columns={diskColumns}
                                 dataSource={disksToDisplay}
@@ -326,7 +326,7 @@ export default function DashboardPanel({ sessionId, active, reconnectSeq = 0 }: 
                             </div>
 
                             <Table
-                                rowKey={(r, idx) => `${r.name}-${idx}`}
+                                rowKey={(r) => r.name}
                                 size="small"
                                 columns={netColumns}
                                 dataSource={netsToDisplay}

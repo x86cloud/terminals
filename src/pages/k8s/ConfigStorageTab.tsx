@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import {
     Table,
     Space,
@@ -34,6 +34,7 @@ interface Props {
     currentNamespace: string
     initialSearchKw?: string
     initialSubTab?: 'configmap' | 'secret' | 'pvc'
+    refreshSignal?: number
 }
 
 const DEFAULT_CONFIGMAP_TEMPLATE = (namespace: string) => `apiVersion: v1
@@ -76,7 +77,7 @@ spec:
   # storageClassName: standard
 `
 
-export default function ConfigStorageTab({ serverId, currentNamespace, initialSearchKw, initialSubTab }: Props) {
+export default function ConfigStorageTab({ serverId, currentNamespace, initialSearchKw, initialSubTab, refreshSignal = 0 }: Props) {
     const { t } = useTranslation(['k8s', 'common'])
     const { message } = App.useApp()
     const [subTab, setSubTab] = useState<'configmap' | 'secret' | 'pvc'>(initialSubTab || 'configmap')
@@ -87,6 +88,13 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
     const [searchKw, setSearchKw] = useState(initialSearchKw || '')
     const [page, setPage] = useState(1)
     const [pageSize, setPageSize] = useState(10)
+    const reqSeqRef = useRef(0)
+
+    useEffect(() => {
+        setConfigMaps([])
+        setSecrets([])
+        setPvcs([])
+    }, [serverId, currentNamespace])
 
     useEffect(() => {
         if (initialSearchKw !== undefined) {
@@ -107,29 +115,42 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
     const [yamlMode, setYamlMode] = useState<'view' | 'edit' | 'create'>('edit')
     const [yamlTarget, setYamlTarget] = useState<{ namespace: string; name: string } | null>(null)
 
-    const fetchData = async () => {
+    const fetchData = useCallback(async () => {
+        const seq = ++reqSeqRef.current
         setLoading(true)
         try {
             if (subTab === 'configmap') {
                 const list = await API.k8sListConfigMaps(serverId, currentNamespace)
+                if (seq !== reqSeqRef.current) return
                 setConfigMaps(list)
             } else if (subTab === 'secret') {
                 const list = await API.k8sListSecrets(serverId, currentNamespace)
+                if (seq !== reqSeqRef.current) return
                 setSecrets(list)
             } else {
                 const list = await API.k8sListPVCs(serverId, currentNamespace)
+                if (seq !== reqSeqRef.current) return
                 setPvcs(list)
             }
         } catch (err: any) {
+            if (seq !== reqSeqRef.current) return
             message.error(t('k8s:storage.fetchFail', { error: err.message || String(err) }))
         } finally {
-            setLoading(false)
+            if (seq === reqSeqRef.current) {
+                setLoading(false)
+            }
         }
-    }
+    }, [serverId, currentNamespace, subTab, message, t])
 
     useEffect(() => {
-        fetchData()
-    }, [serverId, currentNamespace, subTab])
+        void fetchData()
+    }, [fetchData])
+
+    useEffect(() => {
+        if (refreshSignal > 0) {
+            void fetchData()
+        }
+    }, [refreshSignal, fetchData])
 
     const handleDeleteConfigMap = async (record: K8sConfigMapInfo) => {
         try {

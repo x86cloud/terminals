@@ -2,7 +2,6 @@ use crate::container::docker::manager::DockerClient;
 use crate::container::docker::types::DockerVolumeInfo;
 use crate::container::docker::utils::{i64_field, str_field, str_map_field};
 use crate::AppState;
-use serde_json::Value;
 use std::collections::HashMap;
 use tauri::State;
 
@@ -83,12 +82,9 @@ impl DockerClient {
 pub async fn docker_list_volumes(
     state: State<'_, AppState>,
     id: String,
-) -> Result<Vec<Value>, String> {
+) -> Result<Vec<crate::container::docker::types::DockerVolumeInfo>, String> {
     let cli = state.docker.get_client(&id).await?;
-    let list = cli.list_volumes().await?;
-    list.into_iter()
-        .map(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
-        .collect()
+    cli.list_volumes().await
 }
 
 #[tauri::command]
@@ -98,10 +94,9 @@ pub async fn docker_create_volume(
     name: String,
     driver: String,
     labels: HashMap<String, String>,
-) -> Result<Value, String> {
+) -> Result<crate::container::docker::types::DockerVolumeInfo, String> {
     let cli = state.docker.get_client(&id).await?;
-    let v = cli.create_volume(name, driver, labels).await?;
-    serde_json::to_value(v).map_err(|e| e.to_string())
+    cli.create_volume(name, driver, labels).await
 }
 
 #[tauri::command]

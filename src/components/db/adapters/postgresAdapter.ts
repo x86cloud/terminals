@@ -3,6 +3,7 @@ import { Tag } from 'antd'
 import { API } from '@/api'
 import i18n from '@/i18n'
 import { buildPgWhereClause } from '@/components/ColumnFilterPopover'
+import { escapeSqlString, formatDefaultSqlLiteral } from './sqlHelpers'
 import {
     DbAdapter,
     DbSqlEditorAdapter,
@@ -111,6 +112,7 @@ export function createPostgresAdapter(
             const constraints: DbConstraintMeta[] = (desc.constraints || []).map((c: any) => ({
                 name: c.name,
                 type: c.type,
+                column: c.column,
                 def: c.def,
                 foreignTable: c.foreignTable,
                 foreignSchema: c.foreignSchema,
@@ -236,18 +238,13 @@ export function createPostgresAdapter(
                 if (col.isNew || !col.origName || !origMap.has(col.origName)) {
                     // 新增列
                     const nullSql = col.isNullable ? '' : ' NOT NULL'
-                    let defSql = ''
-                    if (col.defaultVal !== undefined && col.defaultVal.trim() !== '') {
-                        const dv = col.defaultVal.trim()
-                        if (dv.toUpperCase() === 'NULL' || dv.toUpperCase().includes('()') || /^-?\d+(\.\d+)?$/.test(dv)) {
-                            defSql = ` DEFAULT ${dv}`
-                        } else {
-                            defSql = ` DEFAULT '${dv.replace(/'/g, "''")}'`
-                        }
-                    }
+                    const defSql =
+                        col.defaultVal !== undefined && col.defaultVal.trim() !== ''
+                            ? ` DEFAULT ${formatDefaultSqlLiteral(col.defaultVal)}`
+                            : ''
                     sqls.push(`ALTER TABLE ${fullTable} ADD COLUMN ${quoteIdent(col.name)} ${col.dataType}${nullSql}${defSql};`)
                     if (col.comment) {
-                        sqls.push(`COMMENT ON COLUMN ${fullTable}.${quoteIdent(col.name)} IS '${col.comment.replace(/'/g, "''")}';`)
+                        sqls.push(`COMMENT ON COLUMN ${fullTable}.${quoteIdent(col.name)} IS '${escapeSqlString(col.comment)}';`)
                     }
                 } else {
                     const orig = origMap.get(col.origName)!
@@ -279,17 +276,13 @@ export function createPostgresAdapter(
                         if (!dv || dv.toUpperCase() === 'NULL') {
                             sqls.push(`ALTER TABLE ${fullTable} ALTER COLUMN ${quoteIdent(workingColName)} DROP DEFAULT;`)
                         } else {
-                            if (dv.toUpperCase().includes('()') || /^-?\d+(\.\d+)?$/.test(dv) || dv.toUpperCase().startsWith('CURRENT_')) {
-                                sqls.push(`ALTER TABLE ${fullTable} ALTER COLUMN ${quoteIdent(workingColName)} SET DEFAULT ${dv};`)
-                            } else {
-                                sqls.push(`ALTER TABLE ${fullTable} ALTER COLUMN ${quoteIdent(workingColName)} SET DEFAULT '${dv.replace(/'/g, "''")}';`)
-                            }
+                            sqls.push(`ALTER TABLE ${fullTable} ALTER COLUMN ${quoteIdent(workingColName)} SET DEFAULT ${formatDefaultSqlLiteral(dv)};`)
                         }
                     }
 
                     // 2.5 修改注释
                     if ((col.comment || '') !== (orig.comment || '')) {
-                        const cm = col.comment ? `'${col.comment.replace(/'/g, "''")}'` : 'NULL'
+                        const cm = col.comment ? `'${escapeSqlString(col.comment)}'` : 'NULL'
                         sqls.push(`COMMENT ON COLUMN ${fullTable}.${quoteIdent(workingColName)} IS ${cm};`)
                     }
                 }
@@ -378,7 +371,7 @@ export function createPostgresSqlAdapter(
         serverId,
         dbName,
         schema,
-        defaultSql: `SELECT * FROM information_schema.tables WHERE table_schema = '${schema}' LIMIT 20;`,
+        defaultSql: `SELECT * FROM information_schema.tables WHERE table_schema = '${escapeSqlString(schema)}' LIMIT 20;`,
         placeholder: i18n.t('db:sql.defaultInputPlaceholder', { dialect: 'PostgreSQL' }),
 
         async runSql(sql: string): Promise<DbQueryResult> {

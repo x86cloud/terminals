@@ -18,6 +18,7 @@ pub struct K8sClient {
     pub bearer_token: String,
     pub insecure: bool,
     pub default_namespace: String,
+    pub(crate) ws_tls_connector: Option<tokio_tungstenite::Connector>,
     pub(crate) ssh_tunnel: Option<Arc<Mutex<SshTunnel>>>,
 }
 
@@ -49,7 +50,7 @@ impl K8sClient {
                 cfg.k8s_ssh_key_path.clone()
             };
 
-            let tunnel = SshTunnel::start_tcp_forward(
+            let tunnel = SshTunnel::start_tcp_forward_with_disconnect(
                 &cfg.k8s_ssh_host,
                 ssh_port,
                 &cfg.k8s_ssh_user,
@@ -59,6 +60,7 @@ impl K8sClient {
                 &cfg.k8s_ssh_passphrase,
                 &remote_host,
                 remote_port,
+                None,
             )
             .await?;
 
@@ -101,6 +103,9 @@ impl K8sClient {
             .build()
             .map_err(|e| format!("初始化 Kubernetes HTTP 客户端失败: {}", e))?;
 
+        let ws_tls_connector =
+            build_k8s_ws_tls_connector(insecure, &auth.ca_pem, &auth.cert_pem, &auth.key_pem);
+
         Ok(Self {
             cfg,
             http,
@@ -109,6 +114,7 @@ impl K8sClient {
             bearer_token: auth.bearer_token,
             insecure,
             default_namespace: auth.namespace,
+            ws_tls_connector,
             ssh_tunnel: ssh_tunnel_holder,
         })
     }
@@ -160,11 +166,20 @@ impl K8sClient {
     }
 
     pub async fn get_overview(&self) -> Result<K8sOverview, String> {
-        let ver = self.get_json("/version").await.unwrap_or_default();
+        let (ver_res, nodes_res, ns_res, pods_res, deploy_res, svc_res) = tokio::join!(
+            self.get_json("/version"),
+            self.get_json("/api/v1/nodes"),
+            self.get_json("/api/v1/namespaces"),
+            self.get_json("/api/v1/pods"),
+            self.get_json("/apis/apps/v1/deployments"),
+            self.get_json("/api/v1/services"),
+        );
+
+        let ver = ver_res.unwrap_or_default();
         let git_version = str_at(&ver, &["gitVersion"]).unwrap_or_else(|| "Unknown".to_string());
         let platform = str_at(&ver, &["platform"]).unwrap_or_else(|| "Unknown".to_string());
 
-        let nodes_v = self.get_json("/api/v1/nodes").await.unwrap_or_default();
+        let nodes_v = nodes_res.unwrap_or_default();
         let mut nodes_total = 0usize;
         let mut nodes_ready = 0usize;
         if let Some(items) = nodes_v.get("items").and_then(|x| x.as_array()) {
@@ -176,14 +191,12 @@ impl K8sClient {
             }
         }
 
-        let ns_total = self
-            .get_json("/api/v1/namespaces")
-            .await
+        let ns_total = ns_res
             .ok()
             .and_then(|v| v.get("items")?.as_array().map(|a| a.len()))
             .unwrap_or(0);
 
-        let pods_v = self.get_json("/api/v1/pods").await.unwrap_or_default();
+        let pods_v = pods_res.unwrap_or_default();
         let mut pods_total = 0usize;
         let mut pods_running = 0usize;
         if let Some(items) = pods_v.get("items").and_then(|x| x.as_array()) {
@@ -195,16 +208,12 @@ impl K8sClient {
             }
         }
 
-        let deployments_total = self
-            .get_json("/apis/apps/v1/deployments")
-            .await
+        let deployments_total = deploy_res
             .ok()
             .and_then(|v| v.get("items")?.as_array().map(|a| a.len()))
             .unwrap_or(0);
 
-        let services_total = self
-            .get_json("/api/v1/services")
-            .await
+        let services_total = svc_res
             .ok()
             .and_then(|v| v.get("items")?.as_array().map(|a| a.len()))
             .unwrap_or(0);
@@ -253,10 +262,13 @@ impl K8sManager {
             if existing.ping().await.is_ok() {
                 return Ok(existing);
             }
+            existing.close().await;
         }
         let cli = K8sClient::connect(cfg).await?;
         cli.ping().await?;
-        self.clients.write().await.insert(id, cli.clone());
+        if let Some(old) = self.clients.write().await.insert(id, cli.clone()) {
+            old.close().await;
+        }
         Ok(cli)
     }
 
@@ -271,6 +283,18 @@ impl K8sManager {
 
     pub async fn disconnect(&self, server_id: &str) -> Result<(), String> {
         self.configs.write().await.remove(server_id);
+        let sessions_to_close: Vec<Arc<crate::container::k8s::exec::K8sExecSession>> = {
+            let mut guard = self.exec_sessions.write().await;
+            let keys: Vec<String> = guard
+                .iter()
+                .filter(|(_, s)| s.server_id == server_id)
+                .map(|(k, _)| k.clone())
+                .collect();
+            keys.into_iter().filter_map(|k| guard.remove(&k)).collect()
+        };
+        for s in sessions_to_close {
+            s.close();
+        }
         if let Some(cli) = self.clients.write().await.remove(server_id) {
             cli.close().await;
         }
@@ -347,5 +371,99 @@ impl K8sManager {
         }
         self.configs.write().await.clear();
     }
+}
+
+#[derive(Debug)]
+struct K8sNoCertVerifier;
+
+impl rustls::client::danger::ServerCertVerifier for K8sNoCertVerifier {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &rustls::pki_types::CertificateDer<'_>,
+        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
+        _server_name: &rustls::pki_types::ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &rustls::pki_types::CertificateDer<'_>,
+        _dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        _message: &[u8],
+        _cert: &rustls::pki_types::CertificateDer<'_>,
+        _dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        rustls::crypto::ring::default_provider()
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+fn build_k8s_ws_tls_connector(
+    insecure: bool,
+    ca_pem: &[u8],
+    cert_pem: &[u8],
+    key_pem: &[u8],
+) -> Option<tokio_tungstenite::Connector> {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let mut root_store = rustls::RootCertStore::empty();
+    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+
+    if !ca_pem.is_empty() {
+        let mut reader = std::io::BufReader::new(ca_pem);
+        for cert in rustls_pemfile::certs(&mut reader).flatten() {
+            let _ = root_store.add(cert);
+        }
+    }
+
+    let client_auth = if !cert_pem.is_empty() && !key_pem.is_empty() {
+        let mut cr = std::io::BufReader::new(cert_pem);
+        let certs: Vec<rustls::pki_types::CertificateDer<'static>> =
+            rustls_pemfile::certs(&mut cr).flatten().collect();
+        let mut kr = std::io::BufReader::new(key_pem);
+        let key = rustls_pemfile::private_key(&mut kr).ok().flatten();
+        match (certs.is_empty(), key) {
+            (false, Some(k)) => Some((certs, k)),
+            _ => None,
+        }
+    } else {
+        None
+    };
+
+    let builder = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .ok()?;
+
+    let cfg = if insecure {
+        let b = builder
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(K8sNoCertVerifier));
+        match client_auth {
+            Some((certs, key)) => b.with_client_auth_cert(certs, key).ok()?,
+            None => b.with_no_client_auth(),
+        }
+    } else {
+        let b = builder.with_root_certificates(root_store);
+        match client_auth {
+            Some((certs, key)) => b.with_client_auth_cert(certs, key).ok()?,
+            None => b.with_no_client_auth(),
+        }
+    };
+
+    Some(tokio_tungstenite::Connector::Rustls(Arc::new(cfg)))
 }
 

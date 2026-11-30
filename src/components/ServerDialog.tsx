@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
     Modal as AntdModal,
     Button,
@@ -41,16 +41,20 @@ export default function ServerDialog({
     const [error, setError] = useState('')
     const [busy, setBusy] = useState(false)
     const [testResult, setTestResult] = useState<{ success?: boolean; message?: string } | null>(null)
+    const reqSeqRef = useRef(0)
 
     useEffect(() => {
+        reqSeqRef.current++
         if (open) {
             setForm(initServerForm(initial))
             setError('')
             setTestResult(null)
+            setBusy(false)
         }
     }, [open, initial])
 
     const update = (patch: Partial<ServerConfig>) => {
+        reqSeqRef.current++
         setForm((prev) => ({ ...prev, ...patch }))
         setError('')
         setTestResult(null)
@@ -87,40 +91,52 @@ export default function ServerDialog({
             setError(valErr)
             return
         }
+        const seq = ++reqSeqRef.current
         setBusy(true)
         setTestResult(null)
         try {
             if (form.type === 'ssh' || !form.type) {
                 const res = await API.sshTestConnection(form)
+                if (reqSeqRef.current !== seq) return
                 setTestResult({ success: true, message: t('testSuccessPing', '{{protocol}} 连接成功! 延迟: {{ping}}ms', { protocol: 'SSH', ping: res.pingMs || 0 }) })
             } else if (form.type === 'docker') {
                 const msg = await API.dockerTestConnection(form)
+                if (reqSeqRef.current !== seq) return
                 setTestResult({ success: true, message: msg || t('testSuccessDocker', 'Docker 连通性测试通过！') })
             } else if (form.type === 'mongo') {
                 const res = await API.mongoTestConnection(form)
+                if (reqSeqRef.current !== seq) return
                 setTestResult({ success: true, message: t('testSuccessPing', '{{protocol}} 连接成功! 延迟: {{ping}}ms', { protocol: 'MongoDB', ping: res.pingMs || 0 }) })
             } else if (form.type === 'mqtt') {
                 const res = await API.mqttTestConnection(form)
+                if (reqSeqRef.current !== seq) return
                 setTestResult({ success: true, message: t('testSuccessPing', '{{protocol}} 连接成功! 延迟: {{ping}}ms', { protocol: 'MQTT Broker', ping: res.pingMs || 0 }) })
             } else if (form.type === 'redis') {
                 const res = await API.redisTestConnection(form)
+                if (reqSeqRef.current !== seq) return
                 setTestResult({ success: true, message: t('testSuccessPing', '{{protocol}} 连接成功! 延迟: {{ping}}ms', { protocol: 'Redis', ping: res.pingMs || 0 }) })
             } else if (form.type === 'mysql') {
                 const res = await API.mysqlTestConnection(form)
+                if (reqSeqRef.current !== seq) return
                 setTestResult({ success: true, message: t('testSuccessPing', '{{protocol}} 连接成功! 延迟: {{ping}}ms', { protocol: 'MySQL', ping: res.pingMs || 0 }) })
             } else if (form.type === 'postgres') {
                 const res = await API.postgresTestConnection(form)
+                if (reqSeqRef.current !== seq) return
                 setTestResult({ success: true, message: t('testSuccessPing', '{{protocol}} 连接成功! 延迟: {{ping}}ms', { protocol: 'PostgreSQL', ping: res.pingMs || 0 }) })
             } else if (form.type === 'k8s') {
                 const res = await API.k8sTestConnection(form)
+                if (reqSeqRef.current !== seq) return
                 setTestResult({ success: true, message: res || t('testSuccessK8s', 'Kubernetes 连接测试成功！') })
             } else {
                 setTestResult({ success: true, message: t('testSuccessConfig', '配置格式校验通过') })
             }
         } catch (err) {
+            if (reqSeqRef.current !== seq) return
             setTestResult({ success: false, message: errorMessage(err) })
         } finally {
-            setBusy(false)
+            if (reqSeqRef.current === seq) {
+                setBusy(false)
+            }
         }
     }
 

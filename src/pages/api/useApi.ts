@@ -28,6 +28,18 @@ import {
 } from './apiTypes'
 
 const MAX_WS_MESSAGES = 500
+const LARGE_RESPONSE_BYTES = 512 * 1024
+
+let nextRowSeq = 1
+const rowKeyMap = new WeakMap<object, string>()
+function getRowKey(row: ApiHeader, fallbackIdx: number): string {
+    let key = rowKeyMap.get(row)
+    if (!key) {
+        key = `row_${nextRowSeq++}_${fallbackIdx}`
+        rowKeyMap.set(row, key)
+    }
+    return key
+}
 
 export interface ApiExecState {
     response: ApiResponse | null
@@ -57,10 +69,12 @@ export function useApi() {
     const [response, setResponse] = useState<ApiResponse | null>(null)
     const [respTab, setRespTab] = useState<'body' | 'headers'>('body')
     const [bodyPretty, setBodyPretty] = useState(true)
+    const [forcePrettyLarge, setForcePrettyLarge] = useState(false)
     const [showApiTree, setShowApiTree] = useState(true)
 
     // 每个接口独立的响应与执行状态缓存，防止切换接口时响应互相污染
     const apiExecMapRef = useRef<Record<string, ApiExecState>>({})
+    const httpSeqMapRef = useRef<Record<string, number>>({})
     const currentApiIdRef = useRef<string | null>(null)
 
     // 接口树与接口管理状态
@@ -141,9 +155,11 @@ export function useApi() {
     // 手动输入 URL 时同步解析 query 参数至 params 表格
     const updateUrl = useCallback((newUrl: string) => {
         setUrl(newUrl)
-        const {params: parsed} = parseUrlParams(newUrl)
+        const { params: parsed } = parseUrlParams(newUrl)
         if (parsed.length > 0) {
             setParams(parsed)
+        } else {
+            setParams((prev) => prev.filter((p) => !p.enabled))
         }
     }, [])
 
@@ -159,8 +175,10 @@ export function useApi() {
         if (target !== url) setUrl(target)
         setError('')
         setSending(true)
+        setForcePrettyLarge(false)
 
         const sendApiId = currentApiIdRef.current || '__draft__'
+        const seq = (httpSeqMapRef.current[sendApiId] = (httpSeqMapRef.current[sendApiId] || 0) + 1)
         apiExecMapRef.current[sendApiId] = {
             ...(apiExecMapRef.current[sendApiId] || { respTab: 'body' }),
             sending: true,
@@ -171,6 +189,7 @@ export function useApi() {
             const res = await API.apiRequest(
                 buildRequest({method, url: target, headers, bodyType, body, timeoutMs, insecureTLS, followRedirects, auth, bodyTypes: BODY_TYPES})
             )
+            if (httpSeqMapRef.current[sendApiId] !== seq) return
             // 写入该接口专属的响应缓存
             apiExecMapRef.current[sendApiId] = {
                 response: res,
@@ -185,6 +204,7 @@ export function useApi() {
                 if (res.error) setError(res.error)
             }
         } catch (e) {
+            if (httpSeqMapRef.current[sendApiId] !== seq) return
             const errMsg = errorMessage(e)
             apiExecMapRef.current[sendApiId] = {
                 ...(apiExecMapRef.current[sendApiId] || { response: null, respTab: 'body' }),
@@ -195,19 +215,43 @@ export function useApi() {
                 setError(errMsg)
             }
         } finally {
-            if (apiExecMapRef.current[sendApiId]) {
-                apiExecMapRef.current[sendApiId].sending = false
-            }
-            if ((currentApiIdRef.current || '__draft__') === sendApiId) {
-                setSending(false)
+            if (httpSeqMapRef.current[sendApiId] === seq) {
+                if (apiExecMapRef.current[sendApiId]) {
+                    apiExecMapRef.current[sendApiId].sending = false
+                }
+                if ((currentApiIdRef.current || '__draft__') === sendApiId) {
+                    setSending(false)
+                }
             }
         }
-    }, [url, method, params, headers, bodyType, body, timeoutMs, insecureTLS, followRedirects, auth])
+    }, [url, method, params, headers, bodyType, body, timeoutMs, insecureTLS, followRedirects, auth, t])
+
+    const cancelSend = useCallback(() => {
+        const sendApiId = currentApiIdRef.current || '__draft__'
+        httpSeqMapRef.current[sendApiId] = (httpSeqMapRef.current[sendApiId] || 0) + 1
+        if (apiExecMapRef.current[sendApiId]) {
+            apiExecMapRef.current[sendApiId].sending = false
+        }
+        setSending(false)
+    }, [])
+
+    const closeActiveWs = useCallback((nextStatus: WsStatus = 'closed') => {
+        if (wsConnIdRef.current) {
+            API.wsClose(wsConnIdRef.current)
+            wsConnIdRef.current = null
+        }
+        setWsConnId(null)
+        setWsStatus(nextStatus)
+        setWsMessages([])
+    }, [])
 
     const wsSwitchMode = useCallback((next: ApiMode) => {
+        if (next === 'http') {
+            closeActiveWs('idle')
+        }
         setMode(next)
         setConfigTab(next === 'ws' ? 'messages' : 'headers')
-    }, [])
+    }, [closeActiveWs])
 
     useEffect(() => {
         if (!wsConnId) return
@@ -230,6 +274,7 @@ export function useApi() {
             setError(t('api:useApi.wsUrlRequired', { defaultValue: '请输入 WebSocket 地址' }))
             return
         }
+        closeActiveWs('connecting')
         const target = /^wss?:\/\//i.test(raw) ? raw : 'ws://' + raw
         if (target !== url) setUrl(target)
         setError('')
@@ -258,16 +303,11 @@ export function useApi() {
         } finally {
             setWsConnecting(false)
         }
-    }, [url, headers, insecureTLS, auth, wsProtocols])
+    }, [url, headers, insecureTLS, auth, wsProtocols, closeActiveWs, t])
 
     const wsDisconnect = useCallback(() => {
-        if (wsConnIdRef.current) {
-            API.wsClose(wsConnIdRef.current)
-            wsConnIdRef.current = null
-        }
-        setWsConnId(null)
-        setWsStatus('closed')
-    }, [])
+        closeActiveWs('closed')
+    }, [closeActiveWs])
 
     const wsSendMsg = useCallback(async () => {
         const msg = wsInput
@@ -302,8 +342,11 @@ export function useApi() {
         }
     }, [body, bodyType])
 
+    const isLargeResponse = (response?.body?.length ?? 0) > LARGE_RESPONSE_BYTES
+
     const prettyBody = useMemo(() => {
         if (!response?.body) return ''
+        if (isLargeResponse && !forcePrettyLarge) return response.body
         if (bodyPretty) {
             const ct = Object.entries(response.headers || {}).find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? ''
             if (ct.includes('json') || looksLikeJson(response.body)) {
@@ -315,12 +358,18 @@ export function useApi() {
             }
         }
         return response.body
-    }, [response, bodyPretty])
+    }, [response, bodyPretty, isLargeResponse, forcePrettyLarge])
 
     const addParam = useCallback(() => setParams((p) => [...p, {name: '', value: '', enabled: true}]), [])
     const updateParam = useCallback((i: number, patch: Partial<ApiHeader>) => {
         setParams((list) => {
-            const next = list.map((x, idx) => (idx === i ? {...x, ...patch} : x))
+            const next = list.map((x, idx) => {
+                if (idx !== i) return x
+                const updated = { ...x, ...patch }
+                const prevKey = rowKeyMap.get(x)
+                if (prevKey) rowKeyMap.set(updated, prevKey)
+                return updated
+            })
             const {baseUrl} = parseUrlParams(url)
             setUrl(buildUrlWithParams(baseUrl, next))
             return next
@@ -337,7 +386,13 @@ export function useApi() {
 
     const addHeader = useCallback(() => setHeaders((h) => [...h, {name: '', value: '', enabled: true}]), [])
     const updateHeader = useCallback((i: number, patch: Partial<ApiHeader>) =>
-        setHeaders((h) => h.map((x, idx) => (idx === i ? {...x, ...patch} : x))), [])
+        setHeaders((h) => h.map((x, idx) => {
+            if (idx !== i) return x
+            const updated = { ...x, ...patch }
+            const prevKey = rowKeyMap.get(x)
+            if (prevKey) rowKeyMap.set(updated, prevKey)
+            return updated
+        })), [])
     const removeHeader = useCallback((i: number) => setHeaders((h) => h.filter((_, idx) => idx !== i)), [])
     const copy = useCallback((text: string) => {
         if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {})
@@ -345,6 +400,10 @@ export function useApi() {
 
     // 接口列表 / 树操作方法
     const loadSavedApi = useCallback((item: SavedApiItem) => {
+        if (item.id !== currentApiIdRef.current) {
+            closeActiveWs('idle')
+        }
+        setForcePrettyLarge(false)
         setCurrentApiId(item.id)
         setCurrentApiName(item.name)
         currentApiIdRef.current = item.id
@@ -379,7 +438,7 @@ export function useApi() {
             setConfigTab('params')
         }
         setShowConfig(true)
-    }, [])
+    }, [closeActiveWs])
 
     const saveCurrentApi = useCallback((name?: string) => {
         if (currentApiId) {
@@ -503,21 +562,29 @@ export function useApi() {
     }, [apiTree])
 
     const moveTreeNode = useCallback((dragKey: string, dropKey: string, dropPosition: number, dropToGap: boolean) => {
+        if (dragKey === dropKey) return
         setApiTree((prev) => {
             const { newNodes, removed } = removeTreeNode(prev, dragKey)
             if (!removed) return prev
 
             if (!dropToGap) {
-                // 拖入分组内部
+                if (!dropKey) {
+                    return insertTreeNode(newNodes, null, removed)
+                }
+                const target = findTreeNode(newNodes, dropKey)
+                if (!target || !target.isFolder) {
+                    return prev
+                }
                 return insertTreeNode(newNodes, dropKey, removed)
             } else {
-                // 拖到兄弟节点前后
+                let inserted = false
                 const insertAtLevel = (list: ApiTreeNode[]): ApiTreeNode[] => {
                     const idx = list.findIndex((n) => n.id === dropKey)
                     if (idx !== -1) {
+                        inserted = true
                         const copy = [...list]
                         const insertIdx = dropPosition === -1 ? idx : idx + 1
-                        copy.splice(insertIdx, 0, removed!)
+                        copy.splice(insertIdx, 0, removed)
                         return copy
                     }
                     return list.map((n) => {
@@ -530,12 +597,15 @@ export function useApi() {
                         return n
                     })
                 }
-                return insertAtLevel(newNodes)
+                const result = insertAtLevel(newNodes)
+                return inserted ? result : prev
             }
         })
     }, [])
 
     const newBlankApi = useCallback(() => {
+        closeActiveWs('idle')
+        setForcePrettyLarge(false)
         setCurrentApiId(null)
         setCurrentApiName(null)
         currentApiIdRef.current = null
@@ -555,7 +625,8 @@ export function useApi() {
         setBodyType('none')
         setBody('')
         setAuth(emptyAuth())
-    }, [])
+        setWsProtocols('')
+    }, [closeActiveWs])
 
     // 主动清空当前接口的响应内容
     const clearResponse = useCallback(() => {
@@ -571,6 +642,14 @@ export function useApi() {
         return found && !found.isFolder ? (found as SavedApiItem) : null
     }, [apiTree, currentApiId])
 
+    const isStructModified = useMemo(() => {
+        if (!currentSavedItem) return false
+        if (JSON.stringify(currentSavedItem.params || []) !== JSON.stringify(params || [])) return true
+        if (JSON.stringify(currentSavedItem.headers || []) !== JSON.stringify(headers || [])) return true
+        if (JSON.stringify(currentSavedItem.auth || {}) !== JSON.stringify(auth || {})) return true
+        return false
+    }, [currentSavedItem, params, headers, auth])
+
     const isModified = useMemo(() => {
         if (!currentSavedItem) {
             return false
@@ -580,21 +659,24 @@ export function useApi() {
         if (mode === 'http' && currentSavedItem.method !== method) return true
         if (currentSavedItem.bodyType !== bodyType) return true
         if ((currentSavedItem.body || '') !== (body || '')) return true
-        if (JSON.stringify(currentSavedItem.params || []) !== JSON.stringify(params || [])) return true
-        if (JSON.stringify(currentSavedItem.headers || []) !== JSON.stringify(headers || [])) return true
-        if (JSON.stringify(currentSavedItem.auth || {}) !== JSON.stringify(auth || {})) return true
+        if (isStructModified) return true
         if (currentSavedItem.timeoutMs !== timeoutMs) return true
         if (currentSavedItem.insecureTLS !== insecureTLS) return true
         if (currentSavedItem.followRedirects !== followRedirects) return true
+        if ((currentSavedItem.wsProtocols || '') !== (wsProtocols || '')) return true
         return false
-    }, [currentSavedItem, mode, method, url, params, headers, bodyType, body, auth, timeoutMs, insecureTLS, followRedirects])
+    }, [currentSavedItem, mode, method, url, bodyType, body, isStructModified, timeoutMs, insecureTLS, followRedirects, wsProtocols])
 
-    const respHeaders = response ? Object.entries(response.headers || {}) : []
+    const respHeaders = useMemo(
+        () => (response ? Object.entries(response.headers || {}) : []),
+        [response]
+    )
     const respLang: 'json' | 'plain' = useMemo(() => {
         if (!response) return 'plain'
+        if (isLargeResponse && !forcePrettyLarge) return 'plain'
         const ct = respHeaders.find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? ''
         return ct.toLowerCase().includes('json') || looksLikeJson(prettyBody) ? 'json' : 'plain'
-    }, [response, prettyBody, respHeaders])
+    }, [response, prettyBody, respHeaders, isLargeResponse, forcePrettyLarge])
 
     const exportApis = useCallback(async () => {
         const content = JSON.stringify(apiTree, null, 2)
@@ -625,8 +707,9 @@ export function useApi() {
         auth, setAuth, timeoutMs, setTimeoutMs, insecureTLS, setInsecureTLS, followRedirects, setFollowRedirects,
         configTab, setConfigTab, showConfig, setShowConfig, sending, error, setError, response, respTab, setRespTab,
         bodyPretty, setBodyPretty, showApiTree, setShowApiTree,
-        allowBody, doSend, prettyBody, clearResponse,
-        addHeader, updateHeader, removeHeader, copy, respHeaders, respLang,
+        isLargeResponse, forcePrettyLarge, setForcePrettyLarge,
+        allowBody, doSend, cancelSend, prettyBody, clearResponse,
+        addHeader, updateHeader, removeHeader, getRowKey, copy, respHeaders, respLang,
         formatJsonBody,
         // WS 状态
         mode, setMode, wsSwitchMode, wsConnId, wsStatus, wsMessages, wsInput, setWsInput, wsProtocols, setWsProtocols,

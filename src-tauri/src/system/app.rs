@@ -181,10 +181,20 @@ pub async fn open_browser(target_url: String) -> Result<(), String> {
 pub async fn close_active_connections_and_exit(app: AppHandle) {
     set_app_quitting(true);
     if let Some(state) = app.try_state::<AppState>() {
-        let _ = tokio::time::timeout(
-            std::time::Duration::from_millis(800),
-            state.ssh.close_all(),
-        )
+        state.agent.stop_all();
+        state.sqlite.close_all();
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(1500), async {
+            tokio::join!(
+                state.ssh.close_all(),
+                state.docker.close_all(),
+                state.k8s.close_all(),
+                state.mqtt_api.close_all(),
+                state.mysql.close_all(),
+                state.postgres.close_all(),
+                state.redis.close_all(),
+                state.mongo.close_all(),
+            );
+        })
         .await;
     }
     app.exit(0);

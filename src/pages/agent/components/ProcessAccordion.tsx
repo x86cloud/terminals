@@ -8,6 +8,7 @@ import s from '../AgentPage.module.less'
 interface Props {
     items: TimelineItem[]
     streaming?: boolean
+    active?: boolean
     onRespondApproval: (approvalId: string, decision: ApprovalDecision) => Promise<void>
     onRespondAskUser: (askId: string, answers: Record<string, any>) => Promise<void>
 }
@@ -15,6 +16,7 @@ interface Props {
 export default function ProcessAccordion({
     items,
     streaming,
+    active = true,
     onRespondApproval,
     onRespondAskUser,
 }: Props) {
@@ -91,6 +93,7 @@ export default function ProcessAccordion({
                         <TimelineItemView
                             key={item.id}
                             item={item}
+                            active={active}
                             onRespondApproval={onRespondApproval}
                             onRespondAskUser={onRespondAskUser}
                         />

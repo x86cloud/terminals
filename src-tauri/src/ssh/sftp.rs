@@ -49,6 +49,7 @@ pub async fn sftp_list_dir(
     };
 
     let mut items = Vec::new();
+    let mut symlink_indices = Vec::new();
     for entry in read_dir {
         let name = entry.file_name();
         if name == "." || name == ".." {
@@ -58,16 +59,13 @@ pub async fn sftp_list_dir(
         let ft = entry.file_type();
         let meta = entry.metadata();
         let is_link = ft.is_symlink() || meta.is_symlink();
-        let mut is_dir = ft.is_dir() || meta.is_dir();
-        let mut size = meta.size.unwrap_or(0) as i64;
+        let is_dir = ft.is_dir() || meta.is_dir();
+        let size = meta.size.unwrap_or(0) as i64;
         let mod_time = meta.mtime.unwrap_or(0) as i64;
         let perm = meta.permissions.unwrap_or(if is_dir { 0o755 } else { 0o644 });
 
         if is_link {
-            if let Ok(st) = sftp.metadata(&full).await {
-                is_dir = st.is_dir();
-                size = st.size.unwrap_or(0) as i64;
-            }
+            symlink_indices.push((items.len(), full.clone()));
         }
 
         let mode_str = format_unix_mode(perm, is_dir, is_link);
@@ -82,6 +80,25 @@ pub async fn sftp_list_dir(
             is_symlink: is_link,
             permissions: mode_str,
         });
+    }
+
+    if !symlink_indices.is_empty() {
+        use futures_util::stream::{self, StreamExt};
+        let sftp_ref = &sftp;
+        let resolved: Vec<(usize, Option<russh_sftp::protocol::FileAttributes>)> =
+            stream::iter(symlink_indices.into_iter().map(|(idx, full)| async move {
+                let st = sftp_ref.metadata(&full).await.ok();
+                (idx, st)
+            }))
+            .buffer_unordered(8)
+            .collect()
+            .await;
+        for (idx, st_opt) in resolved {
+            if let Some(st) = st_opt {
+                items[idx].is_dir = st.is_dir();
+                items[idx].size = st.size.unwrap_or(0) as i64;
+            }
+        }
     }
 
     items.sort_by(|a, b| {
@@ -296,8 +313,19 @@ pub async fn sftp_save_mysql_file(
         .unwrap_or_default())
 }
 
+const MAX_LOCAL_READ_BYTES: u64 = 20 * 1024 * 1024;
+
 #[tauri::command]
 pub async fn sftp_read_local_file(file_path: String) -> Result<String, String> {
+    let meta = tokio::fs::metadata(&file_path)
+        .await
+        .map_err(|e| format!("读取本地文件信息失败 [{}]: {}", file_path, e))?;
+    if meta.len() > MAX_LOCAL_READ_BYTES {
+        return Err(format!(
+            "本地文件过大 ({:.1} MB)，超过 20 MB 上限",
+            meta.len() as f64 / (1024.0 * 1024.0)
+        ));
+    }
     tokio::fs::read_to_string(&file_path)
         .await
         .map_err(|e| format!("读取本地文件失败 [{}]: {}", file_path, e))
@@ -312,6 +340,15 @@ pub async fn sftp_write_local_file(file_path: String, content: String) -> Result
 
 #[tauri::command]
 pub async fn sftp_read_local_file_base64(file_path: String) -> Result<String, String> {
+    let meta = tokio::fs::metadata(&file_path)
+        .await
+        .map_err(|e| format!("读取本地文件信息失败 [{}]: {}", file_path, e))?;
+    if meta.len() > MAX_LOCAL_READ_BYTES {
+        return Err(format!(
+            "本地文件过大 ({:.1} MB)，超过 20 MB 上限",
+            meta.len() as f64 / (1024.0 * 1024.0)
+        ));
+    }
     let bytes = tokio::fs::read(&file_path)
         .await
         .map_err(|e| format!("读取本地文件失败 [{}]: {}", file_path, e))?;

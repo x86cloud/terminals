@@ -9,6 +9,7 @@ import {
     Alert,
     Dropdown,
     MenuProps,
+    Pagination,
     App,
 } from 'antd'
 import {
@@ -53,6 +54,8 @@ export default function MqlEditor({ session, databases, currentDb, onChangeDb, c
     const [parsedResult, setParsedResult] = useState<any>(null)
     const [resultMode, setResultMode] = useState<'table' | 'json' | 'explain'>('json')
     const [explainText, setExplainText] = useState('')
+    const [tablePage, setTablePage] = useState(1)
+    const [tablePageSize, setTablePageSize] = useState(50)
 
     const templates = useMemo(() => [
         {
@@ -221,6 +224,24 @@ export default function MqlEditor({ session, databases, currentDb, onChangeDb, c
         return []
     }, [parsedResult])
 
+    useEffect(() => {
+        setTablePage(1)
+    }, [resultRows])
+
+    const pagedResultRows = useMemo(() => {
+        const start = (tablePage - 1) * tablePageSize
+        return resultRows.slice(start, start + tablePageSize)
+    }, [resultRows, tablePage, tablePageSize])
+
+    const formattedRawResult = useMemo(() => {
+        if (!rawResult) return ''
+        try {
+            return JSON.stringify(JSON.parse(rawResult), null, 2)
+        } catch {
+            return rawResult
+        }
+    }, [rawResult])
+
     // 动态提取结果列
     const resultCols = useMemo((): ColDef[] => {
         if (!resultRows.length) return []
@@ -344,6 +365,7 @@ export default function MqlEditor({ session, databases, currentDb, onChangeDb, c
                     lang="json"
                     value={code}
                     onChange={setCode}
+                    onModEnter={handleRun}
                     height="100%"
                     placeholder={t('mongo.mql.editorPlaceholder', '输入 MongoDB 数据库命令 JSON 或 MQL')}
                 />
@@ -399,45 +421,57 @@ export default function MqlEditor({ session, databases, currentDb, onChangeDb, c
                     )}
 
                     {resultMode === 'table' && resultRows.length > 0 && (
-                        <ResizableTable cols={resultCols} data={resultRows}>
-                            <tbody>
-                                {resultRows.map((r, rIdx) => (
-                                    <tr key={rIdx}>
-                                        <td style={{ textAlign: 'center', color: 'var(--text-faint)', fontSize: 11 }}>
-                                            {rIdx + 1}
-                                        </td>
-                                        {resultCols
-                                            .filter((c) => c.key !== '__idx')
-                                            .map((c) => {
-                                                const val = r[c.key]
-                                                const str =
-                                                    val === null || val === undefined
-                                                        ? 'null'
-                                                        : typeof val === 'object'
-                                                            ? JSON.stringify(val)
-                                                            : String(val)
-                                                return (
-                                                    <td key={c.key} title={str}>
-                                                        {str}
-                                                    </td>
-                                                )
-                                            })}
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </ResizableTable>
+                        <>
+                            <ResizableTable cols={resultCols} data={pagedResultRows}>
+                                <tbody>
+                                    {pagedResultRows.map((r, rIdx) => (
+                                        <tr key={(tablePage - 1) * tablePageSize + rIdx}>
+                                            <td style={{ textAlign: 'center', color: 'var(--text-faint)', fontSize: 11 }}>
+                                                {(tablePage - 1) * tablePageSize + rIdx + 1}
+                                            </td>
+                                            {resultCols
+                                                .filter((c) => c.key !== '__idx')
+                                                .map((c) => {
+                                                    const val = r[c.key]
+                                                    const str =
+                                                        val === null || val === undefined
+                                                            ? 'null'
+                                                            : typeof val === 'object'
+                                                                ? JSON.stringify(val)
+                                                                : String(val)
+                                                    return (
+                                                        <td key={c.key} title={str}>
+                                                            {str}
+                                                        </td>
+                                                    )
+                                                })}
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </ResizableTable>
+                            {resultRows.length > 20 && (
+                                <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '6px 12px', borderTop: '1px solid var(--border)' }}>
+                                    <Pagination
+                                        size="small"
+                                        current={tablePage}
+                                        pageSize={tablePageSize}
+                                        total={resultRows.length}
+                                        showSizeChanger
+                                        pageSizeOptions={['20', '50', '100', '200']}
+                                        onChange={(p, ps) => {
+                                            setTablePage(p)
+                                            setTablePageSize(ps)
+                                        }}
+                                    />
+                                </div>
+                            )}
+                        </>
                     )}
 
                     {resultMode === 'json' && (
                         rawResult ? (
                             <pre className={e.jsonViewer}>
-                                {(() => {
-                                    try {
-                                        return JSON.stringify(JSON.parse(rawResult), null, 2)
-                                    } catch {
-                                        return rawResult
-                                    }
-                                })()}
+                                {formattedRawResult}
                             </pre>
                         ) : (
                             !error && (

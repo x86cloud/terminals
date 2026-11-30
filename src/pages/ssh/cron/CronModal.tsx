@@ -22,9 +22,26 @@ const PRESETS = [
 
 export function explainCron(expr: string): string {
     const trimmed = expr.trim()
-    if (!trimmed) return 'Enter Cron expression'
+    if (!trimmed) return i18n.t('ssh:cron.enterExpr', { defaultValue: 'Enter Cron expression' })
+    const macroMap: Record<string, string> = {
+        '@reboot': i18n.t('ssh:cron.macroReboot', { defaultValue: 'Run once at startup' }),
+        '@yearly': i18n.t('ssh:cron.macroYearly', { defaultValue: 'Once a year (0 0 1 1 *)' }),
+        '@annually': i18n.t('ssh:cron.macroYearly', { defaultValue: 'Once a year (0 0 1 1 *)' }),
+        '@monthly': i18n.t('ssh:cron.macroMonthly', { defaultValue: 'Once a month (0 0 1 * *)' }),
+        '@weekly': i18n.t('ssh:cron.macroWeekly', { defaultValue: 'Once a week (0 0 * * 0)' }),
+        '@daily': i18n.t('ssh:cron.macroDaily', { defaultValue: 'Once a day (0 0 * * *)' }),
+        '@midnight': i18n.t('ssh:cron.macroDaily', { defaultValue: 'Once a day (0 0 * * *)' }),
+        '@hourly': i18n.t('ssh:cron.macroHourly', { defaultValue: 'Once an hour (0 * * * *)' }),
+    }
+    const lower = trimmed.toLowerCase()
+    if (macroMap[lower]) return macroMap[lower]
+
     const parts = trimmed.split(/\s+/)
-    if (parts.length !== 5) return 'Expression needs 5 parts: min hour day month weekday'
+    if (parts.length !== 5) {
+        return i18n.t('ssh:cron.needFiveParts', {
+            defaultValue: 'Expression needs 5 parts: min hour day month weekday',
+        })
+    }
 
     const [min, hour, day, month, week] = parts
 

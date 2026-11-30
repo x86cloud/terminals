@@ -1,11 +1,11 @@
-use crate::db::mysql::manager::quote_ident;
+use crate::db::mysql::types::quote_ident;
 use crate::db::utils::write_csv_string;
 use crate::storage;
 use crate::AppState;
 use chrono::Local;
-use std::fs;
 use std::time::Duration;
 use tauri::{AppHandle, State};
+use tokio::io::{AsyncWriteExt, BufWriter};
 
 #[tauri::command]
 pub async fn mysql_export(
@@ -44,10 +44,6 @@ pub async fn mysql_export_to_file(
         "MySQL 导出至文件 [ServerID={}, DB={}, Mode={}, Table={}]",
         server_id, db_name, mode, table
     ));
-    let content = state
-        .mysql
-        .export(&server_id, &db_name, &mode, &source, &table, &sql_text, limit)
-        .await?;
     let base = if table.trim().is_empty() {
         "query_result"
     } else {
@@ -63,7 +59,23 @@ pub async fn mysql_export_to_file(
         return Ok(String::new());
     };
     let path = file.path().to_string_lossy().to_string();
-    fs::write(&path, content.as_bytes()).map_err(|e| e.to_string())?;
+    let f = tokio::fs::File::create(&path)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut writer = BufWriter::with_capacity(64 * 1024, f);
+    state
+        .mysql
+        .stream_export_to_writer(
+            &server_id,
+            &db_name,
+            &mode,
+            &source,
+            &table,
+            &sql_text,
+            limit,
+            &mut writer,
+        )
+        .await?;
     Ok(path)
 }
 
@@ -110,7 +122,9 @@ pub async fn mysql_import_from_file(
     let Some(file) = picked else {
         return Ok(String::new());
     };
-    let data = fs::read_to_string(file.path()).map_err(|e| e.to_string())?;
+    let data = tokio::fs::read_to_string(file.path())
+        .await
+        .map_err(|e| e.to_string())?;
     state
         .mysql
         .import(&server_id, &db_name, &mode, &table, &data)
@@ -162,7 +176,7 @@ pub async fn mysql_query_csv(
     sql_text: String,
     limit: i64,
 ) -> Result<String, String> {
-    let mut query = sql_text.trim().to_string();
+    let mut query = sql_text.trim().trim_end_matches(';').trim().to_string();
     if limit > 0 && !query.to_uppercase().ends_with("LIMIT") && !query.to_uppercase().contains(" LIMIT ") {
         query = format!("{} LIMIT {}", query, limit);
     }
@@ -246,7 +260,6 @@ pub async fn mysql_backup_to_file(
         "MySQL 执行备份至文件 [ServerID={}, DB={}]",
         server_id, db_name
     ));
-    let content = mysql_backup(state, server_id, db_name.clone()).await?;
     let default_name = format!("{}_backup.sql", db_name);
     let picked = rfd::AsyncFileDialog::new()
         .set_title("备份数据库")
@@ -257,7 +270,67 @@ pub async fn mysql_backup_to_file(
         return Ok(String::new());
     };
     let path = file.path().to_string_lossy().to_string();
-    fs::write(&path, content.as_bytes()).map_err(|e| format!("写入备份文件失败: {}", e))?;
+    let f = tokio::fs::File::create(&path)
+        .await
+        .map_err(|e| format!("写入备份文件失败: {}", e))?;
+    let mut writer = BufWriter::with_capacity(64 * 1024, f);
+
+    let tables = state.mysql.tables(&server_id, &db_name).await?;
+    let header = format!(
+        "-- MySQL Database Backup: `{}`\n-- Backup Date: {}\n\nSET FOREIGN_KEY_CHECKS=0;\n\n",
+        db_name,
+        Local::now().format("%Y-%m-%d %H:%M:%S")
+    );
+    writer
+        .write_all(header.as_bytes())
+        .await
+        .map_err(|e| format!("写入备份文件失败: {}", e))?;
+
+    for t in tables {
+        let mut ddl = String::new();
+        ddl.push_str("-- ----------------------------\n");
+        ddl.push_str(&format!("-- Table structure for `{}`\n", t));
+        ddl.push_str("-- ----------------------------\n");
+        ddl.push_str(&format!("DROP TABLE IF EXISTS {};\n", quote_ident(&t)));
+        let show_create = format!("SHOW CREATE TABLE {}", quote_ident(&t));
+        if let Ok((_cols, drows)) = state.mysql.query_ex(&server_id, &db_name, &show_create).await {
+            if let Some(first) = drows.first() {
+                if let Some(create_sql) = first
+                    .get("Create Table")
+                    .or_else(|| first.get("Create View"))
+                    .and_then(|v| v.as_str())
+                {
+                    ddl.push_str(create_sql);
+                    ddl.push_str(";\n\n");
+                }
+            }
+        }
+        ddl.push_str("-- ----------------------------\n");
+        ddl.push_str(&format!("-- Records of `{}`\n", t));
+        ddl.push_str("-- ----------------------------\n");
+        writer
+            .write_all(ddl.as_bytes())
+            .await
+            .map_err(|e| format!("写入备份文件失败: {}", e))?;
+
+        let _ = state
+            .mysql
+            .stream_export_to_writer(&server_id, &db_name, "sql", "table", &t, "", 0, &mut writer)
+            .await;
+        writer
+            .write_all(b"\n")
+            .await
+            .map_err(|e| format!("写入备份文件失败: {}", e))?;
+    }
+
+    writer
+        .write_all(b"SET FOREIGN_KEY_CHECKS=1;\n")
+        .await
+        .map_err(|e| format!("写入备份文件失败: {}", e))?;
+    writer
+        .flush()
+        .await
+        .map_err(|e| format!("写入备份文件失败: {}", e))?;
     Ok(path)
 }
 

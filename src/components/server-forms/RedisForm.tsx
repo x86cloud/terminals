@@ -141,15 +141,18 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                     },
                     {
                         key: 'security',
-                        label: (
-                            <Space size={6}>
-                                <ShieldCheck size={13} color={form.tls ? 'var(--accent)' : undefined} />
-                                <span style={{ fontSize: 13, fontWeight: form.tls ? 600 : 400 }}>
-                                    {t('server:redis.security')}
-                                </span>
-                                {form.tls && <span style={{ fontSize: 11, color: 'var(--accent)', marginLeft: 4 }}>[{t('server:redis.tlsActive')}]</span>}
-                            </Space>
-                        ),
+                        label: (() => {
+                            const tlsEnabled = !!(form.useTLS ?? (form as any).tls)
+                            return (
+                                <Space size={6}>
+                                    <ShieldCheck size={13} color={tlsEnabled ? 'var(--accent)' : undefined} />
+                                    <span style={{ fontSize: 13, fontWeight: tlsEnabled ? 600 : 400 }}>
+                                        {t('server:redis.security')}
+                                    </span>
+                                    {tlsEnabled && <span style={{ fontSize: 11, color: 'var(--accent)', marginLeft: 4 }}>[{t('server:redis.tlsActive')}]</span>}
+                                </Space>
+                            )
+                        })(),
                         children: (
                             <Space orientation="vertical" size={10} style={{ width: '100%' }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -158,8 +161,8 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                                         <div style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>{t('server:redis.tlsDesc')}</div>
                                     </div>
                                     <Switch
-                                        checked={!!form.tls}
-                                        onChange={(checked) => update({ tls: checked })}
+                                        checked={!!(form.useTLS ?? (form as any).tls)}
+                                        onChange={(checked) => update({ useTLS: checked })}
                                     />
                                 </div>
                                 <div>

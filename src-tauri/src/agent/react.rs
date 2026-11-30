@@ -5,12 +5,82 @@ use crate::core::storage;
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::sync::Arc;
-use std::time::Instant;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
 pub const DEFAULT_MAIN_MAX_TURNS: usize = 40;
 pub const DEFAULT_SUBAGENT_MAX_TURNS: usize = 20;
+
+const COALESCE_FLUSH_INTERVAL: Duration = Duration::from_millis(30);
+const COALESCE_FLUSH_BYTES: usize = 512;
+
+struct ChunkCoalescer<'a> {
+    cfg: &'a ReactRunConfig,
+    turn: usize,
+    content_buf: String,
+    reasoning_buf: String,
+    last_flush: Instant,
+}
+
+impl<'a> ChunkCoalescer<'a> {
+    fn new(cfg: &'a ReactRunConfig, turn: usize) -> Self {
+        Self {
+            cfg,
+            turn,
+            content_buf: String::new(),
+            reasoning_buf: String::new(),
+            last_flush: Instant::now(),
+        }
+    }
+
+    fn push_content(&mut self, chunk: &str) {
+        self.content_buf.push_str(chunk);
+        if self.should_flush() {
+            self.flush();
+        }
+    }
+
+    fn push_reasoning(&mut self, chunk: &str) {
+        self.reasoning_buf.push_str(chunk);
+        if self.should_flush() {
+            self.flush();
+        }
+    }
+
+    fn should_flush(&self) -> bool {
+        self.content_buf.len() + self.reasoning_buf.len() >= COALESCE_FLUSH_BYTES
+            || self.last_flush.elapsed() >= COALESCE_FLUSH_INTERVAL
+    }
+
+    fn flush(&mut self) {
+        if !self.reasoning_buf.is_empty() {
+            let chunk = std::mem::take(&mut self.reasoning_buf);
+            emit_agent_event(
+                self.cfg.app.as_ref(),
+                &self.cfg.conversation_id,
+                &self.cfg.run_id,
+                self.cfg.parent_run_id.as_deref(),
+                &self.cfg.agent_id,
+                "reasoning_chunk",
+                json!({ "turn": self.turn, "chunk": chunk }),
+            );
+        }
+        if !self.content_buf.is_empty() {
+            let chunk = std::mem::take(&mut self.content_buf);
+            emit_agent_event(
+                self.cfg.app.as_ref(),
+                &self.cfg.conversation_id,
+                &self.cfg.run_id,
+                self.cfg.parent_run_id.as_deref(),
+                &self.cfg.agent_id,
+                "content_chunk",
+                json!({ "turn": self.turn, "chunk": chunk }),
+            );
+        }
+        self.last_flush = Instant::now();
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct ReactRunConfig {
@@ -84,6 +154,7 @@ pub async fn run_react_loop(
     );
 
     let loop_res: Result<(), String> = async {
+        let mut completed_normally = false;
         for turn in 1..=max_turns {
             turns_used = turn;
             if cancel.is_cancelled() {
@@ -91,6 +162,7 @@ pub async fn run_react_loop(
             }
 
             let turn_start = Instant::now();
+            let coalescer = Mutex::new(ChunkCoalescer::new(cfg, turn));
             let turn_out = stream_chat_turn(
                 profile,
                 &context_msgs,
@@ -98,29 +170,20 @@ pub async fn run_react_loop(
                 &cancel,
                 &mut in_think_tag,
                 |chunk| {
-                    emit_agent_event(
-                        cfg.app.as_ref(),
-                        &cfg.conversation_id,
-                        &cfg.run_id,
-                        cfg.parent_run_id.as_deref(),
-                        &cfg.agent_id,
-                        "content_chunk",
-                        json!({ "turn": turn, "chunk": chunk }),
-                    );
+                    if let Ok(mut c) = coalescer.lock() {
+                        c.push_content(chunk);
+                    }
                 },
                 |r_chunk| {
-                    emit_agent_event(
-                        cfg.app.as_ref(),
-                        &cfg.conversation_id,
-                        &cfg.run_id,
-                        cfg.parent_run_id.as_deref(),
-                        &cfg.agent_id,
-                        "reasoning_chunk",
-                        json!({ "turn": turn, "chunk": r_chunk }),
-                    );
+                    if let Ok(mut c) = coalescer.lock() {
+                        c.push_reasoning(r_chunk);
+                    }
                 },
             )
             .await?;
+            if let Ok(mut c) = coalescer.lock() {
+                c.flush();
+            }
 
             if !turn_out.reasoning_content.is_empty() {
                 full_reasoning.push_str(&turn_out.reasoning_content);
@@ -147,6 +210,7 @@ pub async fn run_react_loop(
 
             if turn_out.tool_calls.is_empty() {
                 final_content = turn_out.content;
+                completed_normally = true;
                 storage::log_info(format!(
                     "[Agent][ReAct] Run {} completed on turn {}",
                     cfg.run_id, turn
@@ -263,7 +327,7 @@ pub async fn run_react_loop(
                                 data: json!({
                                     "tool": tc.name,
                                     "args": parsed_args,
-                                    "result": if tool_res.ok { tool_res.data.clone() } else { Value::Null },
+                                    "result": tool_res.data.clone(),
                                     "error": tool_res.error.clone(),
                                     "observation": observation,
                                 }),
@@ -298,6 +362,48 @@ pub async fn run_react_loop(
             let results = join_all(futs).await;
             for (tc_id, observation) in results {
                 context_msgs.push(ChatMessage::tool(observation, tc_id));
+            }
+        }
+
+        if !completed_normally && !cancel.is_cancelled() {
+            context_msgs.push(ChatMessage::user(format!(
+                "已达到最大工具调用轮次上限（{} 轮）。请停止调用工具，直接基于目前收集到的结果向用户给出清晰总结与后续建议。",
+                max_turns
+            )));
+            let summary_turn = max_turns + 1;
+            let coalescer = Mutex::new(ChunkCoalescer::new(cfg, summary_turn));
+            if let Ok(summary_out) = stream_chat_turn(
+                profile,
+                &context_msgs,
+                &[],
+                &cancel,
+                &mut in_think_tag,
+                |chunk| {
+                    if let Ok(mut c) = coalescer.lock() {
+                        c.push_content(chunk);
+                    }
+                },
+                |r_chunk| {
+                    if let Ok(mut c) = coalescer.lock() {
+                        c.push_reasoning(r_chunk);
+                    }
+                },
+            )
+            .await
+            {
+                if let Ok(mut c) = coalescer.lock() {
+                    c.flush();
+                }
+                if !summary_out.reasoning_content.is_empty() {
+                    full_reasoning.push_str(&summary_out.reasoning_content);
+                }
+                final_content = summary_out.content;
+            }
+            if final_content.trim().is_empty() {
+                final_content = format!(
+                    "已达到最大推演轮次上限（{} 轮），任务未能完全收敛，请缩小范围或继续追问。",
+                    max_turns
+                );
             }
         }
         Ok(())

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useTransition } from 'react'
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { Button, Input, Switch, Segmented } from 'antd'
 import { Copy, Download } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -13,12 +13,19 @@ type ToolKey = 'md5' | 'timestamp' | 'base64' | 'json'
 function CopyButton({ value }: { value: string }) {
     const { t } = useTranslation(['devtools', 'common'])
     const [copied, setCopied] = useState(false)
+    const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    useEffect(() => {
+        return () => {
+            if (timerRef.current) clearTimeout(timerRef.current)
+        }
+    }, [])
     const onClick = async () => {
         if (!value) return
         try {
             await navigator.clipboard.writeText(value)
             setCopied(true)
-            setTimeout(() => setCopied(false), 1200)
+            if (timerRef.current) clearTimeout(timerRef.current)
+            timerRef.current = setTimeout(() => setCopied(false), 1200)
         } catch {
             /* ignore */
         }
@@ -79,18 +86,21 @@ function fmtDate(d: Date) {
     )
 }
 
-function TimestampTool() {
+function TimestampTool({ panelActive }: { panelActive: boolean }) {
     const { t } = useTranslation(['devtools', 'common'])
     const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000))
     const [nowMs, setNowMs] = useState(() => Date.now())
 
     useEffect(() => {
+        if (!panelActive) return
+        setNowSec(Math.floor(Date.now() / 1000))
+        setNowMs(Date.now())
         const timer = setInterval(() => {
             setNowSec(Math.floor(Date.now() / 1000))
             setNowMs(Date.now())
-        }, 250)
+        }, 1000)
         return () => clearInterval(timer)
-    }, [])
+    }, [panelActive])
 
     const [toDate, setToDate] = useState('')
     const [dateResult, setDateResult] = useState('')
@@ -354,7 +364,7 @@ function JsonTool() {
 }
 
 /* ---------------- 主组件 ---------------- */
-export default function DevTools({ onClose }: { onClose: () => void }) {
+export default function DevTools({ active: panelActive = true, onClose: _onClose }: { active?: boolean; onClose: () => void }) {
     const { t } = useTranslation(['devtools', 'common'])
     const [active, setActive] = useState<ToolKey>('md5')
 
@@ -383,7 +393,7 @@ export default function DevTools({ onClose }: { onClose: () => void }) {
             <div className={dt.devMain}>
                 <div className={dt.devBody}>
                     {active === 'md5' && <Md5Tool />}
-                    {active === 'timestamp' && <TimestampTool />}
+                    {active === 'timestamp' && <TimestampTool panelActive={panelActive} />}
                     {active === 'base64' && <Base64Tool />}
                     {active === 'json' && <JsonTool />}
                 </div>

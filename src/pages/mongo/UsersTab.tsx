@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
     Button,
     Input,
@@ -80,17 +80,22 @@ export default function UsersTab({ session, databases, currentDb }: Props) {
     })
     const [rolesBusy, setRolesBusy] = useState(false)
 
+    const loadReqIdRef = useRef(0)
+
     // 加载用户列表
     const loadUsers = useCallback(async () => {
+        const reqId = ++loadReqIdRef.current
         setLoading(true)
         setError('')
         try {
             const list = await API.mongoUsers(id, selectedDb)
+            if (reqId !== loadReqIdRef.current) return
             setUsers(list || [])
         } catch (e: any) {
+            if (reqId !== loadReqIdRef.current) return
             setError(errorMessage(e))
         } finally {
-            setLoading(false)
+            if (reqId === loadReqIdRef.current) setLoading(false)
         }
     }, [id, selectedDb])
 

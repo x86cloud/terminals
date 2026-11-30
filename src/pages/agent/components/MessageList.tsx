@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Button } from 'antd'
 import { AlertCircle, ArrowDown, Bot, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -71,15 +71,93 @@ function splitTurnItems(turn: ChatTurn) {
 interface Props {
     turns: ChatTurn[]
     streaming: boolean
+    active?: boolean
     onSelectStarter: (prompt: string) => void
     onRespondApproval: (approvalId: string, decision: ApprovalDecision) => Promise<void>
     onRespondAskUser: (askId: string, answers: Record<string, any>) => Promise<void>
     onRetryTurn: (turnId: string) => void
 }
 
+const MemoUserMessage = React.memo(UserMessage)
+
+const AssistantTurnRow = React.memo(function AssistantTurnRow({
+    turn,
+    userQuestion,
+    globalStreaming,
+    active,
+    onRespondApproval,
+    onRespondAskUser,
+    onRetryTurn,
+}: {
+    turn: ChatTurn
+    userQuestion: string
+    globalStreaming: boolean
+    active: boolean
+    onRespondApproval: (approvalId: string, decision: ApprovalDecision) => Promise<void>
+    onRespondAskUser: (askId: string, answers: Record<string, any>) => Promise<void>
+    onRetryTurn: (turnId: string) => void
+}) {
+    const { t } = useTranslation('agent')
+    const copyContent =
+        turn.content ||
+        [...turn.items].reverse().find((it) => it.kind === 'content')?.text ||
+        ''
+
+    const { processItems, pendingItems, finalContent, isContentStreaming } = splitTurnItems(turn)
+
+    return (
+        <div className={s.assistantRow}>
+            {processItems.length > 0 && (
+                <ProcessAccordion
+                    items={processItems}
+                    streaming={turn.streaming}
+                    active={active}
+                    onRespondApproval={onRespondApproval}
+                    onRespondAskUser={onRespondAskUser}
+                />
+            )}
+
+            {pendingItems.map((item) => (
+                <TimelineItemView
+                    key={item.id}
+                    item={item}
+                    active={active}
+                    onRespondApproval={onRespondApproval}
+                    onRespondAskUser={onRespondAskUser}
+                />
+            ))}
+
+            {finalContent ? (
+                <AssistantMarkdown content={finalContent} streaming={isContentStreaming} />
+            ) : turn.streaming && processItems.length === 0 ? (
+                <div className={s.toolLineHead} style={{ cursor: 'default' }}>
+                    <Loader2 size={13} className={s.spin} />
+                    <span>{t('stream.planning')}</span>
+                </div>
+            ) : null}
+
+            {turn.error && (
+                <div className={s.turnError}>
+                    <AlertCircle size={14} style={{ flexShrink: 0 }} />
+                    <span>{turn.error}</span>
+                </div>
+            )}
+
+            {!turn.streaming && (
+                <MessageActions
+                    content={copyContent}
+                    userQuestion={userQuestion}
+                    onRetry={!globalStreaming ? () => onRetryTurn(turn.id) : undefined}
+                />
+            )}
+        </div>
+    )
+})
+
 export default function MessageList({
     turns,
     streaming,
+    active = true,
     onSelectStarter,
     onRespondApproval,
     onRespondAskUser,
@@ -129,7 +207,7 @@ export default function MessageList({
                 <div className={s.streamInner}>
                         {turns.map((turn, idx) => {
                             if (turn.role === 'user') {
-                                return <UserMessage key={turn.id} content={turn.content} />
+                                return <MemoUserMessage key={turn.id} content={turn.content} />
                             }
                             let userQuestion = ''
                             for (let j = idx - 1; j >= 0; j--) {
@@ -138,65 +216,17 @@ export default function MessageList({
                                     break
                                 }
                             }
-                            const copyContent =
-                                turn.content ||
-                                [...turn.items]
-                                    .reverse()
-                                    .find((it) => it.kind === 'content')?.text ||
-                                ''
-
-                            const { processItems, pendingItems, finalContent, isContentStreaming } =
-                                splitTurnItems(turn)
-
                             return (
-                                <div key={turn.id} className={s.assistantRow}>
-                                    {processItems.length > 0 && (
-                                        <ProcessAccordion
-                                            items={processItems}
-                                            streaming={turn.streaming}
-                                            onRespondApproval={onRespondApproval}
-                                            onRespondAskUser={onRespondAskUser}
-                                        />
-                                    )}
-
-                                    {pendingItems.map((item) => (
-                                        <TimelineItemView
-                                            key={item.id}
-                                            item={item}
-                                            onRespondApproval={onRespondApproval}
-                                            onRespondAskUser={onRespondAskUser}
-                                        />
-                                    ))}
-
-                                    {finalContent ? (
-                                        <AssistantMarkdown
-                                            content={finalContent}
-                                            streaming={isContentStreaming}
-                                        />
-                                    ) : turn.streaming && processItems.length === 0 ? (
-                                        <div className={s.toolLineHead} style={{ cursor: 'default' }}>
-                                            <Loader2 size={13} className={s.spin} />
-                                            <span>{t('stream.planning')}</span>
-                                        </div>
-                                    ) : null}
-
-                                    {turn.error && (
-                                        <div className={s.turnError}>
-                                            <AlertCircle size={14} style={{ flexShrink: 0 }} />
-                                            <span>{turn.error}</span>
-                                        </div>
-                                    )}
-
-                                    {!turn.streaming && (
-                                        <MessageActions
-                                            content={copyContent}
-                                            userQuestion={userQuestion}
-                                            onRetry={
-                                                !streaming ? () => onRetryTurn(turn.id) : undefined
-                                            }
-                                        />
-                                    )}
-                                </div>
+                                <AssistantTurnRow
+                                    key={turn.id}
+                                    turn={turn}
+                                    userQuestion={userQuestion}
+                                    globalStreaming={streaming}
+                                    active={active}
+                                    onRespondApproval={onRespondApproval}
+                                    onRespondAskUser={onRespondAskUser}
+                                    onRetryTurn={onRetryTurn}
+                                />
                             )
                         })}
 

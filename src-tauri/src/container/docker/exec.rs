@@ -16,6 +16,7 @@ pub struct DockerExecSession {
     pub container_id: String,
     pub exec_id: String,
     pub(crate) input: Arc<Mutex<Option<Pin<Box<dyn tokio::io::AsyncWrite + Send>>>>>,
+    pub(crate) task_abort: std::sync::Mutex<Option<tokio::task::AbortHandle>>,
 }
 
 impl DockerExecSession {
@@ -33,6 +34,11 @@ impl DockerExecSession {
     }
 
     pub async fn close(&self) {
+        if let Ok(mut t) = self.task_abort.lock() {
+            if let Some(handle) = t.take() {
+                handle.abort();
+            }
+        }
         let mut guard = self.input.lock().await;
         if let Some(mut w) = guard.take() {
             let _ = w.shutdown().await;
@@ -104,6 +110,7 @@ impl DockerManager {
             container_id: container_id.to_string(),
             exec_id: created.id,
             input: Arc::new(Mutex::new(Some(input))),
+            task_abort: std::sync::Mutex::new(None),
         });
 
         self.exec_sessions
@@ -113,8 +120,9 @@ impl DockerManager {
 
         let sessions_ref = self.exec_sessions.clone();
         let sid_clone = session_id.clone();
+        let session_for_task = session.clone();
 
-        tokio::spawn(async move {
+        let join_handle = tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(50)).await;
             let data_event = format!("docker:terminal:data:{}", sid_clone);
             let closed_event = format!("docker:terminal:closed:{}", sid_clone);
@@ -132,10 +140,17 @@ impl DockerManager {
                 }
             }
 
-            session.close().await;
+            if let Ok(mut t) = session_for_task.task_abort.lock() {
+                t.take();
+            }
+            session_for_task.close().await;
             sessions_ref.write().await.remove(&sid_clone);
             let _ = app.emit(&closed_event, "容器会话已退出".to_string());
         });
+
+        if let Ok(mut t) = session.task_abort.lock() {
+            *t = Some(join_handle.abort_handle());
+        }
 
         Ok(session_id)
     }

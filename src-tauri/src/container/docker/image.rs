@@ -3,7 +3,6 @@ use crate::container::docker::types::DockerImageInfo;
 use crate::container::docker::utils::{format_bytes, i64_field, str_field, str_map_field};
 use crate::AppState;
 use futures_util::StreamExt;
-use serde_json::Value;
 use tauri::{AppHandle, State};
 use tokio::io::AsyncWriteExt;
 
@@ -139,11 +138,13 @@ impl DockerClient {
     }
 
     pub async fn load_image(&self, src_path: &str, quiet: bool) -> Result<String, String> {
-        let bytes = tokio::fs::read(src_path)
+        let file = tokio::fs::File::open(src_path)
             .await
             .map_err(|e| format!("打开镜像文件失败 ({}): {}", src_path, e))?;
+        let reader_stream = tokio_util::io::ReaderStream::new(file)
+            .filter_map(|res| std::future::ready(res.ok()));
         let opts = bollard::image::ImportImageOptions { quiet };
-        let mut stream = self.cli.import_image(opts, bytes.into(), None);
+        let mut stream = self.cli.import_image_stream(opts, reader_stream, None);
         let mut out = String::new();
         while let Some(item) = stream.next().await {
             match item {
@@ -170,12 +171,9 @@ impl DockerClient {
 pub async fn docker_list_images(
     state: State<'_, AppState>,
     id: String,
-) -> Result<Vec<Value>, String> {
+) -> Result<Vec<DockerImageInfo>, String> {
     let cli = state.docker.get_client(&id).await?;
-    let list = cli.list_images().await?;
-    list.into_iter()
-        .map(|img| serde_json::to_value(img).map_err(|e| e.to_string()))
-        .collect()
+    cli.list_images().await
 }
 
 #[tauri::command]

@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef } from 'react'
+import React, { useState, useCallback, useRef, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronRight, Loader2 } from 'lucide-react'
 import { TreeNodeData, TreeProps } from './types'
@@ -115,9 +115,11 @@ function TreeNodeItem({
 
     // 记录该节点是否曾经被展开过：初次展开前不挂载子节点，展开后折叠时保持挂载以完成收起动画
     const [hasEverExpanded, setHasEverExpanded] = useState(isExpanded)
-    if (isExpanded && !hasEverExpanded) {
-        setHasEverExpanded(true)
-    }
+    useEffect(() => {
+        if (isExpanded && !hasEverExpanded) {
+            setHasEverExpanded(true)
+        }
+    }, [isExpanded, hasEverExpanded])
 
     return (
         <div className={s.nodeWrapper}>
@@ -279,6 +281,15 @@ export default function Tree({
 
     const dragNodeRef = useRef<TreeNodeData | null>(null)
     const hoverExpandTimerRef = useRef<{ key: string; timer: any } | null>(null)
+
+    useEffect(() => {
+        return () => {
+            if (hoverExpandTimerRef.current) {
+                clearTimeout(hoverExpandTimerRef.current.timer)
+                hoverExpandTimerRef.current = null
+            }
+        }
+    }, [])
 
     const resetDragState = useCallback(() => {
         setDragNodeKey(null)

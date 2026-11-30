@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { Button, Segmented, Space, Tooltip, Tag, Modal, Input, App } from 'antd'
 import { Sparkles, Minimize2, Copy, Save, Plus, Check, AlertCircle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -29,6 +29,12 @@ export default function StringViewer({ session, selected, value, onReload, flash
     const [appendModal, setAppendModal] = useState(false)
     const [appendVal, setAppendVal] = useState('')
     const [copied, setCopied] = useState(false)
+    const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const [jsonStatus, setJsonStatus] = useState<{ valid: boolean; error: string | null } | null>(null)
+
+    useEffect(() => () => {
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+    }, [])
 
     useEffect(() => {
         const nextVal = typeof value.value === 'string' ? value.value : String(value.value ?? '')
@@ -40,16 +46,22 @@ export default function StringViewer({ session, selected, value, onReload, flash
 
     const isDirty = content !== rawVal
 
-    // JSON Validation
-    const jsonStatus = (() => {
-        if (!content.trim()) return null
-        try {
-            JSON.parse(content)
-            return { valid: true, error: null }
-        } catch (e: any) {
-            return { valid: false, error: e?.message || t('viewers.string.syntaxError') }
+    // Debounced JSON Validation
+    useEffect(() => {
+        if (!content.trim()) {
+            setJsonStatus(null)
+            return
         }
-    })()
+        const timer = setTimeout(() => {
+            try {
+                JSON.parse(content)
+                setJsonStatus({ valid: true, error: null })
+            } catch (e: any) {
+                setJsonStatus({ valid: false, error: e?.message || t('viewers.string.syntaxError') })
+            }
+        }, 200)
+        return () => clearTimeout(timer)
+    }, [content, t])
 
     const beautifyJson = () => {
         try {
@@ -77,7 +89,8 @@ export default function StringViewer({ session, selected, value, onReload, flash
         try {
             await navigator.clipboard.writeText(content)
             setCopied(true)
-            setTimeout(() => setCopied(false), 2000)
+            if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+            copyTimerRef.current = setTimeout(() => setCopied(false), 2000)
             message.success(t('viewers.string.copiedSuccess'))
         } catch {
             message.error(t('viewers.string.copyFail'))
@@ -111,17 +124,27 @@ export default function StringViewer({ session, selected, value, onReload, flash
         }
     }
 
-    // Base64 representation
-    const base64Content = (() => {
+    // Base64 representation (only computed when format === 'base64')
+    const base64Content = useMemo(() => {
+        if (format !== 'base64') return ''
         try {
             return stringToBase64(content)
         } catch {
             return t('viewers.string.cannotBase64')
         }
-    })()
+    }, [format, content, t])
+
+    const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+            e.preventDefault()
+            if (isDirty && !saving) {
+                void handleSave()
+            }
+        }
+    }
 
     return (
-        <div className={s.viewerContainer}>
+        <div className={s.viewerContainer} onKeyDown={handleKeyDown}>
             <div className={s.viewerToolbar}>
                 <div className={s.toolbarLeft}>
                     <Segmented

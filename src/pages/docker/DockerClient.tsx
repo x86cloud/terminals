@@ -9,9 +9,8 @@ import {
     RefreshCw,
     Sliders,
 } from 'lucide-react'
-import { API } from '@/api'
+import { API, subscribe } from '@/api'
 import type { DockerSessionInfo, DockerOverview } from '@/types'
-import { useSession } from '@/contexts/SessionContext'
 import { useTranslation } from 'react-i18next'
 import ClientIcon from '@/components/ClientIcon'
 import OverviewTab from './OverviewTab'
@@ -25,15 +24,15 @@ import s from './DockerClient.module.less'
 interface Props {
     session: DockerSessionInfo
     onClose?: () => void
+    active?: boolean
 }
 
 type TabKey = 'overview' | 'compose' | 'containers' | 'images' | 'volumes' | 'networks'
 
-export default function DockerClient({ session, onClose }: Props) {
+export default function DockerClient({ session, onClose, active = true }: Props) {
     const { t } = useTranslation(['docker', 'common'])
     const { message } = App.useApp()
-    const { activeTarget } = useSession()
-    const isActive = activeTarget?.kind === 'docker' && activeTarget.id === session.id
+    const isActive = active
 
     const [activeTab, setActiveTab] = useState<TabKey>('overview')
     const [mountedTabs, setMountedTabs] = useState<Set<TabKey>>(() => new Set(['overview']))
@@ -50,6 +49,11 @@ export default function DockerClient({ session, onClose }: Props) {
     const [loading, setLoading] = useState(false)
     const [pingLatency, setPingLatency] = useState<number | null>(null)
     const timerRef = useRef<any>(null)
+    const activeTabRef = useRef<TabKey>(activeTab)
+    activeTabRef.current = activeTab
+    const isActiveRef = useRef<boolean>(isActive)
+    isActiveRef.current = isActive
+    const dirtyRef = useRef<boolean>(false)
 
     const selectTab = (tab: TabKey) => {
         setActiveTab(tab)
@@ -80,17 +84,23 @@ export default function DockerClient({ session, onClose }: Props) {
 
     const handleGlobalRefresh = () => {
         void fetchOverview(false)
-        if (activeTab !== 'overview') {
+        const curTab = activeTabRef.current
+        if (curTab !== 'overview') {
             setRefreshCounters((prev) => ({
                 ...prev,
-                [activeTab]: prev[activeTab] + 1,
+                [curTab]: prev[curTab] + 1,
             }))
         }
     }
 
     useEffect(() => {
         if (!isActive) return
-        fetchOverview()
+        if (dirtyRef.current) {
+            dirtyRef.current = false
+            handleGlobalRefresh()
+        } else {
+            void fetchOverview()
+        }
         timerRef.current = setInterval(() => {
             fetchOverview(true)
         }, 15000)
@@ -100,20 +110,16 @@ export default function DockerClient({ session, onClose }: Props) {
     }, [session.serverId, isActive])
 
     useEffect(() => {
-        let unlisten: (() => void) | undefined
-        import('@tauri-apps/api/event').then(({ listen }) => {
-            listen<{ serverId?: string }>('docker:mutate', (event) => {
-                if (!event.payload?.serverId || event.payload.serverId === session.serverId) {
-                    handleGlobalRefresh()
+        return subscribe('docker:mutate', (payload: { serverId?: string } | undefined) => {
+            if (!payload?.serverId || payload.serverId === session.serverId) {
+                if (!isActiveRef.current) {
+                    dirtyRef.current = true
+                    return
                 }
-            }).then((u) => {
-                unlisten = u
-            })
+                handleGlobalRefresh()
+            }
         })
-        return () => {
-            unlisten?.()
-        }
-    }, [session.serverId, activeTab])
+    }, [session.serverId])
 
     const handleRunImage = (imageName: string) => {
         setPendingRunImage({ image: imageName, nonce: Date.now() })

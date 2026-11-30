@@ -121,10 +121,13 @@ export function base64ToBytes(b64: string): Uint8Array {
 
 export function bytesToBase64(buffer: ArrayBuffer): string {
     const bytes = new Uint8Array(buffer)
+    if (typeof (bytes as any).toBase64 === 'function') {
+        return (bytes as any).toBase64()
+    }
     let binary = ''
     const chunk = 0x8000
     for (let i = 0; i < bytes.length; i += chunk) {
-        binary += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + chunk)) as any)
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk) as unknown as number[])
     }
     return btoa(binary)
 }
@@ -153,35 +156,3 @@ export function base64ToString(b64: string): string {
 
 export const toBase64 = stringToBase64
 export const fromBase64 = base64ToString
-
-// w 访问 Wails runtime（对话框等）
-export const w: any = (window as any).runtime || (window as any).go?.runtime
-
-import i18n from '@/i18n'
-
-// openFileDialog 弹出打开文件对话框，返回选中的文件路径（取消则返回 null）
-export async function openFileDialog(title: string, filters?: { displayName: string; pattern: string }[]): Promise<string | null> {
-    if (!w) {
-        throw new Error(i18n.t('common:unsupportedFileDialog', '当前环境不支持文件对话框'))
-    }
-    const opts: any = { Title: title }
-    if (filters && filters.length) {
-        opts.Filters = filters.map((f) => [f.displayName, f.pattern])
-    }
-    const fn = w.OpenFileDialog || (w.Window && w.Window.OpenFileDialog)
-    if (!fn) throw new Error(i18n.t('common:unsupportedFileDialog', '当前环境不支持文件对话框'))
-    const path = await fn(opts)
-    return path || null
-}
-
-// saveFileDialog 弹出保存文件对话框，返回目标路径（取消则返回 null）
-export async function saveFileDialog(title: string, defaultName: string): Promise<string | null> {
-    if (!w) {
-        throw new Error(i18n.t('common:unsupportedFileDialog', '当前环境不支持文件对话框'))
-    }
-    const opts: any = { Title: title, DefaultFilename: defaultName }
-    const fn = w.SaveFileDialog || (w.Window && w.Window.SaveFileDialog)
-    if (!fn) throw new Error(i18n.t('common:unsupportedFileDialog', '当前环境不支持文件对话框'))
-    const path = await fn(opts)
-    return path || null
-}

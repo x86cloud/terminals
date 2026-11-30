@@ -30,14 +30,17 @@ export default function IoModal(props: {
     const [mode, setMode] = useState<'sql' | 'csv' | 'json'>('sql')
     const [source, setSource] = useState<'table' | 'query'>('table')
     const [tableName, setTableName] = useState(table)
+    const [customSql, setCustomSql] = useState(
+        sqlText || (table ? `SELECT * FROM \`${table.replace(/`/g, '``')}\` LIMIT 100;` : '')
+    )
     const [limit, setLimit] = useState(0)
 
-    const canExport = source === 'table' ? tableName.trim() !== '' : sqlText.trim() !== ''
+    const canExport = source === 'table' ? tableName.trim() !== '' : customSql.trim() !== ''
     const canImport = mode === 'sql' ? true : tableName.trim() !== ''
 
     const handleOk = () => {
         if (kind === 'export') {
-            onExport({ mode, source, table: tableName.trim(), sqlText, limit })
+            onExport({ mode, source, table: tableName.trim(), sqlText: customSql, limit })
         } else {
             onImport({ mode, table: tableName.trim() })
         }
@@ -93,7 +96,13 @@ export default function IoModal(props: {
                         ) : (
                             <div>
                                 <label style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6, display: 'block' }}>{t('db:io.querySql')}</label>
-                                <Input.TextArea value={sqlText} readOnly rows={4} style={{ fontFamily: 'monospace', fontSize: 12 }} />
+                                <Input.TextArea
+                                    value={customSql}
+                                    onChange={(e) => setCustomSql(e.target.value)}
+                                    rows={4}
+                                    style={{ fontFamily: 'monospace', fontSize: 12 }}
+                                    placeholder="SELECT * FROM ..."
+                                />
                             </div>
                         )}
                         <div>

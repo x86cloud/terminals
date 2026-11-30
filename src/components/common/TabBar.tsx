@@ -59,6 +59,23 @@ export default function TabBar({
         readyToDetach: boolean
     } | null>(null)
     const suppressClickKeyRef = useRef<string | null>(null)
+    const dragCleanupRef = useRef<(() => void) | null>(null)
+
+    useEffect(() => {
+        return () => {
+            dragCleanupRef.current?.()
+            dragCleanupRef.current = null
+        }
+    }, [])
+
+    useEffect(() => {
+        const activeKeys = new Set(items.map((it) => it.key))
+        for (const k of Object.keys(tabRefs.current)) {
+            if (!activeKeys.has(k)) {
+                delete tabRefs.current[k]
+            }
+        }
+    }, [items])
 
     // 监听容器大小和内容宽度以检测是否溢出
     useEffect(() => {
@@ -227,9 +244,16 @@ export default function TabBar({
             })
         }
 
-        const onMouseUp = (ev: MouseEvent) => {
+        const cleanup = () => {
             window.removeEventListener('mousemove', onMouseMove)
             window.removeEventListener('mouseup', onMouseUp)
+            if (dragCleanupRef.current === cleanup) {
+                dragCleanupRef.current = null
+            }
+        }
+
+        const onMouseUp = (ev: MouseEvent) => {
+            cleanup()
             setDragPreview(null)
             if (dragging && canDetach) {
                 onDetach(item.key, { screenX: ev.screenX, screenY: ev.screenY })
@@ -243,6 +267,8 @@ export default function TabBar({
             }
         }
 
+        dragCleanupRef.current?.()
+        dragCleanupRef.current = cleanup
         window.addEventListener('mousemove', onMouseMove)
         window.addEventListener('mouseup', onMouseUp)
     }

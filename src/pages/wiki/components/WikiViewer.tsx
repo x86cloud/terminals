@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, Popconfirm, message } from 'antd'
 import { BookOpen, Edit3, Eye, Lock, Save, Trash2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -15,16 +15,36 @@ interface Props {
 
 const PROTECTED_ROOTS = new Set(['index.md', 'log.md', 'SCHEMA.md'])
 
+function stripFrontmatter(raw: string): string {
+    return raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '')
+}
+
 export default function WikiViewer({ page, onSave, onDelete, onWikiLinkClick }: Props) {
     const { t } = useTranslation(['wiki', 'common'])
-    const [editing, setEditing] = useState(false)
+    const [mode, setMode] = useState<'view' | 'edit' | 'preview'>('view')
     const [draft, setDraft] = useState('')
     const [saving, setSaving] = useState(false)
+    const lastRelPathRef = useRef<string | null>(null)
+    const lastContentRef = useRef<string>('')
 
     useEffect(() => {
-        setEditing(false)
-        setDraft(page?.content || '')
-    }, [page?.relPath, page?.content])
+        const nextPath = page?.relPath ?? null
+        const nextContent = page?.content ?? ''
+        if (nextPath !== lastRelPathRef.current) {
+            lastRelPathRef.current = nextPath
+            lastContentRef.current = nextContent
+            setMode('view')
+            setDraft(nextContent)
+            return
+        }
+        if (nextContent !== lastContentRef.current) {
+            const wasDirty = draft !== lastContentRef.current
+            lastContentRef.current = nextContent
+            if (mode === 'view' || !wasDirty) {
+                setDraft(nextContent)
+            }
+        }
+    }, [page?.relPath, page?.content, mode, draft])
 
     if (!page) {
         return (
@@ -50,7 +70,7 @@ export default function WikiViewer({ page, onSave, onDelete, onWikiLinkClick }: 
         setSaving(true)
         try {
             await onSave(page.relPath, draft)
-            setEditing(false)
+            setMode('view')
             message.success(t('wiki:actions.saveSuccess'))
         } catch (err) {
             message.error(typeof err === 'string' ? err : String(err))
@@ -68,20 +88,20 @@ export default function WikiViewer({ page, onSave, onDelete, onWikiLinkClick }: 
                 </div>
 
                 <div className={s.viewerActions}>
-                    {canEdit && !editing && (
+                    {canEdit && mode === 'view' && (
                         <Button
                             size="small"
                             icon={<Edit3 size={12} />}
                             onClick={() => {
                                 setDraft(page.content)
-                                setEditing(true)
+                                setMode('edit')
                             }}
                         >
                             {t('wiki:actions.edit')}
                         </Button>
                     )}
 
-                    {canEdit && editing && (
+                    {canEdit && mode !== 'view' && (
                         <>
                             <Button
                                 size="small"
@@ -97,19 +117,30 @@ export default function WikiViewer({ page, onSave, onDelete, onWikiLinkClick }: 
                                 icon={<X size={12} />}
                                 onClick={() => {
                                     setDraft(page.content)
-                                    setEditing(false)
+                                    setMode('view')
                                 }}
                             >
                                 {t('wiki:actions.cancelEdit')}
                             </Button>
-                            <Button
-                                size="small"
-                                type="text"
-                                icon={<Eye size={12} />}
-                                onClick={() => setEditing(false)}
-                            >
-                                {t('wiki:actions.preview')}
-                            </Button>
+                            {mode === 'edit' ? (
+                                <Button
+                                    size="small"
+                                    type="text"
+                                    icon={<Eye size={12} />}
+                                    onClick={() => setMode('preview')}
+                                >
+                                    {t('wiki:actions.preview')}
+                                </Button>
+                            ) : (
+                                <Button
+                                    size="small"
+                                    type="text"
+                                    icon={<Edit3 size={12} />}
+                                    onClick={() => setMode('edit')}
+                                >
+                                    {t('wiki:actions.edit')}
+                                </Button>
+                            )}
                         </>
                     )}
 
@@ -133,7 +164,7 @@ export default function WikiViewer({ page, onSave, onDelete, onWikiLinkClick }: 
                 </div>
             )}
 
-            {editing ? (
+            {mode === 'edit' ? (
                 <div className={s.editorWrap}>
                     <textarea
                         className={s.editorTextarea}
@@ -151,7 +182,7 @@ export default function WikiViewer({ page, onSave, onDelete, onWikiLinkClick }: 
                 <div className={s.viewerScroll}>
                     <div className={s.viewerInner}>
                         <MarkdownViewer
-                            content={page.body}
+                            content={mode === 'preview' ? stripFrontmatter(draft) : page.body}
                             className={s.markdownProse}
                             onWikiLinkClick={onWikiLinkClick}
                         />

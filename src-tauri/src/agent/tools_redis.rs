@@ -85,11 +85,22 @@ impl AgentTool for RedisCommandTool {
             return ToolResult::err(e);
         }
 
+        if ctx.cancel.is_cancelled() {
+            return ToolResult::err("Redis 命令执行已取消");
+        }
+
         let entry = match self.redis.get(&self.server_id).await {
             Ok(e) => e,
             Err(e) => return ToolResult::err(e),
         };
-        match entry.exec_cmd(&cmd).await {
+        let exec_res = tokio::select! {
+            _ = ctx.cancel.cancelled() => return ToolResult::err("Redis 命令执行已取消"),
+            res = tokio::time::timeout(std::time::Duration::from_secs(30), entry.exec_cmd(&cmd)) => match res {
+                Ok(inner) => inner,
+                Err(_) => return ToolResult::err("Redis command timed out after 30s"),
+            },
+        };
+        match exec_res {
             Ok(val) => {
                 let formatted = format_redis_result(&val);
                 let (clipped, truncated) = truncate_head_tail(&formatted, 16_000);

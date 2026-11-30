@@ -66,20 +66,62 @@ impl Store {
         srv.private_key = self.box_cipher.decrypt(&srv.private_key);
         srv.mongo_uri = self.box_cipher.decrypt(&srv.mongo_uri);
         srv.mongo_tls_client_key = self.box_cipher.decrypt(&srv.mongo_tls_client_key);
+        srv.mysql_ssh_password = self.box_cipher.decrypt(&srv.mysql_ssh_password);
+        srv.mysql_ssh_passphrase = self.box_cipher.decrypt(&srv.mysql_ssh_passphrase);
+        srv.mysql_ssh_key_data = self.box_cipher.decrypt(&srv.mysql_ssh_key_data);
         srv.postgres_ssh_password = self.box_cipher.decrypt(&srv.postgres_ssh_password);
         srv.postgres_ssh_passphrase = self.box_cipher.decrypt(&srv.postgres_ssh_passphrase);
         srv.postgres_ssh_key_data = self.box_cipher.decrypt(&srv.postgres_ssh_key_data);
+        srv.docker_ssh_password = self.box_cipher.decrypt(&srv.docker_ssh_password);
+        srv.docker_ssh_key_data = self.box_cipher.decrypt(&srv.docker_ssh_key_data);
+        srv.docker_ssh_passphrase = self.box_cipher.decrypt(&srv.docker_ssh_passphrase);
+        srv.docker_tls_client_key = self.box_cipher.decrypt(&srv.docker_tls_client_key);
+        srv.k8s_bearer_token = self.box_cipher.decrypt(&srv.k8s_bearer_token);
+        srv.k8s_key_data = self.box_cipher.decrypt(&srv.k8s_key_data);
+        srv.k8s_kubeconfig_data = self.box_cipher.decrypt(&srv.k8s_kubeconfig_data);
+        srv.k8s_ssh_password = self.box_cipher.decrypt(&srv.k8s_ssh_password);
+        srv.k8s_ssh_key_data = self.box_cipher.decrypt(&srv.k8s_ssh_key_data);
+        srv.k8s_ssh_passphrase = self.box_cipher.decrypt(&srv.k8s_ssh_passphrase);
+        srv.mqtt_client_key = self.box_cipher.decrypt(&srv.mqtt_client_key);
     }
 
-    fn encrypt_server(&self, srv: &mut ServerConfig) {
-        srv.password = self.box_cipher.encrypt(&srv.password);
-        srv.passphrase = self.box_cipher.encrypt(&srv.passphrase);
-        srv.private_key = self.box_cipher.encrypt(&srv.private_key);
-        srv.mongo_uri = self.box_cipher.encrypt(&srv.mongo_uri);
-        srv.mongo_tls_client_key = self.box_cipher.encrypt(&srv.mongo_tls_client_key);
-        srv.postgres_ssh_password = self.box_cipher.encrypt(&srv.postgres_ssh_password);
-        srv.postgres_ssh_passphrase = self.box_cipher.encrypt(&srv.postgres_ssh_passphrase);
-        srv.postgres_ssh_key_data = self.box_cipher.encrypt(&srv.postgres_ssh_key_data);
+    fn encrypt_server(&self, srv: &mut ServerConfig) -> Result<(), String> {
+        srv.password = self.box_cipher.encrypt(&srv.password)?;
+        srv.passphrase = self.box_cipher.encrypt(&srv.passphrase)?;
+        srv.private_key = self.box_cipher.encrypt(&srv.private_key)?;
+        srv.mongo_uri = self.box_cipher.encrypt(&srv.mongo_uri)?;
+        srv.mongo_tls_client_key = self.box_cipher.encrypt(&srv.mongo_tls_client_key)?;
+        srv.mysql_ssh_password = self.box_cipher.encrypt(&srv.mysql_ssh_password)?;
+        srv.mysql_ssh_passphrase = self.box_cipher.encrypt(&srv.mysql_ssh_passphrase)?;
+        srv.mysql_ssh_key_data = self.box_cipher.encrypt(&srv.mysql_ssh_key_data)?;
+        srv.postgres_ssh_password = self.box_cipher.encrypt(&srv.postgres_ssh_password)?;
+        srv.postgres_ssh_passphrase = self.box_cipher.encrypt(&srv.postgres_ssh_passphrase)?;
+        srv.postgres_ssh_key_data = self.box_cipher.encrypt(&srv.postgres_ssh_key_data)?;
+        srv.docker_ssh_password = self.box_cipher.encrypt(&srv.docker_ssh_password)?;
+        srv.docker_ssh_key_data = self.box_cipher.encrypt(&srv.docker_ssh_key_data)?;
+        srv.docker_ssh_passphrase = self.box_cipher.encrypt(&srv.docker_ssh_passphrase)?;
+        srv.docker_tls_client_key = self.box_cipher.encrypt(&srv.docker_tls_client_key)?;
+        srv.k8s_bearer_token = self.box_cipher.encrypt(&srv.k8s_bearer_token)?;
+        srv.k8s_key_data = self.box_cipher.encrypt(&srv.k8s_key_data)?;
+        srv.k8s_kubeconfig_data = self.box_cipher.encrypt(&srv.k8s_kubeconfig_data)?;
+        srv.k8s_ssh_password = self.box_cipher.encrypt(&srv.k8s_ssh_password)?;
+        srv.k8s_ssh_key_data = self.box_cipher.encrypt(&srv.k8s_ssh_key_data)?;
+        srv.k8s_ssh_passphrase = self.box_cipher.encrypt(&srv.k8s_ssh_passphrase)?;
+        srv.mqtt_client_key = self.box_cipher.encrypt(&srv.mqtt_client_key)?;
+        Ok(())
+    }
+
+    fn decrypt_compose_record(&self, rec: &mut DockerComposeRecord) {
+        for v in rec.env_vars.values_mut() {
+            *v = self.box_cipher.decrypt(v);
+        }
+    }
+
+    fn encrypt_compose_record(&self, rec: &mut DockerComposeRecord) -> Result<(), String> {
+        for v in rec.env_vars.values_mut() {
+            *v = self.box_cipher.encrypt(v)?;
+        }
+        Ok(())
     }
 
     fn decrypt_settings(&self, settings: &mut AppSettings) {
@@ -89,40 +131,62 @@ impl Store {
         }
     }
 
-    fn encrypt_settings(&self, settings: &mut AppSettings) {
-        settings.ai_api_key = self.box_cipher.encrypt(&settings.ai_api_key);
+    fn encrypt_settings(&self, settings: &mut AppSettings) -> Result<(), String> {
+        settings.ai_api_key = self.box_cipher.encrypt(&settings.ai_api_key)?;
         for m in &mut settings.ai_models {
-            m.api_key = self.box_cipher.encrypt(&m.api_key);
+            m.api_key = self.box_cipher.encrypt(&m.api_key)?;
         }
+        Ok(())
     }
 
     fn load(&self) -> Result<(), String> {
         let mut guard = self.inner.write().map_err(|e| e.to_string())?;
-        if let Ok(data) = fs::read(&self.file) {
-            if let Ok(mut wrapper) = serde_json::from_slice::<ServersFileWrapper>(&data) {
-                for s in &mut wrapper.servers {
-                    self.decrypt_server(s);
-                }
-                self.decrypt_settings(&mut wrapper.settings);
-                guard.servers = wrapper.servers;
-                guard.groups = wrapper.groups;
-                if wrapper.settings.theme_mode.is_empty() {
-                    guard.settings = AppSettings::default();
-                } else {
-                    if wrapper.settings.tab_window_close_action.is_empty() {
-                        wrapper.settings.tab_window_close_action = "restore".to_string();
+        match fs::read(&self.file) {
+            Ok(data) => {
+                if let Ok(mut wrapper) = serde_json::from_slice::<ServersFileWrapper>(&data) {
+                    for s in &mut wrapper.servers {
+                        self.decrypt_server(s);
                     }
-                    guard.settings = wrapper.settings;
+                    self.decrypt_settings(&mut wrapper.settings);
+                    guard.servers = wrapper.servers;
+                    guard.groups = wrapper.groups;
+                    if wrapper.settings.theme_mode.is_empty() {
+                        guard.settings = AppSettings::default();
+                    } else {
+                        if wrapper.settings.tab_window_close_action.is_empty() {
+                            wrapper.settings.tab_window_close_action = "restore".to_string();
+                        }
+                        guard.settings = wrapper.settings;
+                    }
+                } else if let Ok(mut legacy) = serde_json::from_slice::<Vec<ServerConfig>>(&data) {
+                    for s in &mut legacy {
+                        self.decrypt_server(s);
+                    }
+                    guard.servers = legacy;
+                } else {
+                    let ts = Utc::now().timestamp();
+                    let backup = self
+                        .file
+                        .with_file_name(format!("servers.json.corrupt.{}.bak", ts));
+                    let _ = fs::copy(&self.file, &backup);
+                    let msg = format!(
+                        "servers.json 解析失败，已备份至 {}",
+                        backup.display()
+                    );
+                    storage::log_error(&msg);
+                    return Err(msg);
                 }
-            } else if let Ok(mut legacy) = serde_json::from_slice::<Vec<ServerConfig>>(&data) {
-                for s in &mut legacy {
-                    self.decrypt_server(s);
-                }
-                guard.servers = legacy;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(format!("读取 servers.json 失败: {}", e));
             }
         }
         if let Ok(data) = fs::read(&self.composes_file) {
-            if let Ok(list) = serde_json::from_slice::<Vec<DockerComposeRecord>>(&data) {
+            if let Ok(mut list) = serde_json::from_slice::<Vec<DockerComposeRecord>>(&data) {
+                for r in &mut list {
+                    self.decrypt_compose_record(r);
+                }
                 guard.composes = list;
             }
         }
@@ -137,16 +201,24 @@ impl Store {
     fn persist_servers(&self, guard: &StoreInner) -> Result<(), String> {
         let mut out = guard.servers.clone();
         for s in &mut out {
-            self.encrypt_server(s);
+            self.encrypt_server(s)?;
         }
         let mut encrypted_settings = guard.settings.clone();
-        self.encrypt_settings(&mut encrypted_settings);
+        self.encrypt_settings(&mut encrypted_settings)?;
         let wrapper = ServersFileWrapper {
             servers: out,
             groups: guard.groups.clone(),
             settings: encrypted_settings,
         };
         storage::write_json_atomic(&self.file, &wrapper)
+    }
+
+    fn persist_composes(&self, composes: &[DockerComposeRecord]) -> Result<(), String> {
+        let mut out = composes.to_vec();
+        for r in &mut out {
+            self.encrypt_compose_record(r)?;
+        }
+        storage::write_json_atomic(&self.composes_file, &out)
     }
 
     pub fn list(&self) -> Vec<ServerConfig> {
@@ -366,14 +438,14 @@ impl Store {
             }
             guard.composes.push(r.clone());
         }
-        storage::write_json_atomic(&self.composes_file, &guard.composes)?;
+        self.persist_composes(&guard.composes)?;
         Ok(r)
     }
 
     pub fn delete_compose_record(&self, id: &str) -> Result<(), String> {
         let mut guard = self.inner.write().map_err(|e| e.to_string())?;
         guard.composes.retain(|r| r.id != id);
-        storage::write_json_atomic(&self.composes_file, &guard.composes)
+        self.persist_composes(&guard.composes)
     }
 
     // K8s Orchestration Records

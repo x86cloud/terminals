@@ -27,6 +27,10 @@ pub struct ServerConfig {
     pub conn_type: String,
     #[serde(default)]
     pub db: i32,
+    #[serde(default)]
+    pub sftp_home: String,
+    #[serde(default)]
+    pub charset: String,
 
     // Redis
     pub redis_mode: String,
@@ -67,6 +71,10 @@ pub struct ServerConfig {
     pub mysql_ssh_host_port: i32,
     #[serde(rename = "mysqlSSHUser")]
     pub mysql_ssh_user: String,
+    #[serde(rename = "mysqlSSHAuthType")]
+    pub mysql_ssh_auth_type: String,
+    #[serde(rename = "mysqlSSHPassword")]
+    pub mysql_ssh_password: String,
     #[serde(rename = "mysqlSSHKeyPath")]
     pub mysql_ssh_key_path: String,
     #[serde(rename = "mysqlSSHKeyData")]
@@ -110,6 +118,8 @@ pub struct ServerConfig {
     pub mongo_srv: bool,
     pub mongo_hosts: String,
     pub mongo_database: String,
+    #[serde(default)]
+    pub mongo_auth_mode: String,
     pub mongo_auth_mech: String,
     pub mongo_auth_source: String,
     pub mongo_replica_set: String,

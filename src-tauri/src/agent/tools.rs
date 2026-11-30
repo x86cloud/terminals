@@ -1,12 +1,16 @@
-use crate::agent::store::AgentBrainStore;
 use crate::agent::tool::{AgentTool, ToolCtx, ToolResult};
 use async_trait::async_trait;
+use futures_util::StreamExt;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::net::{IpAddr, Ipv4Addr};
+use std::sync::OnceLock;
 use std::time::Duration;
 use url::Url;
+
+const MAX_FETCH_BYTES: usize = 1024 * 1024;
+const MAX_REDIRECTS: usize = 5;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -16,12 +20,80 @@ pub struct WebSearchItem {
     pub snippet: String,
 }
 
-fn build_http_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
-        .build()
-        .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))
+fn search_http_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(15))
+                .pool_idle_timeout(Duration::from_secs(90))
+                .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+                .build()
+                .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))
+        })
+        .as_ref()
+        .map_err(|e| e.clone())
+}
+
+fn fetch_http_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(15))
+                .pool_idle_timeout(Duration::from_secs(90))
+                .redirect(reqwest::redirect::Policy::none())
+                .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+                .build()
+                .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))
+        })
+        .as_ref()
+        .map_err(|e| e.clone())
+}
+
+fn re_tags() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"<[^>]+>").expect("valid tag regex"))
+}
+
+fn re_ws() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\s+").expect("valid ws regex"))
+}
+
+fn re_ddg_block() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r#"(?s)<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>.*?(?:<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</a>|<div[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</div>)?"#,
+        )
+        .expect("valid ddg regex")
+    })
+}
+
+fn re_bing_item() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r#"(?s)<li[^>]*class="[^"]*b_algo[^"]*"[^>]*>.*?<h2[^>]*>.*?<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>.*?</h2>.*?(?:<p[^>]*>(.*?)</p>)?.*?</li>"#,
+        )
+        .expect("valid bing regex")
+    })
+}
+
+fn re_title() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?is)<title[^>]*>(.*?)</title>").expect("valid title regex"))
+}
+
+fn re_noise_tags() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?is)<(script|style|noscript|svg|nav|footer)[^>]*>.*?</(?:script|style|noscript|svg|nav|footer)>",
+        )
+        .expect("valid noise tag regex")
+    })
 }
 
 fn decode_html_entities(input: &str) -> String {
@@ -36,11 +108,9 @@ fn decode_html_entities(input: &str) -> String {
 }
 
 fn strip_html_tags(input: &str) -> String {
-    let re_tags = Regex::new(r"<[^>]+>").expect("valid tag regex");
-    let without_tags = re_tags.replace_all(input, " ");
+    let without_tags = re_tags().replace_all(input, " ");
     let decoded = decode_html_entities(&without_tags);
-    let re_ws = Regex::new(r"\s+").expect("valid ws regex");
-    re_ws.replace_all(decoded.trim(), " ").to_string()
+    re_ws().replace_all(decoded.trim(), " ").to_string()
 }
 
 fn clean_ddg_url(raw_href: &str) -> String {
@@ -64,120 +134,67 @@ fn clean_ddg_url(raw_href: &str) -> String {
     full
 }
 
-#[allow(dead_code)]
-async fn search_tavily(
-    client: &reqwest::Client,
-    api_key: &str,
-    query: &str,
-    max_results: usize,
-) -> Result<Vec<WebSearchItem>, String> {
-    let resp = client
-        .post("https://api.tavily.com/search")
-        .json(&json!({
-            "api_key": api_key,
-            "query": query,
-            "max_results": max_results,
-            "include_answer": false,
-        }))
-        .send()
-        .await
-        .map_err(|e| format!("Tavily 请求失败: {}", e))?;
-
-    if !resp.status().is_success() {
-        return Err(format!("Tavily 返回异常状态: {}", resp.status()));
-    }
-    let val: Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("解析 Tavily 响应失败: {}", e))?;
-    let mut items = Vec::new();
-    if let Some(arr) = val.get("results").and_then(|v| v.as_array()) {
-        for r in arr.iter().take(max_results) {
-            let title = r.get("title").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-            let url = r.get("url").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-            let snippet = r.get("content").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-            if !url.is_empty() {
-                items.push(WebSearchItem { title, url, snippet });
-            }
-        }
-    }
-    Ok(items)
+fn is_forbidden_ipv4(ip: Ipv4Addr) -> bool {
+    let octets = ip.octets();
+    let is_cgnat = octets[0] == 100 && (octets[1] & 0b1100_0000) == 64;
+    ip.is_loopback()
+        || ip.is_private()
+        || ip.is_link_local()
+        || ip.is_unspecified()
+        || ip.is_broadcast()
+        || ip.is_multicast()
+        || is_cgnat
 }
 
-#[allow(dead_code)]
-async fn search_serper(
-    client: &reqwest::Client,
-    api_key: &str,
-    query: &str,
-    max_results: usize,
-) -> Result<Vec<WebSearchItem>, String> {
-    let resp = client
-        .post("https://google.serper.dev/search")
-        .header("X-API-KEY", api_key)
-        .json(&json!({ "q": query, "num": max_results }))
-        .send()
-        .await
-        .map_err(|e| format!("Serper 请求失败: {}", e))?;
-
-    if !resp.status().is_success() {
-        return Err(format!("Serper 返回异常状态: {}", resp.status()));
-    }
-    let val: Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("解析 Serper 响应失败: {}", e))?;
-    let mut items = Vec::new();
-    if let Some(arr) = val.get("organic").and_then(|v| v.as_array()) {
-        for r in arr.iter().take(max_results) {
-            let title = r.get("title").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-            let url = r.get("link").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-            let snippet = r.get("snippet").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-            if !url.is_empty() {
-                items.push(WebSearchItem { title, url, snippet });
+fn is_forbidden_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => is_forbidden_ipv4(v4),
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_forbidden_ipv4(v4);
             }
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local()
+                || v6.is_multicast()
         }
     }
-    Ok(items)
 }
 
-#[allow(dead_code)]
-async fn search_searxng(
-    client: &reqwest::Client,
-    endpoint: &str,
-    query: &str,
-    max_results: usize,
-) -> Result<Vec<WebSearchItem>, String> {
-    let base = endpoint.trim().trim_end_matches('/');
-    if base.is_empty() {
-        return Err("SearXNG 服务地址不能为空".to_string());
+async fn validate_public_url(url: &Url) -> Result<(), String> {
+    let scheme = url.scheme().to_ascii_lowercase();
+    if scheme != "http" && scheme != "https" {
+        return Err("仅支持抓取 http:// 或 https:// 协议的网页".to_string());
     }
-    let url = format!("{}/search", base);
-    let resp = client
-        .get(&url)
-        .query(&[("q", query), ("format", "json")])
-        .send()
-        .await
-        .map_err(|e| format!("SearXNG 请求失败: {}", e))?;
-
-    if !resp.status().is_success() {
-        return Err(format!("SearXNG 返回异常状态: {}", resp.status()));
+    let host = url
+        .host_str()
+        .ok_or_else(|| "URL 缺少合法的主机名".to_string())?;
+    let host_lower = host.trim_end_matches('.').to_ascii_lowercase();
+    if host_lower == "localhost" || host_lower.ends_with(".localhost") {
+        return Err("安全拦截：禁止访问本地或内网地址".to_string());
     }
-    let val: Value = resp
-        .json()
+    if let Ok(ip) = host.trim_matches(['[', ']']).parse::<IpAddr>() {
+        if is_forbidden_ip(ip) {
+            return Err("安全拦截：禁止访问回环、链路本地或内网 IP 地址".to_string());
+        }
+        return Ok(());
+    }
+    let port = url.port_or_known_default().unwrap_or(80);
+    let addrs = tokio::net::lookup_host((host, port))
         .await
-        .map_err(|e| format!("解析 SearXNG 响应失败: {}", e))?;
-    let mut items = Vec::new();
-    if let Some(arr) = val.get("results").and_then(|v| v.as_array()) {
-        for r in arr.iter().take(max_results) {
-            let title = r.get("title").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-            let url = r.get("url").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-            let snippet = r.get("content").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-            if !url.is_empty() {
-                items.push(WebSearchItem { title, url, snippet });
-            }
+        .map_err(|e| format!("DNS 解析失败: {}", e))?;
+    let mut any = false;
+    for addr in addrs {
+        any = true;
+        if is_forbidden_ip(addr.ip()) {
+            return Err("安全拦截：目标域名解析到内网或保留 IP 地址".to_string());
         }
     }
-    Ok(items)
+    if !any {
+        return Err("DNS 解析未返回任何可用地址".to_string());
+    }
+    Ok(())
 }
 
 async fn search_duckduckgo_html(
@@ -201,13 +218,8 @@ async fn search_duckduckgo_html(
         .await
         .map_err(|e| format!("读取 DuckDuckGo 响应失败: {}", e))?;
 
-    let re_block = Regex::new(
-        r#"(?s)<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>.*?(?:<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</a>|<div[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</div>)?"#,
-    )
-    .expect("valid ddg regex");
-
     let mut items = Vec::new();
-    for cap in re_block.captures_iter(&html) {
+    for cap in re_ddg_block().captures_iter(&html) {
         let raw_href = cap.get(1).map(|m| m.as_str()).unwrap_or("");
         let title_raw = cap.get(2).map(|m| m.as_str()).unwrap_or("");
         let snip_raw = cap
@@ -254,13 +266,8 @@ async fn search_bing_html(
         .await
         .map_err(|e| format!("读取 Bing 响应失败: {}", e))?;
 
-    let re_item = Regex::new(
-        r#"(?s)<li[^>]*class="[^"]*b_algo[^"]*"[^>]*>.*?<h2[^>]*>.*?<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>.*?</h2>.*?(?:<p[^>]*>(.*?)</p>)?.*?</li>"#,
-    )
-    .expect("valid bing regex");
-
     let mut items = Vec::new();
-    for cap in re_item.captures_iter(&html) {
+    for cap in re_bing_item().captures_iter(&html) {
         let url = decode_html_entities(cap.get(1).map(|m| m.as_str()).unwrap_or("").trim());
         let title = strip_html_tags(cap.get(2).map(|m| m.as_str()).unwrap_or(""));
         let snippet = strip_html_tags(cap.get(3).map(|m| m.as_str()).unwrap_or(""));
@@ -345,13 +352,12 @@ impl AgentTool for WebSearchTool {
             .unwrap_or(6)
             .clamp(1, 10) as usize;
 
-        let client = match build_http_client() {
+        let client = match search_http_client() {
             Ok(c) => c,
             Err(e) => return ToolResult::err(e),
         };
 
-        // Built-in zero-config search: DuckDuckGo HTML -> Bing fallback
-        if let Ok(items) = search_duckduckgo_html(&client, &query, max_results).await {
+        if let Ok(items) = search_duckduckgo_html(client, &query, max_results).await {
             if !items.is_empty() {
                 return ToolResult::success(json!({
                     "provider": "duckduckgo",
@@ -359,7 +365,7 @@ impl AgentTool for WebSearchTool {
                 }));
             }
         }
-        match search_bing_html(&client, &query, max_results).await {
+        match search_bing_html(client, &query, max_results).await {
             Ok(items) => ToolResult::success(json!({
                 "provider": "bing",
                 "results": items,
@@ -376,51 +382,69 @@ pub struct FetchedWebPage {
     pub content: String,
 }
 
-/// Fetches an HTTP/HTTPS web page and returns its stripped plain-text content.
+/// Fetches an HTTP/HTTPS web page with SSRF protection and streaming 1MB cap.
 pub async fn fetch_url_text(raw_url: &str, max_chars: usize) -> Result<FetchedWebPage, String> {
     let trimmed = raw_url.trim().to_string();
-    let lower = trimmed.to_ascii_lowercase();
-    if !lower.starts_with("http://") && !lower.starts_with("https://") {
-        return Err("仅支持抓取 http:// 或 https:// 协议的网页".to_string());
+    let mut current_url =
+        Url::parse(&trimmed).map_err(|e| format!("URL 格式无效: {}", e))?;
+    let client = fetch_http_client()?;
+
+    let mut resp = None;
+    for _ in 0..=MAX_REDIRECTS {
+        validate_public_url(&current_url).await?;
+        let r = client
+            .get(current_url.clone())
+            .header(
+                "Accept",
+                "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8",
+            )
+            .send()
+            .await
+            .map_err(|e| format!("请求网页失败: {}", e))?;
+
+        if r.status().is_redirection() {
+            let loc = r
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .ok_or_else(|| "重定向响应缺少 Location 头".to_string())?;
+            current_url = current_url
+                .join(loc)
+                .map_err(|e| format!("重定向 URL 无效: {}", e))?;
+            continue;
+        }
+        resp = Some(r);
+        break;
     }
 
-    let client = build_http_client()?;
-    let resp = client
-        .get(&trimmed)
-        .header("Accept", "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8")
-        .send()
-        .await
-        .map_err(|e| format!("请求网页失败: {}", e))?;
-
+    let resp = resp.ok_or_else(|| "网页重定向次数过多".to_string())?;
     if !resp.status().is_success() {
         return Err(format!("网页返回异常状态: {}", resp.status()));
     }
 
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| format!("读取网页内容失败: {}", e))?;
-    let capped = if bytes.len() > 1024 * 1024 {
-        &bytes[..1024 * 1024]
-    } else {
-        &bytes[..]
-    };
-    let raw_html = String::from_utf8_lossy(capped).to_string();
+    let mut buf: Vec<u8> = Vec::new();
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk_res) = stream.next().await {
+        let chunk = chunk_res.map_err(|e| format!("读取网页内容失败: {}", e))?;
+        let remaining = MAX_FETCH_BYTES.saturating_sub(buf.len());
+        if remaining == 0 {
+            break;
+        }
+        let take = chunk.len().min(remaining);
+        buf.extend_from_slice(&chunk[..take]);
+        if buf.len() >= MAX_FETCH_BYTES {
+            break;
+        }
+    }
+    let raw_html = String::from_utf8_lossy(&buf).to_string();
 
-    let re_title = Regex::new(r"(?is)<title[^>]*>(.*?)</title>").expect("title regex");
-    let title = re_title
+    let title = re_title()
         .captures(&raw_html)
         .and_then(|c| c.get(1))
         .map(|m| strip_html_tags(m.as_str()))
         .unwrap_or_default();
 
-    let mut cleaned_html = raw_html;
-    for tag in ["script", "style", "noscript", "svg", "nav", "footer"] {
-        let pat = format!(r"(?is)<{}[^>]*>.*?</{}>", tag, tag);
-        if let Ok(re) = Regex::new(&pat) {
-            cleaned_html = re.replace_all(&cleaned_html, " ").to_string();
-        }
-    }
+    let cleaned_html = re_noise_tags().replace_all(&raw_html, " ");
     let mut text = strip_html_tags(&cleaned_html);
 
     if max_chars > 0 && text.chars().count() > max_chars {
@@ -429,7 +453,7 @@ pub async fn fetch_url_text(raw_url: &str, max_chars: usize) -> Result<FetchedWe
     }
 
     Ok(FetchedWebPage {
-        url: trimmed,
+        url: current_url.to_string(),
         title,
         content: text,
     })
@@ -483,111 +507,6 @@ impl AgentTool for WebFetchTool {
                 "title": page.title,
                 "content": page.content,
             })),
-            Err(e) => ToolResult::err(e),
-        }
-    }
-}
-
-pub struct KnowledgeSearchTool {
-    store: Arc<AgentBrainStore>,
-}
-
-impl KnowledgeSearchTool {
-    pub fn new(store: Arc<AgentBrainStore>) -> Self {
-        Self { store }
-    }
-}
-
-#[async_trait]
-impl AgentTool for KnowledgeSearchTool {
-    fn name(&self) -> &str {
-        "knowledge_search"
-    }
-
-    fn description(&self) -> &str {
-        "Search historical notes and imported documents in the user's personal knowledge base, returning matching IDs, titles, tags, summaries, and snippets."
-    }
-
-    fn parameters_schema(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "Search keywords or topic"
-                },
-                "tag": {
-                    "type": "string",
-                    "description": "Optional: filter by exact tag"
-                },
-                "limit": {
-                    "type": "integer",
-                    "description": "Maximum number of results to return (default 5)"
-                }
-            },
-            "required": ["query"]
-        })
-    }
-
-    async fn execute(&self, _ctx: &ToolCtx, arguments: &str) -> ToolResult {
-        let args: Value = serde_json::from_str(arguments).unwrap_or_else(|_| json!({}));
-        let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
-        let tag = args.get("tag").and_then(|v| v.as_str());
-        let limit = args
-            .get("limit")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(5)
-            .clamp(1, 20) as usize;
-
-        match self.store.search_notes(query, tag, limit) {
-            Ok(hits) => ToolResult::success(json!({ "hits": hits })),
-            Err(e) => ToolResult::err(e),
-        }
-    }
-}
-
-pub struct KnowledgeGetTool {
-    store: Arc<AgentBrainStore>,
-}
-
-impl KnowledgeGetTool {
-    pub fn new(store: Arc<AgentBrainStore>) -> Self {
-        Self { store }
-    }
-}
-
-#[async_trait]
-impl AgentTool for KnowledgeGetTool {
-    fn name(&self) -> &str {
-        "knowledge_get"
-    }
-
-    fn description(&self) -> &str {
-        "Read the full Markdown content and metadata of a knowledge base note by its entry ID."
-    }
-
-    fn parameters_schema(&self) -> Value {
-        json!({
-            "type": "object",
-            "properties": {
-                "id": {
-                    "type": "string",
-                    "description": "Knowledge entry ID"
-                }
-            },
-            "required": ["id"]
-        })
-    }
-
-    async fn execute(&self, _ctx: &ToolCtx, arguments: &str) -> ToolResult {
-        let args: Value = serde_json::from_str(arguments).unwrap_or_else(|_| json!({}));
-        let id = args.get("id").and_then(|v| v.as_str()).unwrap_or("").trim();
-        if id.is_empty() {
-            return ToolResult::err("知识条目 ID 不能为空");
-        }
-        match self.store.get_note(id) {
-            Ok(Some(note)) => ToolResult::success(json!(note)),
-            Ok(None) => ToolResult::err(format!("未找到 ID 为 {} 的知识条目", id)),
             Err(e) => ToolResult::err(e),
         }
     }

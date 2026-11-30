@@ -36,6 +36,8 @@ export interface DbConstraintMeta {
     foreignTable?: string
     foreignSchema?: string
     foreignColumn?: string
+    onDelete?: string
+    onUpdate?: string
     def?: string
 }
 

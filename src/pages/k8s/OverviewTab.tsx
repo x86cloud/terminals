@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { Table, Space, Tag, Button, Input, Tooltip, App } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -22,10 +22,11 @@ interface Props {
     serverId: string
     overview: K8sOverview | null
     loading: boolean
+    refreshSignal?: number
     onRefresh: () => void
 }
 
-export default function OverviewTab({ serverId, overview, loading, onRefresh }: Props) {
+export default function OverviewTab({ serverId, overview, loading, refreshSignal = 0, onRefresh }: Props) {
     const { t } = useTranslation(['k8s', 'common'])
     const { message } = App.useApp()
     const [nodes, setNodes] = useState<K8sNodeInfo[]>([])
@@ -33,22 +34,34 @@ export default function OverviewTab({ serverId, overview, loading, onRefresh }: 
     const [searchKw, setSearchKw] = useState('')
     const [page, setPage] = useState(1)
     const [pageSize, setPageSize] = useState(10)
+    const reqSeqRef = useRef(0)
 
-    const fetchNodes = async () => {
+    const fetchNodes = useCallback(async () => {
+        const seq = ++reqSeqRef.current
         setNodeLoading(true)
         try {
             const list = await API.k8sListNodes(serverId)
+            if (seq !== reqSeqRef.current) return
             setNodes(list)
         } catch (err: any) {
+            if (seq !== reqSeqRef.current) return
             message.error(t('overview.fetchNodesFail', { defaultValue: '获取节点列表失败: {{error}}', error: err.message || String(err) }))
         } finally {
-            setNodeLoading(false)
+            if (seq === reqSeqRef.current) {
+                setNodeLoading(false)
+            }
         }
-    }
+    }, [serverId, message, t])
 
     useEffect(() => {
-        fetchNodes()
-    }, [serverId])
+        void fetchNodes()
+    }, [fetchNodes])
+
+    useEffect(() => {
+        if (refreshSignal > 0) {
+            void fetchNodes()
+        }
+    }, [refreshSignal, fetchNodes])
 
     const filtered = nodes.filter((n) => {
         if (!searchKw) return true

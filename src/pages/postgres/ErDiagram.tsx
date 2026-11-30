@@ -29,28 +29,37 @@ export default function ErDiagram({
     const [pan, setPan] = useState({ x: 40, y: 40 })
     const [isDragging, setIsDragging] = useState(false)
     const dragStart = useRef({ x: 0, y: 0 })
+    const reqIdRef = useRef(0)
 
     const loadSchemaMeta = async () => {
+        const reqId = ++reqIdRef.current
         setLoading(true)
         try {
             const tableList = await API.postgresTables(serverId, dbName, schema)
-            const metaPromises = (tableList || [])
-                .filter((tbl) => tbl.type === 'BASE TABLE')
-                .slice(0, 30)
-                .map(async (tbl) => {
-                    const desc = await API.postgresDescribe(serverId, dbName, schema, tbl.name)
-                    return {
-                        name: tbl.name,
-                        columns: (desc?.columns || []) as PgColumn[],
-                        constraints: (desc?.constraints || []) as PgConstraint[],
-                    }
-                })
-            const metas = await Promise.all(metaPromises)
+            if (reqId !== reqIdRef.current) return
+            const baseTables = (tableList || []).filter((tbl) => tbl.type === 'BASE TABLE')
+            const metas: TableMeta[] = []
+            for (let i = 0; i < baseTables.length; i += 10) {
+                const batch = baseTables.slice(i, i + 10)
+                const batchMetas = await Promise.all(
+                    batch.map(async (tbl) => {
+                        const desc = await API.postgresDescribe(serverId, dbName, schema, tbl.name)
+                        return {
+                            name: tbl.name,
+                            columns: (desc?.columns || []) as PgColumn[],
+                            constraints: (desc?.constraints || []) as PgConstraint[],
+                        }
+                    })
+                )
+                if (reqId !== reqIdRef.current) return
+                metas.push(...batchMetas)
+            }
             setTablesMeta(metas)
         } catch (e: any) {
+            if (reqId !== reqIdRef.current) return
             message.error(t('postgres.loadErFailed', { error: e.message || e }))
         } finally {
-            setLoading(false)
+            if (reqId === reqIdRef.current) setLoading(false)
         }
     }
 

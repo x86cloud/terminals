@@ -56,6 +56,7 @@
     "ttlFail": "设置 TTL 失败: {{error}}",
     "deleteKey": "删除键",
     "deleteConfirm": "确认删除键 {{key}} ？此操作不可恢复。",
+    "deleteSuccess": "已删除键 {{key}}",
     "refresh": "刷新",
     "copyKey": "复制键名",
     "copiedKey": "已复制键名到剪贴板",
@@ -373,6 +374,7 @@
   },
   "pubsub": {
     "channelPlaceholder": "频道名称 (Channel)",
+    "payloadPlaceholder": "消息内容 (Payload)",
     "subscribe": "订阅",
     "publish": "发布",
     "patternPlaceholder": "模式 (如 news.*)",

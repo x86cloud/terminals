@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import {
     Table,
     Space,
@@ -33,6 +33,7 @@ interface Props {
     currentNamespace: string
     initialSearchKw?: string
     initialSubTab?: 'service' | 'ingress'
+    refreshSignal?: number
 }
 
 const DEFAULT_SERVICE_TEMPLATE = (namespace: string) => `apiVersion: v1
@@ -75,7 +76,7 @@ spec:
               number: 80
 `
 
-export default function NetworkTab({ serverId, currentNamespace, initialSearchKw, initialSubTab }: Props) {
+export default function NetworkTab({ serverId, currentNamespace, initialSearchKw, initialSubTab, refreshSignal = 0 }: Props) {
     const { t } = useTranslation(['k8s', 'common'])
     const { message } = App.useApp()
     const [subTab, setSubTab] = useState<'service' | 'ingress'>(initialSubTab || 'service')
@@ -85,6 +86,12 @@ export default function NetworkTab({ serverId, currentNamespace, initialSearchKw
     const [searchKw, setSearchKw] = useState(initialSearchKw || '')
     const [page, setPage] = useState(1)
     const [pageSize, setPageSize] = useState(10)
+    const reqSeqRef = useRef(0)
+
+    useEffect(() => {
+        setServices([])
+        setIngresses([])
+    }, [serverId, currentNamespace])
 
     useEffect(() => {
         if (initialSearchKw !== undefined) {
@@ -105,26 +112,38 @@ export default function NetworkTab({ serverId, currentNamespace, initialSearchKw
     const [yamlMode, setYamlMode] = useState<'view' | 'edit' | 'create'>('edit')
     const [yamlTarget, setYamlTarget] = useState<{ namespace: string; name: string } | null>(null)
 
-    const fetchData = async () => {
+    const fetchData = useCallback(async () => {
+        const seq = ++reqSeqRef.current
         setLoading(true)
         try {
             if (subTab === 'service') {
                 const list = await API.k8sListServices(serverId, currentNamespace)
+                if (seq !== reqSeqRef.current) return
                 setServices(list)
             } else {
                 const list = await API.k8sListIngresses(serverId, currentNamespace)
+                if (seq !== reqSeqRef.current) return
                 setIngresses(list)
             }
         } catch (err: any) {
+            if (seq !== reqSeqRef.current) return
             message.error(t('k8s:network.fetchFail', { error: err.message || String(err) }))
         } finally {
-            setLoading(false)
+            if (seq === reqSeqRef.current) {
+                setLoading(false)
+            }
         }
-    }
+    }, [serverId, currentNamespace, subTab, message, t])
 
     useEffect(() => {
-        fetchData()
-    }, [serverId, currentNamespace, subTab])
+        void fetchData()
+    }, [fetchData])
+
+    useEffect(() => {
+        if (refreshSignal > 0) {
+            void fetchData()
+        }
+    }, [refreshSignal, fetchData])
 
     const handleDeleteService = async (record: K8sServiceInfo) => {
         try {

@@ -8,8 +8,9 @@ import FileEditorModal from '@/pages/ssh/file/FileEditorModal'
 import TransferBar from '@/components/TransferBar'
 import ResizableTable, { ColDef } from '@/components/ResizableTable'
 import { API, subscribe } from '@/api'
-import { FileItem, Transfer, UploadEstimate } from '@/types'
+import { FileItem, UploadEstimate } from '@/types'
 import { copyText, errorMessage, formatSize, formatTime, parentRemote } from '@/utils'
+import { confirmUploadWithSpaceCheck } from '@/utils/useSshNativeDrop'
 import {
     buildDropBatches,
     extractDroppedEntriesSync,
@@ -90,23 +91,41 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
     const pathRef = useRef(path)
     pathRef.current = path
 
+    const inFlightLoadRef = useRef<{ target: string; promise: Promise<void> } | null>(null)
+    const lastLoadRef = useRef<{ target: string; at: number }>({ target: '', at: 0 })
+
     const load = useCallback(
         async (target: string, quiet = false) => {
-            if (!quiet) setLoading(true)
-            try {
-                const listing = await API.listDir(sessionId, target)
-                setItems(listing.items || [])
-                setPath(listing.path)
-                setPathInput(listing.path)
-                setSelected([])
-                onPathChangeRef.current?.(listing.path)
-            } catch (err) {
-                message.error(errorMessage(err))
-            } finally {
-                setLoading(false)
+            const now = Date.now()
+            if (inFlightLoadRef.current && inFlightLoadRef.current.target === target) {
+                return inFlightLoadRef.current.promise
             }
+            if (quiet && lastLoadRef.current.target === target && now - lastLoadRef.current.at < 150) {
+                return
+            }
+            if (!quiet) setLoading(true)
+            const run = (async () => {
+                try {
+                    const listing = await API.listDir(sessionId, target)
+                    setItems(listing.items || [])
+                    setPath(listing.path)
+                    setPathInput(listing.path)
+                    setSelected([])
+                    lastLoadRef.current = { target, at: Date.now() }
+                    onPathChangeRef.current?.(listing.path)
+                } catch (err) {
+                    message.error(errorMessage(err))
+                } finally {
+                    if (inFlightLoadRef.current?.target === target) {
+                        inFlightLoadRef.current = null
+                    }
+                    setLoading(false)
+                }
+            })()
+            inFlightLoadRef.current = { target, promise: run }
+            return run
         },
-        [sessionId]
+        [sessionId, message]
     )
 
     useEffect(() => {
@@ -131,41 +150,6 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
             }
         })
     }, [sessionId, load])
-
-    // ---- 会话专属的传输任务管理 ----
-    const [transfers, setTransfers] = useState<Transfer[]>([])
-
-    useEffect(() => {
-        const handleTransfer = (t: Transfer) => {
-            if (!t || !t.id || t.sessionId !== sessionId) return
-            setTransfers((prev) => {
-                const idx = prev.findIndex((x) => x.id === t.id)
-                if (idx >= 0) {
-                    const next = [...prev]
-                    next[idx] = t
-                    return next
-                }
-                return [...prev, t]
-            })
-        }
-        const offTransferProgress = subscribe('transfer:progress', handleTransfer)
-        const offTransferUpdate = subscribe('transfer:update', handleTransfer)
-
-        API.listTransfers()
-            .then((list) => {
-                if (list && list.length) {
-                    setTransfers(list.filter((x) => x.sessionId === sessionId))
-                } else {
-                    setTransfers([])
-                }
-            })
-            .catch(() => undefined)
-
-        return () => {
-            offTransferProgress()
-            offTransferUpdate()
-        }
-    }, [sessionId])
 
     const visible = useMemo(() => {
         const kw = filter.trim().toLowerCase()
@@ -227,33 +211,21 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
             estimateFn: () => Promise<UploadEstimate>,
             runUpload: () => Promise<void>
         ) => {
-            try {
-                const est = await estimateFn()
-                if (est.isInsufficient) {
-                    setConfirm({
-                        open: true,
-                        title: t('file:insufficientSpaceTitle'),
-                        danger: true,
-                        message: t('file:insufficientSpaceDesc', {
-                            totalSize: formatSize(est.totalSize),
-                            remoteFree: formatSize(est.remoteFree),
-                        }),
-                        confirmText: t('file:confirmUpload'),
-                        cancelText: t('common:cancel'),
-                        onConfirm: async () => {
-                            setConfirm(emptyConfirm)
-                            await runUpload()
-                        },
-                    })
-                    return
-                }
-            } catch {
-                // 磁盘空间预估失败时不阻塞正常上传
-            }
-            await runUpload()
+            await confirmUploadWithSpaceCheck({
+                estimateFn,
+                runUpload,
+                setConfirm,
+                emptyConfirm,
+                t,
+                titleKey: 'file:insufficientSpaceTitle',
+                messageKey: 'file:insufficientSpaceDesc',
+                confirmTextKey: 'file:confirmUpload',
+            })
         },
         [t]
     )
+
+    const handleCloseEditor = useCallback(() => setEditFilePath(''), [])
 
     const safeUploadPaths = useCallback(
         async (remoteDir: string, localPaths: string[]) => {
@@ -646,15 +618,7 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
                     )}
                 </div>
 
-                <TransferBar
-                    transfers={transfers}
-                    onCancel={(id) => API.cancelTransfer(id).catch(() => undefined)}
-                    onClear={() => {
-                        API.clearFinishedTransfers()
-                            .then(() => setTransfers((prev) => prev.filter((t) => t.status === 'running')))
-                            .catch(() => undefined)
-                    }}
-                />
+                <TransferBar sessionId={sessionId} />
             </div>
 
             {isDropActive && (
@@ -671,7 +635,7 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
                 open={!!editFilePath}
                 sessionId={sessionId}
                 filePath={editFilePath}
-                onClose={() => setEditFilePath('')}
+                onClose={handleCloseEditor}
             />
         </section>
     )

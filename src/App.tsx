@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ConfigProvider, App as AntdApp, message as antdMessage } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { getAntdLocale, changeAppLanguage } from '@/i18n'
@@ -26,7 +26,7 @@ import CloseConfirmModal from '@/components/CloseConfirmModal'
 import SessionTabs from '@/components/app/SessionTabs'
 import Stage from '@/components/app/Stage'
 import DetachedWindowApp from '@/components/app/DetachedWindowApp'
-import { API, registerNativeFileDrop, subscribe, unregisterNativeFileDrop } from '@/api'
+import { API, subscribe } from '@/api'
 import {
     ServerConfig,
     ServerGroup,
@@ -36,7 +36,8 @@ import {
     ConnReconnectedEvent,
     emptyServer,
 } from '@/types'
-import { errorMessage, formatSize } from '@/utils'
+import { errorMessage } from '@/utils'
+import { useSshNativeDrop } from '@/utils/useSshNativeDrop'
 import { applyThemeMode, applyGlobalFont, getCachedSettings, setCachedSettings } from '@/utils/theme'
 import { useStartupUpdateCheck } from '@/utils/updater'
 import a from '@/components/App.module.less'
@@ -88,7 +89,6 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
         initial: null,
     })
     const [confirm, setConfirm] = useState<ConfirmState>(emptyConfirm)
-    const [nativeDrop, setNativeDrop] = useState(false)
 
     const activeIdRef = useRef<string | null>(null)
     const connectingRef = useRef<Set<string>>(new Set())
@@ -286,57 +286,25 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
         activeIdRef.current = activeSshId
     }, [activeSshId])
 
-    useEffect(() => {
-        const ok = registerNativeFileDrop((paths, details) => {
+    const nativeDrop = useSshNativeDrop({
+        resolveTarget: (details) => {
             const attrs = details?.attributes || {}
             const attrSessionId = attrs['data-session-id'] || attrs['data-session']
             const attrPath = attrs['data-path']
             const sessionId = attrSessionId || activeIdRef.current
-            if (!sessionId) {
-                message.warning(t('common:dropFileBeforeConnect', '请先连接服务器再拖入文件'))
-                return
+            return {
+                sessionId,
+                remoteDir: attrPath || (sessionId ? pathsRef.current[sessionId] : '') || '/',
             }
-            const remoteDir = attrPath || pathsRef.current[sessionId] || '/'
-            const doUpload = () => {
-                API.uploadPaths(sessionId, remoteDir, paths).catch((err) =>
-                    message.error(errorMessage(err))
-                )
-            }
-            API.estimateUpload(sessionId, remoteDir, paths)
-                .then((est) => {
-                    if (est.isInsufficient) {
-                        setConfirm({
-                            open: true,
-                            title: t('common:insufficientStorageTitle', '远端存储空间不足'),
-                            danger: true,
-                            message: t(
-                                'common:insufficientStorageMsg',
-                                '上传大小 ({{totalSize}}) 超过远端剩余可用空间 ({{remoteFree}})，是否继续上传？',
-                                {
-                                    totalSize: formatSize(est.totalSize),
-                                    remoteFree: formatSize(est.remoteFree),
-                                }
-                            ),
-                            confirmText: t('common:confirmUpload', '确认上传'),
-                            cancelText: t('common:cancel', '取消'),
-                            onConfirm: () => {
-                                setConfirm(emptyConfirm)
-                                doUpload()
-                            },
-                        })
-                        return
-                    }
-                    doUpload()
-                })
-                .catch(() => {
-                    doUpload()
-                })
-        })
-        setNativeDrop(ok)
-        return () => {
-            unregisterNativeFileDrop()
-        }
-    }, [t])
+        },
+        setConfirm,
+        emptyConfirm,
+        t,
+        onMissingSession: () => {
+            message.warning(t('common:dropFileBeforeConnect', '请先连接服务器再拖入文件'))
+        },
+        onError: (msg) => message.error(msg),
+    })
 
     const handlePathChange = useCallback((sessionId: string, p: string) => {
         pathsRef.current[sessionId] = p
@@ -572,7 +540,7 @@ export default function App() {
     const [settings, setSettings] = useState<AppSettings>(() => {
         const cached = getCachedSettings()
         applyThemeMode(cached.themeMode)
-        applyGlobalFont(cached.fontFamily)
+        applyGlobalFont(cached.globalFontFamily)
         void changeAppLanguage(cached.language)
         return cached
     })
@@ -591,7 +559,7 @@ export default function App() {
                 setCachedSettings(remote)
                 setSettings(remote)
                 applyThemeMode(remote.themeMode)
-                applyGlobalFont(remote.fontFamily)
+                applyGlobalFont(remote.globalFontFamily)
                 void changeAppLanguage(remote.language)
             })
             .catch(() => {
@@ -602,7 +570,7 @@ export default function App() {
             setCachedSettings(remote)
             setSettings(remote)
             applyThemeMode(remote.themeMode)
-            applyGlobalFont(remote.fontFamily)
+            applyGlobalFont(remote.globalFontFamily)
             void changeAppLanguage(remote.language)
         })
         return () => {
@@ -628,7 +596,7 @@ export default function App() {
         setCachedSettings(newSettings)
         setSettings(newSettings)
         applyThemeMode(newSettings.themeMode)
-        applyGlobalFont(newSettings.fontFamily)
+        applyGlobalFont(newSettings.globalFontFamily)
         void changeAppLanguage(newSettings.language)
         try {
             await API.saveAppSettings(newSettings)
@@ -645,10 +613,15 @@ export default function App() {
         void handleUpdateSettings(nextSettings)
     }, [isDark, settings, handleUpdateSettings])
 
+    const themeContextValue = useMemo(
+        () => ({ themeMode: settings.themeMode, isDark, toggleTheme: handleToggleTheme }),
+        [settings.themeMode, isDark, handleToggleTheme]
+    )
+
     return (
         <ConfigProvider locale={getAntdLocale(settings.language)} theme={getAntdTheme(settings.themeMode)}>
             <AntdApp>
-                <ThemeContext.Provider value={{ themeMode: settings.themeMode, isDark, toggleTheme: handleToggleTheme }}>
+                <ThemeContext.Provider value={themeContextValue}>
                     <SessionProvider>
                         <DragDropProvider>
                             {IS_DETACHED_WINDOW ? (

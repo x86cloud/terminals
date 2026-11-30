@@ -2,21 +2,75 @@ import { useState, useEffect, useRef } from 'react'
 import { Button, Progress, Tag, Tooltip } from 'antd'
 import { Upload, Download, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { API, emitEvent, subscribe } from '@/api'
 import { Transfer } from '@/types'
 import { formatSize } from '@/utils'
 import tb from '@/components/TransferBar.module.less'
 
 interface Props {
-    transfers: Transfer[]
-    onCancel: (id: string) => void
-    onClear: () => void
+    sessionId: string
 }
 
-export default function TransferBar({ transfers, onCancel, onClear }: Props) {
+export default function TransferBar({ sessionId }: Props) {
     const { t } = useTranslation('file')
+    const [transfers, setTransfers] = useState<Transfer[]>([])
     const [open, setOpen] = useState(false)
-    const running = transfers.filter((t) => t.status === 'running')
     const prevRunningCount = useRef(0)
+
+    useEffect(() => {
+        const pendingMap = new Map<string, Transfer>()
+        let rafId = 0
+
+        const flushPending = () => {
+            rafId = 0
+            if (pendingMap.size === 0) return
+            const batch = Array.from(pendingMap.values())
+            pendingMap.clear()
+            setTransfers((prev) => {
+                const next = [...prev]
+                for (const item of batch) {
+                    const idx = next.findIndex((x) => x.id === item.id)
+                    if (idx >= 0) {
+                        next[idx] = item
+                    } else {
+                        next.push(item)
+                    }
+                }
+                return next
+            })
+        }
+
+        const offTransferUpdate = subscribe('transfer:update', (item: Transfer) => {
+            if (!item || !item.id || item.sessionId !== sessionId) return
+            pendingMap.set(item.id, item)
+            if (!rafId) {
+                rafId = requestAnimationFrame(flushPending)
+            }
+        })
+
+        const offTransferCleared = subscribe('transfer:cleared', () => {
+            setTransfers((prev) => prev.filter((item) => item.status === 'running'))
+        })
+
+        API.listTransfers()
+            .then((list) => {
+                if (list && list.length) {
+                    setTransfers(list.filter((x) => x.sessionId === sessionId))
+                } else {
+                    setTransfers([])
+                }
+            })
+            .catch(() => undefined)
+
+        return () => {
+            if (rafId) cancelAnimationFrame(rafId)
+            pendingMap.clear()
+            offTransferUpdate()
+            offTransferCleared()
+        }
+    }, [sessionId])
+
+    const running = transfers.filter((item) => item.status === 'running')
 
     const statusText: Record<string, string> = {
         running: t('transfers.running', { defaultValue: '传输中' }),
@@ -36,13 +90,28 @@ export default function TransferBar({ transfers, onCancel, onClear }: Props) {
     if (transfers.length === 0) return null
 
     // 计算当前所有正在传输任务的总进度摘要
-    const runningTotalSize = running.reduce((sum, t) => sum + (t.size > 0 ? t.size : 0), 0)
-    const runningTransferred = running.reduce((sum, t) => sum + t.transferred, 0)
-    const runningPercent = runningTotalSize > 0 ? Math.min(100, Math.round((runningTransferred / runningTotalSize) * 100)) : 0
+    const runningTotalSize = running.reduce((sum, item) => sum + (item.size > 0 ? item.size : 0), 0)
+    const runningTransferred = running.reduce((sum, item) => sum + item.transferred, 0)
+    const runningPercent =
+        runningTotalSize > 0
+            ? Math.min(100, Math.round((runningTransferred / runningTotalSize) * 100))
+            : 0
+
+    const handleCancel = (id: string) => {
+        API.cancelTransfer(id).catch(() => undefined)
+    }
+
+    const handleClear = () => {
+        API.clearFinishedTransfers()
+            .then(() => {
+                setTransfers((prev) => prev.filter((item) => item.status === 'running'))
+                emitEvent('transfer:cleared')
+            })
+            .catch(() => undefined)
+    }
 
     return (
         <div className={tb.capsuleWrapper}>
-            {/* 嵌入底栏的紧凑胶囊按钮 */}
             <button
                 type="button"
                 className={`${tb.capsuleBtn}${running.length > 0 ? ' ' + tb.hasRunning : ''}`}
@@ -70,7 +139,6 @@ export default function TransferBar({ transfers, onCancel, onClear }: Props) {
                 <span className={tb.chevron}>{open ? '▾' : '▴'}</span>
             </button>
 
-            {/* 向上浮动的传输任务详情抽屉卡片 */}
             {open && (
                 <div className={tb.transferDrawer}>
                     <div className={tb.drawerHead}>
@@ -89,11 +157,7 @@ export default function TransferBar({ transfers, onCancel, onClear }: Props) {
                         </div>
 
                         <div className={tb.drawerActions}>
-                            <Button
-                                size="small"
-                                type="text"
-                                onClick={onClear}
-                            >
+                            <Button size="small" type="text" onClick={handleClear}>
                                 {t('transfers.clear', { defaultValue: '清空' })}
                             </Button>
                             <Button
@@ -107,25 +171,43 @@ export default function TransferBar({ transfers, onCancel, onClear }: Props) {
 
                     <div className={tb.transferList}>
                         {transfers.map((item) => {
-                            const percent = item.size > 0
-                                ? Math.min(100, Math.round((item.transferred / item.size) * 100))
-                                : (item.status === 'done' ? 100 : 0)
+                            const percent =
+                                item.size > 0
+                                    ? Math.min(100, Math.round((item.transferred / item.size) * 100))
+                                    : item.status === 'done'
+                                        ? 100
+                                        : 0
                             return (
                                 <div key={item.id} className={`${tb.transferItem} ${item.status}`}>
                                     <span className={tb.tKind}>
                                         {item.kind === 'upload' ? <Upload size={13} /> : <Download size={13} />}
                                     </span>
-                                    <span className={tb.tName} title={item.kind === 'upload' ? item.remotePath : item.localPath}>
+                                    <span
+                                        className={tb.tName}
+                                        title={item.kind === 'upload' ? item.remotePath : item.localPath}
+                                    >
                                         {item.name}
                                     </span>
                                     <span className={tb.tProgress}>
-                                        <Progress percent={percent} size="small" style={{ flex: 1, margin: 0, minWidth: 28 }} />
+                                        <Progress
+                                            percent={percent}
+                                            size="small"
+                                            style={{ flex: 1, margin: 0, minWidth: 28 }}
+                                        />
                                         <span className={tb.tSize}>
                                             {formatSize(item.transferred)} / {item.size > 0 ? formatSize(item.size) : '--'}
                                         </span>
                                     </span>
                                     <span className={tb.tStatus}>
-                                        <Tag color={item.status === 'running' ? 'processing' : item.status === 'done' ? 'success' : 'error'}>
+                                        <Tag
+                                            color={
+                                                item.status === 'running'
+                                                    ? 'processing'
+                                                    : item.status === 'done'
+                                                        ? 'success'
+                                                        : 'error'
+                                            }
+                                        >
                                             {item.error || statusText[item.status] || item.status}
                                         </Tag>
                                     </span>
@@ -137,7 +219,7 @@ export default function TransferBar({ transfers, onCancel, onClear }: Props) {
                                                     type="text"
                                                     danger
                                                     icon={<X size={13} />}
-                                                    onClick={() => onCancel(item.id)}
+                                                    onClick={() => handleCancel(item.id)}
                                                 />
                                             </Tooltip>
                                         )}

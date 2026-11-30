@@ -1,3 +1,4 @@
+import React from 'react'
 import type { ApprovalDecision, TimelineItem } from '../agentTypes'
 import ApprovalCard from './ApprovalCard'
 import AskUserCard from './AskUserCard'
@@ -10,12 +11,14 @@ import ToolLine from './ToolLine'
 
 interface Props {
     item: TimelineItem
+    active?: boolean
     onRespondApproval: (approvalId: string, decision: ApprovalDecision) => Promise<void>
     onRespondAskUser: (askId: string, answers: Record<string, any>) => Promise<void>
 }
 
-export default function TimelineItemView({
+function TimelineItemView({
     item,
+    active = true,
     onRespondApproval,
     onRespondAskUser,
 }: Props) {
@@ -94,6 +97,7 @@ export default function TimelineItemView({
             return (
                 <SubAgentRunCard
                     item={item}
+                    active={active}
                     onRespondApproval={onRespondApproval}
                     onRespondAskUser={onRespondAskUser}
                 />
@@ -102,3 +106,5 @@ export default function TimelineItemView({
             return null
     }
 }
+
+export default React.memo(TimelineItemView)

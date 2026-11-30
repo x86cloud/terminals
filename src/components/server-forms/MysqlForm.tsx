@@ -1,10 +1,9 @@
 import React from 'react'
-import { Input, InputNumber, Space, Switch, Collapse, Select, Button } from 'antd'
-import { Key, ShieldCheck, Workflow, Zap } from 'lucide-react'
+import { Input, InputNumber, Space, Switch, Collapse, Select } from 'antd'
+import { ShieldCheck, Workflow, Zap } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { API } from '@/api'
-import { errorMessage } from '@/utils'
 import { BasicFields } from './BasicFields'
+import { SshTunnelFields } from './SshTunnelFields'
 import { ServerFormProps } from './types'
 
 export const MysqlForm: React.FC<ServerFormProps> = ({
@@ -111,68 +110,21 @@ export const MysqlForm: React.FC<ServerFormProps> = ({
                                 </div>
 
                                 {form.mysqlSSHEnabled && (
-                                    <>
-                                        <div style={{ display: 'grid', gridTemplateColumns: '3fr 1fr', gap: 10 }}>
-                                            <div>
-                                                <div style={{ fontSize: 12, marginBottom: 4, fontWeight: 500 }}>{t('server:mysql.bastionHost')}</div>
-                                                <Input
-                                                    placeholder="jump.example.com / 192.168.1.10"
-                                                    value={form.mysqlSSHHost || ''}
-                                                    onChange={(e) => update({ mysqlSSHHost: e.target.value })}
-                                                />
-                                            </div>
-                                            <div>
-                                                <div style={{ fontSize: 12, marginBottom: 4, fontWeight: 500 }}>{t('server:mysql.bastionPort')}</div>
-                                                <InputNumber
-                                                    min={1}
-                                                    max={65535}
-                                                    style={{ width: '100%' }}
-                                                    value={form.mysqlSSHHostPort ?? 22}
-                                                    onChange={(v) => update({ mysqlSSHHostPort: v ?? 22 })}
-                                                />
-                                            </div>
-                                        </div>
-
-                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                                            <div>
-                                                <div style={{ fontSize: 12, marginBottom: 4, fontWeight: 500 }}>{t('server:mysql.bastionUser')}</div>
-                                                <Input
-                                                    placeholder="root / ubuntu"
-                                                    value={form.mysqlSSHUser || ''}
-                                                    onChange={(e) => update({ mysqlSSHUser: e.target.value })}
-                                                />
-                                            </div>
-                                            <div>
-                                                <div style={{ fontSize: 12, marginBottom: 4, fontWeight: 500 }}>{t('server:passphrase')}</div>
-                                                <Input.Password
-                                                    placeholder={t('server:passphrasePlaceholder')}
-                                                    value={form.mysqlSSHPassphrase || ''}
-                                                    onChange={(e) => update({ mysqlSSHPassphrase: e.target.value })}
-                                                />
-                                            </div>
-                                        </div>
-
-                                        <div>
-                                            <div style={{ fontSize: 12, marginBottom: 4, fontWeight: 500 }}>{t('server:privateKey')}</div>
-                                            <Space.Compact style={{ width: '100%' }}>
-                                                <Input
-                                                    placeholder={t('server:privateKeyPlaceholder')}
-                                                    value={form.mysqlSSHKeyPath || ''}
-                                                    onChange={(e) => update({ mysqlSSHKeyPath: e.target.value })}
-                                                />
-                                                <Button icon={<Key size={14} />} onClick={async () => {
-                                                    try {
-                                                        const p = await API.selectPrivateKey()
-                                                        if (p) update({ mysqlSSHKeyPath: p })
-                                                    } catch (err) {
-                                                        setError(errorMessage(err))
-                                                    }
-                                                }}>
-                                                    {t('server:browse')}
-                                                </Button>
-                                            </Space.Compact>
-                                        </div>
-                                    </>
+                                    <SshTunnelFields
+                                        form={form}
+                                        update={update}
+                                        setError={setError}
+                                        fields={{
+                                            host: 'mysqlSSHHost',
+                                            port: 'mysqlSSHHostPort',
+                                            user: 'mysqlSSHUser',
+                                            authType: 'mysqlSSHAuthType',
+                                            password: 'mysqlSSHPassword',
+                                            keyPath: 'mysqlSSHKeyPath',
+                                            passphrase: 'mysqlSSHPassphrase',
+                                            proxyLocalPort: 'mysqlSSHProxyLocalPort',
+                                        }}
+                                    />
                                 )}
                             </Space>
                         ),

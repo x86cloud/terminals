@@ -22,6 +22,8 @@ interface Props {
     disabled?: boolean
     reconnectSeq?: number
     reconnectHost?: string
+    fontFamily?: string
+    fontSize?: number
     onDimensionsChange?: (cols: number, rows: number) => void
 }
 
@@ -31,6 +33,8 @@ export default function TerminalView({
     disabled = false,
     reconnectSeq = 0,
     reconnectHost = '',
+    fontFamily,
+    fontSize,
     onDimensionsChange,
 }: Props) {
     const { t: tr } = useTranslation(['ssh', 'common'])
@@ -51,15 +55,28 @@ export default function TerminalView({
     const flushOutputRef = useRef<(() => void) | null>(null)
     const tryAttachRendererRef = useRef<(() => void) | null>(null)
     const searchDebounceRef = useRef<number | null>(null)
+    const focusTimerRef = useRef<number | null>(null)
 
     const [menu, setMenu] = useState<MenuState>(closedMenu)
     const [searchOpen, setSearchOpen] = useState(false)
     const [searchQuery, setSearchQuery] = useState('')
     const [caseSensitive, setCaseSensitive] = useState(false)
 
+    useEffect(() => {
+        return () => {
+            if (focusTimerRef.current !== null) {
+                window.clearTimeout(focusTimerRef.current)
+            }
+        }
+    }, [])
+
     const handleCloseMenu = useCallback(() => {
         setMenu(closedMenu)
-        setTimeout(() => {
+        if (focusTimerRef.current !== null) {
+            window.clearTimeout(focusTimerRef.current)
+        }
+        focusTimerRef.current = window.setTimeout(() => {
+            focusTimerRef.current = null
             if (!disabledRef.current) {
                 termRef.current?.focus()
             }
@@ -118,13 +135,27 @@ export default function TerminalView({
         }
     }, [isDark])
 
+    // 动态跟从终端字体与字号设置
+    const resolvedFontFamily = fontFamily
+        ? `${fontFamily}, Consolas, "Courier New", monospace`
+        : 'Consolas, "Courier New", monospace, "Cascadia Mono", "JetBrains Mono"'
+    const resolvedFontSize = fontSize && Number.isFinite(fontSize) && fontSize >= 8 ? fontSize : 13.5
+
+    useEffect(() => {
+        const term = termRef.current
+        if (!term) return
+        term.options.fontFamily = resolvedFontFamily
+        term.options.fontSize = resolvedFontSize
+        fitRef.current?.fit()
+    }, [resolvedFontFamily, resolvedFontSize])
+
     useEffect(() => {
         const host = hostRef.current
         if (!host) return
 
         const term = new Terminal({
-            fontFamily: 'Consolas, "Courier New", monospace, "Cascadia Mono", "JetBrains Mono"',
-            fontSize: 13.5,
+            fontFamily: resolvedFontFamily,
+            fontSize: resolvedFontSize,
             lineHeight: 1.2,
             cursorBlink: true,
             scrollback: 20000,

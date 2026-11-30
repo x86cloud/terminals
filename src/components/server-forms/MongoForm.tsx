@@ -30,10 +30,25 @@ export const MongoForm: React.FC<ServerFormProps> = ({
     }
 
     const handleParseMongoURI = async () => {
-        const uri = form.mongoURI || form.mongoUri || ''
+        const uri = form.mongoUri || form.mongoURI || ''
         if (!uri.trim()) {
             setError(t('server:mongo.uriRequired'))
             return
+        }
+        const splitHostPort = (raw: string): [string, string | undefined] => {
+            if (raw.startsWith('[')) {
+                const closeIdx = raw.indexOf(']')
+                if (closeIdx >= 0) {
+                    const host = raw.slice(0, closeIdx + 1)
+                    const rest = raw.slice(closeIdx + 1)
+                    return rest.startsWith(':') ? [host, rest.slice(1)] : [host, undefined]
+                }
+            }
+            const colonIdx = raw.lastIndexOf(':')
+            if (colonIdx > 0 && raw.indexOf(':') === colonIdx) {
+                return [raw.slice(0, colonIdx), raw.slice(colonIdx + 1)]
+            }
+            return [raw, undefined]
         }
         try {
             const info = await API.mongoParseURI(uri)
@@ -51,12 +66,12 @@ export const MongoForm: React.FC<ServerFormProps> = ({
             }
             if (info.hosts && info.hosts.length > 0) {
                 if (info.hosts.length === 1 && !info.srv) {
-                    const [h, p] = info.hosts[0].split(':')
+                    const [h, p] = splitHostPort(info.hosts[0])
                     patch.host = h
                     if (p) patch.port = Number(p) || 27017
                 } else {
                     patch.mongoHosts = info.hosts.join(',')
-                    patch.host = info.hosts[0].split(':')[0]
+                    patch.host = splitHostPort(info.hosts[0])[0]
                 }
             }
             update(patch)
@@ -89,8 +104,8 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                     <Space.Compact style={{ width: '100%' }}>
                         <Input
                             placeholder="mongodb://user:pass@host:27017/dbname?authSource=admin"
-                            value={form.mongoURI || form.mongoUri || ''}
-                            onChange={(e) => update({ mongoURI: e.target.value, mongoUri: e.target.value })}
+                            value={form.mongoUri || form.mongoURI || ''}
+                            onChange={(e) => update({ mongoUri: e.target.value, mongoURI: undefined })}
                         />
                         <Button icon={<FileSearch size={14} />} onClick={handleParseMongoURI}>
                             {t('server:mongo.parseFill')}

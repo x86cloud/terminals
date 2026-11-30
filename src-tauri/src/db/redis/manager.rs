@@ -1,11 +1,11 @@
 use crate::core::{emit_conn_disconnected, next_conn_token, ServerConfig};
 use chrono::Utc;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
-use tokio::sync::{oneshot, Mutex};
+use tokio::sync::{oneshot, Mutex, RwLock};
 
 // ===================== 熔断器 =====================
 
@@ -99,7 +99,9 @@ pub(crate) struct RedisClientEntry {
     pub(crate) cfg: ServerConfig,
     pub(crate) mode: String,
     pub(crate) ser: String,
-    pub(crate) conn: Mutex<RedisConnection>,
+    pub(crate) cur_db: AtomicI32,
+    pub(crate) timeout_count: AtomicI64,
+    pub(crate) conn: RwLock<RedisConnection>,
     pub(crate) single_client: Option<redis::Client>,
     pub(crate) breaker: CircuitBreaker,
     pub(crate) pubsubs: Mutex<HashMap<String, oneshot::Sender<()>>>,
@@ -156,16 +158,17 @@ impl RedisClientEntry {
         if !self.breaker.allow() {
             return Err("熔断器开启中：Redis 持续失败，暂时拒绝请求".to_string());
         }
-        let res = {
-            let mut conn = self.conn.lock().await;
-            conn.query_cmd(cmd).await
-        };
+        let mut conn = self.conn.read().await.clone();
+        let res = conn.query_cmd(cmd).await;
         match res {
             Ok(v) => {
                 self.breaker.on_success();
                 Ok(v)
             }
             Err(e) => {
+                if e.is_timeout() {
+                    self.timeout_count.fetch_add(1, Ordering::Relaxed);
+                }
                 if e.kind() != redis::ErrorKind::TypeError {
                     self.breaker.on_failure();
                 }
@@ -179,16 +182,17 @@ impl RedisClientEntry {
         if !self.breaker.allow() {
             return Err("熔断器开启中：Redis 持续失败，暂时拒绝请求".to_string());
         }
-        let res = {
-            let mut conn = self.conn.lock().await;
-            conn.query_pipe(pipe).await
-        };
+        let mut conn = self.conn.read().await.clone();
+        let res = conn.query_pipe(pipe).await;
         match res {
             Ok(v) => {
                 self.breaker.on_success();
                 Ok(v)
             }
             Err(e) => {
+                if e.is_timeout() {
+                    self.timeout_count.fetch_add(1, Ordering::Relaxed);
+                }
                 self.breaker.on_failure();
                 self.maybe_notify_disconnect(&e);
                 Err(e.to_string())
@@ -265,6 +269,9 @@ pub(crate) async fn connect_redis_entry(
         let mut builder = redis::cluster::ClusterClientBuilder::new(urls)
             .connection_timeout(dial_timeout)
             .response_timeout(resp_timeout);
+        if cfg.redis_max_retries > 0 {
+            builder = builder.retries(cfg.redis_max_retries as u32);
+        }
         if !cfg.redis_username.trim().is_empty() {
             builder = builder.username(cfg.redis_username.trim().to_string());
         }
@@ -284,13 +291,8 @@ pub(crate) async fn connect_redis_entry(
             .map_err(|e| format!("连接 Redis 失败: {}", e))?;
         (RedisConnection::Cluster(c), None)
     } else {
-        let addr = if mode == "sentinel" && !cfg.redis_sentinels.trim().is_empty() {
-            cfg.redis_sentinels
-                .split(',')
-                .next()
-                .unwrap_or("")
-                .trim()
-                .to_string()
+        let addr = if mode == "sentinel" {
+            resolve_sentinel_master(&cfg, dial_timeout, resp_timeout).await?
         } else {
             format!("{}:{}", cfg.host.trim(), cfg.display_port())
         };
@@ -344,13 +346,16 @@ pub(crate) async fn connect_redis_entry(
         tokio::spawn(drv);
     }
 
+    let cur_db = AtomicI32::new(cfg.db);
     Ok(Arc::new(RedisClientEntry {
         id,
         breaker: CircuitBreaker::new(cfg.redis_breaker_threshold, cfg.redis_breaker_cooldown),
         cfg,
         mode,
         ser,
-        conn: Mutex::new(conn),
+        cur_db,
+        timeout_count: AtomicI64::new(0),
+        conn: RwLock::new(conn),
         single_client,
         pubsubs: Mutex::new(HashMap::new()),
         kssub: Mutex::new(None),
@@ -360,10 +365,67 @@ pub(crate) async fn connect_redis_entry(
     }))
 }
 
+async fn resolve_sentinel_master(
+    cfg: &ServerConfig,
+    dial_timeout: Duration,
+    resp_timeout: Duration,
+) -> Result<String, String> {
+    let master_name = if cfg.redis_master_name.trim().is_empty() {
+        "mymaster"
+    } else {
+        cfg.redis_master_name.trim()
+    };
+    let mut nodes: Vec<String> = cfg
+        .redis_sentinels
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if nodes.is_empty() && !cfg.host.trim().is_empty() {
+        nodes.push(format!("{}:{}", cfg.host.trim(), cfg.display_port()));
+    }
+    if nodes.is_empty() {
+        return Err("Sentinel 节点列表为空".to_string());
+    }
+
+    let scheme = if cfg.use_tls { "rediss" } else { "redis" };
+    let mut last_err = String::new();
+    for node in nodes {
+        let url_str = format!("{}://{}", scheme, node);
+        let Ok(cli) = redis::Client::open(url_str) else {
+            continue;
+        };
+        let Ok(mut conn) =
+            cli.get_multiplexed_tokio_connection_with_response_timeouts(resp_timeout, dial_timeout)
+                .await
+        else {
+            last_err = format!("无法连接 Sentinel 节点 {}", node);
+            continue;
+        };
+        let res: Result<Vec<String>, redis::RedisError> = redis::cmd("SENTINEL")
+            .arg("get-master-addr-by-name")
+            .arg(master_name)
+            .query_async(&mut conn)
+            .await;
+        match res {
+            Ok(parts) if parts.len() >= 2 => {
+                return Ok(format!("{}:{}", parts[0], parts[1]));
+            }
+            Ok(_) => {
+                last_err = format!("Sentinel {} 未返回 master {} 地址", node, master_name);
+            }
+            Err(e) => {
+                last_err = e.to_string();
+            }
+        }
+    }
+    Err(format!("Sentinel 解析主节点失败: {}", last_err))
+}
+
 // ===================== RedisManager =====================
 
 pub struct RedisManager {
-    clients: Mutex<HashMap<String, Arc<RedisClientEntry>>>,
+    clients: RwLock<HashMap<String, Arc<RedisClientEntry>>>,
 }
 
 impl Default for RedisManager {
@@ -375,12 +437,12 @@ impl Default for RedisManager {
 impl RedisManager {
     pub fn new() -> Self {
         Self {
-            clients: Mutex::new(HashMap::new()),
+            clients: RwLock::new(HashMap::new()),
         }
     }
 
     pub(crate) async fn get(&self, id: &str) -> Result<Arc<RedisClientEntry>, String> {
-        let guard = self.clients.lock().await;
+        let guard = self.clients.read().await;
         guard
             .get(id)
             .cloned()
@@ -399,7 +461,7 @@ impl RedisManager {
     ) -> Result<(), String> {
         let entry = connect_redis_entry(id.clone(), cfg, app).await?;
         let old = {
-            let mut guard = self.clients.lock().await;
+            let mut guard = self.clients.write().await;
             guard.insert(id, entry)
         };
         if let Some(old_entry) = old {
@@ -409,7 +471,7 @@ impl RedisManager {
     }
 
     pub async fn evict_if_token(&self, id: &str, token: u64) -> bool {
-        let mut guard = self.clients.lock().await;
+        let mut guard = self.clients.write().await;
         let matches = guard
             .get(id)
             .map(|e| e.conn_token == token)
@@ -427,7 +489,7 @@ impl RedisManager {
 
     pub async fn close(&self, id: &str) {
         let old = {
-            let mut guard = self.clients.lock().await;
+            let mut guard = self.clients.write().await;
             guard.remove(id)
         };
         if let Some(entry) = old {
@@ -437,7 +499,7 @@ impl RedisManager {
 
     pub async fn close_all(&self) {
         let all: Vec<Arc<RedisClientEntry>> = {
-            let mut guard = self.clients.lock().await;
+            let mut guard = self.clients.write().await;
             guard.drain().map(|(_, v)| v).collect()
         };
         for entry in all {
@@ -446,7 +508,7 @@ impl RedisManager {
     }
 
     pub async fn list_connections(&self) -> Vec<serde_json::Value> {
-        let guard = self.clients.lock().await;
+        let guard = self.clients.read().await;
         guard
             .iter()
             .map(|(id, rc)| {
@@ -456,7 +518,7 @@ impl RedisManager {
                     "host": rc.cfg.host,
                     "port": rc.cfg.port,
                     "mode": rc.mode,
-                    "db": rc.cfg.db,
+                    "db": rc.cur_db.load(Ordering::Relaxed),
                     "user": rc.cfg.redis_username,
                 })
             })
@@ -464,7 +526,7 @@ impl RedisManager {
     }
 
     pub async fn resolve_id(&self, id_or_name: &str) -> Result<String, String> {
-        let guard = self.clients.lock().await;
+        let guard = self.clients.read().await;
         let trimmed = id_or_name.trim();
         if !trimmed.is_empty() {
             if guard.contains_key(trimmed) {
@@ -602,13 +664,15 @@ pub(crate) fn zset_to_pairs(s: &str) -> Vec<(String, f64)> {
 }
 
 pub(crate) fn parse_cmd_line(line: &str) -> Option<redis::Cmd> {
-    let parts: Vec<&str> = line.split_whitespace().collect();
+    let parts = shlex::split(line).unwrap_or_else(|| {
+        line.split_whitespace().map(|s| s.to_string()).collect()
+    });
     if parts.is_empty() {
         return None;
     }
-    let mut c = redis::cmd(parts[0]);
+    let mut c = redis::cmd(&parts[0]);
     for arg in &parts[1..] {
-        c.arg(*arg);
+        c.arg(arg.as_str());
     }
     Some(c)
 }

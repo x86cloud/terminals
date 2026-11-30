@@ -56,6 +56,7 @@
     "ttlFail": "Failed to set TTL: {{error}}",
     "deleteKey": "Delete Key",
     "deleteConfirm": "Are you sure you want to delete key {{key}}? This cannot be undone.",
+    "deleteSuccess": "Deleted key {{key}}",
     "refresh": "Refresh",
     "copyKey": "Copy Key Name",
     "copiedKey": "Key name copied to clipboard",
@@ -373,6 +374,7 @@
   },
   "pubsub": {
     "channelPlaceholder": "Channel Name",
+    "payloadPlaceholder": "Message Payload",
     "subscribe": "Subscribe",
     "publish": "Publish",
     "patternPlaceholder": "Pattern (e.g. news.*)",

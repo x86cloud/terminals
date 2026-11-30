@@ -18,22 +18,21 @@ impl SecretBox {
         Self { cipher }
     }
 
-    pub fn encrypt(&self, plain: &str) -> String {
+    pub fn encrypt(&self, plain: &str) -> Result<String, String> {
         if plain.is_empty() {
-            return String::new();
+            return Ok(String::new());
         }
         let mut nonce_bytes = [0u8; 12];
         rand::thread_rng().fill_bytes(&mut nonce_bytes);
         let nonce = Nonce::from_slice(&nonce_bytes);
-        match self.cipher.encrypt(nonce, plain.as_bytes()) {
-            Ok(ciphertext) => {
-                let mut sealed = Vec::with_capacity(12 + ciphertext.len());
-                sealed.extend_from_slice(&nonce_bytes);
-                sealed.extend_from_slice(&ciphertext);
-                format!("{}{}", ENC_PREFIX, BASE64.encode(sealed))
-            }
-            Err(_) => plain.to_string(),
-        }
+        let ciphertext = self
+            .cipher
+            .encrypt(nonce, plain.as_bytes())
+            .map_err(|e| format!("加密失败: {}", e))?;
+        let mut sealed = Vec::with_capacity(12 + ciphertext.len());
+        sealed.extend_from_slice(&nonce_bytes);
+        sealed.extend_from_slice(&ciphertext);
+        Ok(format!("{}{}", ENC_PREFIX, BASE64.encode(sealed)))
     }
 
     pub fn decrypt(&self, value: &str) -> String {
@@ -56,16 +55,36 @@ impl SecretBox {
 
 pub fn load_or_create_key() -> Result<[u8; 32], String> {
     let key_path = storage::secret_key_path();
-    if let Ok(data) = fs::read(&key_path) {
-        if data.len() == 32 {
-            let mut key = [0u8; 32];
-            key.copy_from_slice(&data);
-            return Ok(key);
+    match fs::read(&key_path) {
+        Ok(data) => {
+            if data.len() == 32 {
+                let mut key = [0u8; 32];
+                key.copy_from_slice(&data);
+                return Ok(key);
+            }
+            return Err(format!(
+                "密钥文件长度异常 [{}]: {} 字节 (期望 32 字节)",
+                key_path.display(),
+                data.len()
+            ));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(format!(
+                "读取密钥文件失败 [{}]: {}",
+                key_path.display(),
+                e
+            ));
         }
     }
     let mut key = [0u8; 32];
     rand::thread_rng().fill_bytes(&mut key);
     storage::write_file_atomic(&key_path, &key)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&key_path, fs::Permissions::from_mode(0o600));
+    }
     Ok(key)
 }
 

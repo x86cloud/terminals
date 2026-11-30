@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { Segmented, Space, Select, Button, Modal, Input, Popconfirm, Tooltip, App } from 'antd'
 import {
     Activity,
@@ -13,7 +13,7 @@ import {
     Trash2,
 } from 'lucide-react'
 import ClientIcon from '@/components/ClientIcon'
-import { API } from '@/api'
+import { API, subscribe } from '@/api'
 import { useTranslation } from 'react-i18next'
 import type { K8sSessionInfo, K8sOverview, K8sNamespaceInfo } from '@/types'
 import OverviewTab from './OverviewTab'
@@ -26,9 +26,10 @@ import s from './K8sClient.module.less'
 
 interface Props {
     session: K8sSessionInfo
+    active?: boolean
 }
 
-export default function K8sClient({ session }: Props) {
+export default function K8sClient({ session, active = true }: Props) {
     const { t } = useTranslation(['k8s', 'common'])
     const { message } = App.useApp()
     const [activeTab, setActiveTab] = useState<string>('overview')
@@ -37,6 +38,12 @@ export default function K8sClient({ session }: Props) {
     const [currentNamespace, setCurrentNamespace] = useState<string>(session.namespace || '_all')
     const [loading, setLoading] = useState(false)
     const [pingMs, setPingMs] = useState<number | null>(null)
+    const [refreshSignal, setRefreshSignal] = useState(0)
+
+    const reqSeqRef = useRef(0)
+    const activeRef = useRef(active)
+    activeRef.current = active
+    const dirtyRef = useRef(false)
 
     // 跨 Tab 资源定位搜索词及子 Tab 状态
     const [targetFilters, setTargetFilters] = useState<{
@@ -84,7 +91,8 @@ export default function K8sClient({ session }: Props) {
     const [newNsName, setNewNsName] = useState('')
     const [createNsLoading, setCreateNsLoading] = useState(false)
 
-    const fetchOverviewAndNs = async () => {
+    const fetchOverviewAndNs = useCallback(async () => {
+        const seq = ++reqSeqRef.current
         setLoading(true)
         const t0 = performance.now()
         try {
@@ -92,16 +100,25 @@ export default function K8sClient({ session }: Props) {
                 API.k8sGetOverview(session.serverId),
                 API.k8sListNamespaces(session.serverId),
             ])
+            if (seq !== reqSeqRef.current) return
             setOverview(ov)
             setNamespaces(nsList)
             const t1 = performance.now()
             setPingMs(Math.round(t1 - t0))
         } catch (err: any) {
+            if (seq !== reqSeqRef.current) return
             message.error(t('client.connectFail', { defaultValue: '连接 K8s API Server 失败: {{error}}', error: err.message || String(err) }))
         } finally {
-            setLoading(false)
+            if (seq === reqSeqRef.current) {
+                setLoading(false)
+            }
         }
-    }
+    }, [session.serverId, message, t])
+
+    const handleGlobalRefresh = useCallback(() => {
+        void fetchOverviewAndNs()
+        setRefreshSignal((n) => n + 1)
+    }, [fetchOverviewAndNs])
 
     const handleCreateNamespace = async () => {
         const trimmed = newNsName.trim()
@@ -138,30 +155,27 @@ export default function K8sClient({ session }: Props) {
         ns === '_all' || ns === 'default' || ns === 'kube-system' || ns === 'kube-public' || ns === 'kube-node-lease'
 
     useEffect(() => {
-        fetchOverviewAndNs()
-    }, [session.serverId])
+        void fetchOverviewAndNs()
+    }, [fetchOverviewAndNs])
 
     useEffect(() => {
-        let disposed = false
-        let unlisten: (() => void) | undefined
-        import('@tauri-apps/api/event').then(({ listen }) => {
-            listen<{ serverId?: string }>('k8s:mutate', (event) => {
-                if (!event.payload?.serverId || event.payload.serverId === session.serverId) {
-                    fetchOverviewAndNs()
-                }
-            }).then((u) => {
-                if (disposed) {
-                    u()
-                } else {
-                    unlisten = u
-                }
-            })
-        })
-        return () => {
-            disposed = true
-            unlisten?.()
+        if (active && dirtyRef.current) {
+            dirtyRef.current = false
+            handleGlobalRefresh()
         }
-    }, [session.serverId])
+    }, [active, handleGlobalRefresh])
+
+    useEffect(() => {
+        return subscribe('k8s:mutate', (payload: { serverId?: string } | undefined) => {
+            if (!payload?.serverId || payload.serverId === session.serverId) {
+                if (!activeRef.current) {
+                    dirtyRef.current = true
+                    return
+                }
+                handleGlobalRefresh()
+            }
+        })
+    }, [session.serverId, handleGlobalRefresh])
 
     const tabOptions = [
         {
@@ -295,7 +309,7 @@ export default function K8sClient({ session }: Props) {
                         <Button
                             icon={<RefreshCw size={13} className={loading ? 'animate-spin' : ''} />}
                             size="small"
-                            onClick={fetchOverviewAndNs}
+                            onClick={handleGlobalRefresh}
                         />
                     </Tooltip>
                 </div>
@@ -308,7 +322,8 @@ export default function K8sClient({ session }: Props) {
                         serverId={session.serverId}
                         overview={overview}
                         loading={loading}
-                        onRefresh={fetchOverviewAndNs}
+                        refreshSignal={refreshSignal}
+                        onRefresh={handleGlobalRefresh}
                     />
                 )}
 
@@ -317,6 +332,7 @@ export default function K8sClient({ session }: Props) {
                         serverId={session.serverId}
                         currentNamespace={currentNamespace}
                         initialSearchKw={targetFilters.pods}
+                        refreshSignal={refreshSignal}
                     />
                 )}
 
@@ -325,6 +341,7 @@ export default function K8sClient({ session }: Props) {
                         serverId={session.serverId}
                         currentNamespace={currentNamespace}
                         initialSearchKw={targetFilters.deployments}
+                        refreshSignal={refreshSignal}
                     />
                 )}
 
@@ -334,6 +351,7 @@ export default function K8sClient({ session }: Props) {
                         currentNamespace={currentNamespace}
                         initialSearchKw={targetFilters.network?.kw}
                         initialSubTab={targetFilters.network?.subTab}
+                        refreshSignal={refreshSignal}
                     />
                 )}
 
@@ -343,6 +361,7 @@ export default function K8sClient({ session }: Props) {
                         currentNamespace={currentNamespace}
                         initialSearchKw={targetFilters.config?.kw}
                         initialSubTab={targetFilters.config?.subTab}
+                        refreshSignal={refreshSignal}
                     />
                 )}
 
@@ -350,6 +369,8 @@ export default function K8sClient({ session }: Props) {
                     <YamlTab
                         serverId={session.serverId}
                         currentNamespace={currentNamespace}
+                        active={active}
+                        refreshSignal={refreshSignal}
                         onNavigateToResource={handleNavigateToResource}
                     />
                 )}

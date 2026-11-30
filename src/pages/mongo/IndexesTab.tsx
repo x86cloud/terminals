@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Input, InputNumber, Checkbox, Tag, Tooltip, Alert, App } from 'antd'
 import { RotateCw, Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -35,8 +35,10 @@ export default function IndexesTab({ session, db, collection }: Props) {
     const [createMsg, setCreateMsg] = useState('')
 
     const id = session.id
+    const loadReqIdRef = useRef(0)
 
     const load = useCallback(async () => {
+        const reqId = ++loadReqIdRef.current
         if (!db || !collection) {
             setIndexes([])
             setStats([])
@@ -49,12 +51,14 @@ export default function IndexesTab({ session, db, collection }: Props) {
                 API.mongoIndexes(id, db, collection),
                 API.mongoIndexStats(id, db, collection).catch(() => [] as string[]),
             ])
+            if (reqId !== loadReqIdRef.current) return
             setIndexes(idx)
             setStats(st)
         } catch (e) {
+            if (reqId !== loadReqIdRef.current) return
             setError(errorMessage(e))
         } finally {
-            setBusy(false)
+            if (reqId === loadReqIdRef.current) setBusy(false)
         }
     }, [id, db, collection])
 

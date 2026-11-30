@@ -1,11 +1,12 @@
-import { useState, useMemo } from 'react'
-import { Input, Button, Space, Tooltip, Modal, Popconfirm, App } from 'antd'
+import { useState, useMemo, useEffect } from 'react'
+import { Input, Button, Space, Tooltip, Modal, Popconfirm, Pagination, App } from 'antd'
 import { Search, Plus, Trash2, Copy, Clock } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
 import { API } from '@/api'
 import { RedisSessionInfo, RedisValue } from '@/types'
 import { copyText } from '@/utils'
+import { quoteRedisArg } from '../redisTypes'
 import s from './viewers.module.less'
 
 interface Props {
@@ -26,6 +27,12 @@ export default function StreamViewer({ session, selected, value, onReload, flash
     const { t } = useTranslation('redis')
     const { message } = App.useApp()
     const [searchText, setSearchText] = useState('')
+    const [page, setPage] = useState(1)
+    const [pageSize, setPageSize] = useState(20)
+
+    useEffect(() => {
+        setPage(1)
+    }, [searchText, selected])
 
     // Add Entry Modal
     const [addModalOpen, setAddModalOpen] = useState(false)
@@ -113,10 +120,9 @@ export default function StreamViewer({ session, selected, value, onReload, flash
         setAdding(true)
         try {
             // Build raw XADD command
-            const parts: string[] = ['XADD', `"${selected}"`, entryId || '*']
+            const parts: string[] = ['XADD', quoteRedisArg(selected), entryId || '*']
             for (const [k, v] of Object.entries(parsed)) {
-                const escapedV = String(v).replace(/"/g, '\\"')
-                parts.push(`"${k}"`, `"${escapedV}"`)
+                parts.push(quoteRedisArg(k), quoteRedisArg(String(v)))
             }
             const res = await API.redisRaw(session.id, parts.join(' '))
             if (res && res.result && String(res.result).startsWith('ERR')) {
@@ -134,13 +140,18 @@ export default function StreamViewer({ session, selected, value, onReload, flash
 
     const handleDeleteEntry = async (msgId: string) => {
         try {
-            await API.redisRaw(session.id, `XDEL "${selected}" ${msgId}`)
+            await API.redisRaw(session.id, `XDEL ${quoteRedisArg(selected)} ${msgId}`)
             message.success(t('viewers.stream.msgDeleted', { id: msgId }))
             onReload()
         } catch (e: any) {
             message.error(t('viewers.stream.deleteFail', { error: e?.message || e }))
         }
     }
+
+    const pagedMessages = useMemo(() => {
+        const start = (page - 1) * pageSize
+        return filteredMessages.slice(start, start + pageSize)
+    }, [filteredMessages, page, pageSize])
 
     return (
         <div className={s.viewerContainer}>
@@ -177,7 +188,7 @@ export default function StreamViewer({ session, selected, value, onReload, flash
                         </Button>
                     </div>
                 ) : (
-                    filteredMessages.map((msg) => (
+                    pagedMessages.map((msg) => (
                         <div key={msg.id} className={s.streamCard}>
                             <div className={s.streamHead}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -225,6 +236,23 @@ export default function StreamViewer({ session, selected, value, onReload, flash
                     ))
                 )}
             </div>
+            {filteredMessages.length > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '6px 12px', borderTop: '1px solid var(--border)' }}>
+                    <Pagination
+                        size="small"
+                        current={page}
+                        pageSize={pageSize}
+                        total={filteredMessages.length}
+                        showSizeChanger
+                        pageSizeOptions={['20', '50', '100']}
+                        showTotal={(total) => t('viewers.common.totalRecords', { total })}
+                        onChange={(p, ps) => {
+                            setPage(p)
+                            setPageSize(ps)
+                        }}
+                    />
+                </div>
+            )}
 
             {/* Add Entry Modal */}
             <Modal

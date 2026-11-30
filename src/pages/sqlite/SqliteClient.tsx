@@ -1,20 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Space, Tooltip, Input, Dropdown, MenuProps, App } from 'antd'
 import { useTranslation } from 'react-i18next'
-import {
-    Database,
-    Plus,
-    Table,
-    RotateCw,
-    Trash2,
-    Eraser,
-    Code,
-    X,
-} from 'lucide-react'
+import { Database, Plus, Table, RotateCw, Trash2, Eraser, Code, X } from 'lucide-react'
 import TabBar, { TabItem } from '@/components/common/TabBar'
 import DbDataTab from '@/components/db/DataTab'
 import DbSqlEditor from '@/components/db/SqlEditor'
 import { createSqliteAdapter, createSqliteSqlAdapter } from '@/components/db/adapters'
+import { DbAdapter, DbSqlEditorAdapter } from '@/components/db/types'
+import { useDbWorkspaceTabs } from '@/components/db/hooks/useDbWorkspaceTabs'
 import { API } from '@/api'
 import { errorMessage, copyText } from '@/utils'
 import { SqliteSessionInfo, SqliteTableInfo } from '@/types'
@@ -24,6 +17,7 @@ import sq from './SqliteClient.module.less'
 
 interface Props {
     session: SqliteSessionInfo
+    active?: boolean
     onClose: () => void
 }
 
@@ -42,7 +36,7 @@ function quoteIdent(s: string): string {
     return `"${s.replace(/"/g, '""')}"`
 }
 
-export default function SqliteClient({ session, onClose }: Props) {
+export default function SqliteClient({ session, active = true, onClose }: Props) {
     const { t } = useTranslation(['db', 'common'])
     const { message } = App.useApp()
     const [tables, setTables] = useState<SqliteTableInfo[]>([])
@@ -54,25 +48,65 @@ export default function SqliteClient({ session, onClose }: Props) {
     })
     const [confirmState, setConfirmState] = useState<ConfirmState>(emptyConfirm)
 
-    // 建表弹窗态
     const [createModalOpen, setCreateModalOpen] = useState(false)
     const [createTableName, setCreateTableName] = useState('')
     const [createColDefs, setCreateColDefs] = useState('')
     const [createBusy, setCreateBusy] = useState(false)
     const [createMsg, setCreateMsg] = useState('')
+    const createTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-    // 标签页状态：默认打开一个 SQL 编辑器 Tab
-    const [tabs, setTabs] = useState<SqliteTabItem[]>([
-        {
-            key: 'sql_main',
-            label: t('sqlite.sqlEditor'),
-            type: 'sql',
-            closable: false,
-        },
-    ])
-    const [activeTabKey, setActiveTabKey] = useState<string>('sql_main')
+    const [ctxMenu, setCtxMenu] = useState<{ open: boolean; x: number; y: number; tbl: SqliteTableInfo } | null>(null)
+
+    const {
+        tabs,
+        activeTabKey,
+        setActiveTabKey,
+        openOrActivateTab,
+        handleCloseTab,
+        handleCloseAllTabs,
+        handleCloseLeftTabs,
+        handleCloseRightTabs,
+    } = useDbWorkspaceTabs<SqliteTabItem>(
+        [{ key: 'sql_main', label: t('sqlite.sqlEditor'), type: 'sql', closable: false }],
+        'sql_main'
+    )
 
     const id = session.id
+    const dbTitle = session.title || 'sqlite'
+
+    const tableAdapterCacheRef = useRef<Map<string, DbAdapter>>(new Map())
+    const sqlAdapterCacheRef = useRef<DbSqlEditorAdapter | null>(null)
+
+    useEffect(() => {
+        sqlAdapterCacheRef.current = null
+        tableAdapterCacheRef.current.clear()
+    }, [id, dbTitle])
+
+    useEffect(() => {
+        return () => {
+            if (createTimerRef.current) clearTimeout(createTimerRef.current)
+        }
+    }, [])
+
+    const getTableAdapter = useCallback(
+        (tableName: string) => {
+            const cacheKey = `${id}::${tableName}`
+            let adapter = tableAdapterCacheRef.current.get(cacheKey)
+            if (!adapter) {
+                adapter = createSqliteAdapter(id, tableName, dbTitle)
+                tableAdapterCacheRef.current.set(cacheKey, adapter)
+            }
+            return adapter
+        },
+        [id, dbTitle]
+    )
+
+    const getSqlAdapter = useCallback(() => {
+        if (!sqlAdapterCacheRef.current) {
+            sqlAdapterCacheRef.current = createSqliteSqlAdapter(id, dbTitle)
+        }
+        return sqlAdapterCacheRef.current
+    }, [id, dbTitle])
 
     const loadTables = useCallback(async () => {
         setBusy(true)
@@ -110,80 +144,41 @@ export default function SqliteClient({ session, onClose }: Props) {
         })
     }
 
-    // 打开数据表 Tab
-    const openTableTab = (tableName: string) => {
-        const tabKey = `tbl_${tableName}`
-        const existing = tabs.find((tItem) => tItem.key === tabKey)
-        if (existing) {
-            setActiveTabKey(tabKey)
-            return
-        }
+    const openTableTab = useCallback(
+        (tableName: string) => {
+            openOrActivateTab({
+                key: `tbl_${tableName}`,
+                label: tableName,
+                type: 'data',
+                table: tableName,
+                closable: true,
+            })
+        },
+        [openOrActivateTab]
+    )
 
-        const newTab: SqliteTabItem = {
-            key: tabKey,
-            label: tableName,
-            type: 'data',
-            table: tableName,
-            closable: true,
-        }
-        setTabs((prev) => [...prev, newTab])
-        setActiveTabKey(tabKey)
-    }
+    // F-17: When initialSql is provided, open a new SQL tab with that initialSql
+    const openSqlEditor = useCallback(
+        (initialSql?: string) => {
+            if (!initialSql) {
+                const existing = tabs.find((tItem) => tItem.type === 'sql')
+                if (existing) {
+                    setActiveTabKey(existing.key)
+                    return
+                }
+            }
+            const sqlCount = tabs.filter((tItem) => tItem.type === 'sql').length + 1
+            openOrActivateTab({
+                key: `sql_${Date.now()}_${sqlCount}`,
+                label: `${t('sqlite.sqlEditor')} #${sqlCount}`,
+                type: 'sql',
+                sqlText: initialSql,
+                closable: true,
+            })
+        },
+        [tabs, openOrActivateTab, setActiveTabKey, t]
+    )
 
-    // 打开/激活 SQL 编辑器 Tab
-    const openSqlEditor = (initialSql?: string) => {
-        const existing = tabs.find((tItem) => tItem.type === 'sql')
-        if (existing) {
-            setActiveTabKey(existing.key)
-            return
-        }
-        const newTab: SqliteTabItem = {
-            key: 'sql_main',
-            label: t('sqlite.sqlEditor'),
-            type: 'sql',
-            sqlText: initialSql,
-            closable: true,
-        }
-        setTabs((prev) => [...prev, newTab])
-        setActiveTabKey('sql_main')
-    }
-
-    // 关闭 Tab
-    const handleCloseTab = (key: string) => {
-        if (tabs.length <= 1) return
-        const nextTabs = tabs.filter((tItem) => tItem.key !== key)
-        setTabs(nextTabs)
-        if (activeTabKey === key && nextTabs.length > 0) {
-            const closedIdx = tabs.findIndex((tItem) => tItem.key === key)
-            const nextActive = nextTabs[Math.min(closedIdx, nextTabs.length - 1)]
-            if (nextActive) setActiveTabKey(nextActive.key)
-        }
-    }
-
-    const handleCloseAllTabs = () => {
-        if (tabs.length <= 1) return
-        const first = tabs[0]
-        setTabs([first])
-        setActiveTabKey(first.key)
-    }
-
-    const handleCloseLeftTabs = (targetKey: string) => {
-        const idx = tabs.findIndex((tItem) => tItem.key === targetKey)
-        if (idx <= 0) return
-        const nextTabs = tabs.slice(idx)
-        setTabs(nextTabs)
-        setActiveTabKey(targetKey)
-    }
-
-    const handleCloseRightTabs = (targetKey: string) => {
-        const idx = tabs.findIndex((tItem) => tItem.key === targetKey)
-        if (idx < 0 || idx >= tabs.length - 1) return
-        const nextTabs = tabs.slice(0, idx + 1)
-        setTabs(nextTabs)
-        setActiveTabKey(targetKey)
-    }
-
-    // TabBar 展示项
     const tabItems: TabItem[] = useMemo(() => {
         return tabs.map((tItem) => ({
             key: tItem.key,
@@ -193,7 +188,6 @@ export default function SqliteClient({ session, onClose }: Props) {
         }))
     }, [tabs, t])
 
-    // 打开新建表弹窗
     const handleOpenCreateModal = () => {
         setCreateTableName('')
         setCreateColDefs('"id" INTEGER PRIMARY KEY AUTOINCREMENT, "name" TEXT')
@@ -216,7 +210,8 @@ export default function SqliteClient({ session, onClose }: Props) {
             setCreateMsg(t('sqlite.createSuccess', { name: tName }))
             await loadTables()
             openTableTab(tName)
-            setTimeout(() => {
+            if (createTimerRef.current) clearTimeout(createTimerRef.current)
+            createTimerRef.current = setTimeout(() => {
                 setCreateModalOpen(false)
                 setCreateBusy(false)
             }, 700)
@@ -226,51 +221,52 @@ export default function SqliteClient({ session, onClose }: Props) {
         }
     }
 
-    // 删除表
-    const handleDropTable = (table: SqliteTableInfo) => {
-        const typeStr = table.type === 'view' ? t('sqlite.view') : t('sqlite.table')
-        setConfirmState({
-            open: true,
-            title: t('sqlite.dropTitle', { type: typeStr }),
-            danger: true,
-            message: t('sqlite.dropConfirm', { type: typeStr, name: table.name }),
-            onConfirm: async () => {
-                setConfirmState(emptyConfirm)
-                try {
-                    const sql =
-                        table.type === 'view'
-                            ? `DROP VIEW ${quoteIdent(table.name)}`
-                            : `DROP TABLE ${quoteIdent(table.name)}`
-                    await API.sqliteRun(id, sql)
-                    message.success(t('sqlite.dropSuccess', { name: table.name }))
-                    handleCloseTab(`tbl_${table.name}`)
-                    await loadTables()
-                } catch (e) {
-                    message.error(t('sqlite.dropFail', { error: errorMessage(e) }))
-                }
-            },
-        })
-    }
+    const handleDropTable = useCallback(
+        (table: SqliteTableInfo) => {
+            const typeStr = table.type === 'view' ? t('sqlite.view') : t('sqlite.table')
+            setConfirmState({
+                open: true,
+                title: t('sqlite.dropTitle', { type: typeStr }),
+                danger: true,
+                message: t('sqlite.dropConfirm', { type: typeStr, name: table.name }),
+                onConfirm: async () => {
+                    setConfirmState(emptyConfirm)
+                    try {
+                        const sql = table.type === 'view' ? `DROP VIEW ${quoteIdent(table.name)}` : `DROP TABLE ${quoteIdent(table.name)}`
+                        await API.sqliteRun(id, sql)
+                        message.success(t('sqlite.dropSuccess', { name: table.name }))
+                        handleCloseTab(`tbl_${table.name}`)
+                        await loadTables()
+                    } catch (e) {
+                        message.error(t('sqlite.dropFail', { error: errorMessage(e) }))
+                    }
+                },
+            })
+        },
+        [id, t, message, handleCloseTab, loadTables]
+    )
 
-    // 清空表
-    const handleTruncateTable = (table: SqliteTableInfo) => {
-        setConfirmState({
-            open: true,
-            title: t('sqlite.truncateTitle'),
-            danger: true,
-            message: t('sqlite.truncateConfirm', { name: table.name }),
-            onConfirm: async () => {
-                setConfirmState(emptyConfirm)
-                try {
-                    await API.sqliteRun(id, `DELETE FROM ${quoteIdent(table.name)}`)
-                    message.success(t('sqlite.truncateSuccess', { name: table.name }))
-                    await loadTables()
-                } catch (e) {
-                    message.error(t('sqlite.truncateFail', { error: errorMessage(e) }))
-                }
-            },
-        })
-    }
+    const handleTruncateTable = useCallback(
+        (table: SqliteTableInfo) => {
+            setConfirmState({
+                open: true,
+                title: t('sqlite.truncateTitle'),
+                danger: true,
+                message: t('sqlite.truncateConfirm', { name: table.name }),
+                onConfirm: async () => {
+                    setConfirmState(emptyConfirm)
+                    try {
+                        await API.sqliteRun(id, `DELETE FROM ${quoteIdent(table.name)}`)
+                        message.success(t('sqlite.truncateSuccess', { name: table.name }))
+                        await loadTables()
+                    } catch (e) {
+                        message.error(t('sqlite.truncateFail', { error: errorMessage(e) }))
+                    }
+                },
+            })
+        },
+        [id, t, message, loadTables]
+    )
 
     const fmtSize = (n: number) => {
         if (!n) return '0 B'
@@ -290,12 +286,40 @@ export default function SqliteClient({ session, onClose }: Props) {
         return tables.filter((tItem) => tItem.name.toLowerCase().includes(q))
     }, [tables, filterText])
 
-    // 当前活跃的数据表名
     const activeTableName = useMemo(() => {
-        const active = tabs.find((tItem) => tItem.key === activeTabKey)
-        if (active && active.type === 'data') return active.table
-        return null
+        const curr = tabs.find((tItem) => tItem.key === activeTabKey)
+        return curr?.type === 'data' ? curr.table : null
     }, [tabs, activeTabKey])
+
+    const ctxMenuItems: MenuProps['items'] = useMemo(() => {
+        if (!ctxMenu) return []
+        const tbl = ctxMenu.tbl
+        return [
+            { key: 'open', label: t('sqlite.openTable'), icon: <Table size={12} />, onClick: () => openTableTab(tbl.name) },
+            {
+                key: 'new_query',
+                label: t('sqlite.openSqlEditor'),
+                icon: <Code size={12} />,
+                onClick: () => openSqlEditor(`SELECT * FROM ${quoteIdent(tbl.name)} LIMIT 50;`),
+            },
+            { type: 'divider' },
+            {
+                key: 'truncate',
+                label: t('sqlite.truncate'),
+                icon: <Eraser size={12} />,
+                danger: true,
+                disabled: tbl.type === 'view',
+                onClick: () => handleTruncateTable(tbl),
+            },
+            {
+                key: 'drop',
+                label: t('sqlite.drop', { type: tbl.type === 'view' ? t('sqlite.view') : t('sqlite.table') }),
+                icon: <Trash2 size={12} />,
+                danger: true,
+                onClick: () => handleDropTable(tbl),
+            },
+        ]
+    }, [ctxMenu, t, openTableTab, openSqlEditor, handleTruncateTable, handleDropTable])
 
     return (
         <div className={sq.sqlitePane}>
@@ -316,15 +340,12 @@ export default function SqliteClient({ session, onClose }: Props) {
                 />
             )}
 
-            {/* 左侧侧边栏 */}
             <aside className={sq.sqliteSide}>
                 <div className={sq.sqliteHead}>
                     <Tooltip title={info.path ? info.path : 'unkown'}>
                         <div className={sq.sqliteTitleWrap} onClick={copyPath}>
                             <Database size={15} style={{ color: '#faad14', flexShrink: 0 }} />
-                            <span className={sq.sqliteTitle}>
-                                {session.title || 'SQLite'}
-                            </span>
+                            <span className={sq.sqliteTitle}>{session.title || 'SQLite'}</span>
                         </div>
                     </Tooltip>
                     <Space size={2} style={{ marginLeft: 'auto' }}>
@@ -356,9 +377,7 @@ export default function SqliteClient({ session, onClose }: Props) {
 
                 <div className={sq.sqliteStatus}>
                     <span>{t('sqlite.size', { size: fmtSize(info.size) })}</span>
-                    <span style={{ marginLeft: 'auto' }}>
-                        {t('sqlite.tablesCount', { count: tables.length })}
-                    </span>
+                    <span style={{ marginLeft: 'auto' }}>{t('sqlite.tablesCount', { count: tables.length })}</span>
                 </div>
 
                 <div style={{ padding: '6px 8px 4px' }}>
@@ -373,52 +392,23 @@ export default function SqliteClient({ session, onClose }: Props) {
 
                 <div className={sq.sqliteTables}>
                     {filteredTables.map((tbl) => {
-                        const isActive = activeTableName === tbl.name
-                        const menuItems: MenuProps['items'] = [
-                            {
-                                key: 'open',
-                                label: t('sqlite.openTable'),
-                                icon: <Table size={12} />,
-                                onClick: () => openTableTab(tbl.name),
-                            },
-                            {
-                                key: 'new_query',
-                                label: t('sqlite.openSqlEditor'),
-                                icon: <Code size={12} />,
-                                onClick: () => {
-                                    openSqlEditor(`SELECT * FROM ${quoteIdent(tbl.name)} LIMIT 50;`)
-                                },
-                            },
-                            { type: 'divider' },
-                            {
-                                key: 'truncate',
-                                label: t('sqlite.truncate'),
-                                icon: <Eraser size={12} />,
-                                danger: true,
-                                disabled: tbl.type === 'view',
-                                onClick: () => handleTruncateTable(tbl),
-                            },
-                            {
-                                key: 'drop',
-                                label: t('sqlite.drop', { type: tbl.type === 'view' ? t('sqlite.view') : t('sqlite.table') }),
-                                icon: <Trash2 size={12} />,
-                                danger: true,
-                                onClick: () => handleDropTable(tbl),
-                            },
-                        ]
-
+                        const isRowActive = activeTableName === tbl.name
                         return (
-                            <Dropdown key={tbl.name} menu={{ items: menuItems }} trigger={['contextMenu']}>
-                                <div
-                                    className={`${sq.sqliteTableRow} ${isActive ? sq.active : ''}`}
-                                    onClick={() => openTableTab(tbl.name)}
-                                    title={`${tbl.name} (${tbl.type === 'view' ? t('sqlite.view') : t('sqlite.table')})`}
-                                >
-                                    <Table size={13} className={sq.tableIcon} />
-                                    <span className={sq.tableName}>{tbl.name}</span>
-                                    {tbl.type === 'view' && <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>VIEW</span>}
-                                </div>
-                            </Dropdown>
+                            <div
+                                key={tbl.name}
+                                className={`${sq.sqliteTableRow} ${isRowActive ? sq.active : ''}`}
+                                onClick={() => openTableTab(tbl.name)}
+                                onContextMenu={(e) => {
+                                    e.preventDefault()
+                                    e.stopPropagation()
+                                    setCtxMenu({ open: true, x: e.clientX, y: e.clientY, tbl })
+                                }}
+                                title={`${tbl.name} (${tbl.type === 'view' ? t('sqlite.view') : t('sqlite.table')})`}
+                            >
+                                <Table size={13} className={sq.tableIcon} />
+                                <span className={sq.tableName}>{tbl.name}</span>
+                                {tbl.type === 'view' && <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>VIEW</span>}
+                            </div>
                         )
                     })}
                     {filteredTables.length === 0 && (
@@ -429,7 +419,6 @@ export default function SqliteClient({ session, onClose }: Props) {
                 </div>
             </aside>
 
-            {/* 右侧主区域：多标签页体系 */}
             <main className={sq.sqliteMain}>
                 <div className={sq.tabBarWrap}>
                     <TabBar
@@ -447,32 +436,38 @@ export default function SqliteClient({ session, onClose }: Props) {
                 <div className={sq.tabContent}>
                     {tabs.map((tItem) => {
                         const isVisible = tItem.key === activeTabKey
-                        if (!isVisible) return null
-
-                        if (tItem.type === 'data' && tItem.table) {
-                            return (
-                                <DbDataTab
-                                    key={tItem.key}
-                                    adapter={createSqliteAdapter(id, tItem.table, session.title || 'sqlite')}
-                                    onClose={() => handleCloseTab(tItem.key)}
-                                />
-                            )
-                        }
-
-                        if (tItem.type === 'sql') {
-                            return (
-                                <DbSqlEditor
-                                    key={tItem.key}
-                                    adapter={createSqliteSqlAdapter(id, session.title || 'sqlite')}
-                                    initialSql={tItem.sqlText}
-                                />
-                            )
-                        }
-
-                        return null
+                        const tabActive = active && isVisible
+                        return (
+                            <div
+                                key={tItem.key}
+                                style={{
+                                    display: isVisible ? 'flex' : 'none',
+                                    flexDirection: 'column',
+                                    height: '100%',
+                                    width: '100%',
+                                }}
+                            >
+                                {tItem.type === 'data' && tItem.table && (
+                                    <DbDataTab
+                                        adapter={getTableAdapter(tItem.table)}
+                                        active={tabActive}
+                                        onClose={() => handleCloseTab(tItem.key)}
+                                    />
+                                )}
+                                {tItem.type === 'sql' && (
+                                    <DbSqlEditor adapter={getSqlAdapter()} initialSql={tItem.sqlText} />
+                                )}
+                            </div>
+                        )
                     })}
                 </div>
             </main>
+
+            {ctxMenu && (
+                <Dropdown menu={{ items: ctxMenuItems }} open={ctxMenu.open} onOpenChange={(v) => !v && setCtxMenu(null)}>
+                    <span style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y, width: 1, height: 1, pointerEvents: 'none' }} />
+                </Dropdown>
+            )}
         </div>
     )
 }

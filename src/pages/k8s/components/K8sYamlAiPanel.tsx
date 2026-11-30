@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Input, Radio, Select, Space, Tag, Tooltip, App } from 'antd'
-import { RefreshCw, Sparkles, Square, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Select, Tag, App } from 'antd'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
 import type {
@@ -9,6 +8,8 @@ import type {
     K8sPVCInfo,
     K8sSecretInfo,
 } from '@/types'
+import { useAiYamlStream } from '../../docker/components/ai/useAiYamlStream'
+import AiOrchestrationPanelShell from '../../docker/components/ai/AiOrchestrationPanelShell'
 
 interface Props {
     open: boolean
@@ -21,13 +22,6 @@ interface Props {
     onStreamUpdate: (yaml: string, stackName?: string, canAutoRename?: boolean) => void
     onGeneratingChange?: (generating: boolean) => void
     onClose: () => void
-}
-
-interface StreamPayload {
-    requestId?: string
-    stackName?: string | null
-    yaml?: string
-    done?: boolean
 }
 
 const RESOURCE_KIND_OPTIONS = [
@@ -77,37 +71,62 @@ export default function K8sYamlAiPanel({
     const [selectedSecrets, setSelectedSecrets] = useState<string[]>([])
     const [selectedPvcs, setSelectedPvcs] = useState<string[]>([])
     const [prompt, setPrompt] = useState('')
-    const [mode, setMode] = useState<'create' | 'modify'>(hasCustomYaml ? 'modify' : 'create')
-    const [generating, setGenerating] = useState(false)
 
-    const activeReqIdRef = useRef<string | null>(null)
-    const canAutoRenameRef = useRef(false)
+    const handleBeginGenerate = useCallback(() => {
+        return onBeginGenerate().canAutoRename
+    }, [onBeginGenerate])
 
-    useEffect(() => {
-        onGeneratingChange?.(generating)
-    }, [generating, onGeneratingChange])
+    const {
+        mode,
+        setMode,
+        generating,
+        startGeneration,
+        stopGeneration,
+    } = useAiYamlStream({
+        open,
+        hasCustomYaml,
+        streamEvent: 'k8s:ai-yaml-stream',
+        extractName: (p) => (typeof p.stackName === 'string' && p.stackName ? p.stackName : undefined),
+        cancelRequest: (rid) => API.k8sAiCancelYaml(rid),
+        onBeginGenerate: handleBeginGenerate,
+        onStreamUpdate,
+        onGeneratingChange,
+    })
 
     useEffect(() => {
         if (open) {
-            setMode(hasCustomYaml ? 'modify' : 'create')
             setTargetNs(defaultNs)
         }
-    }, [open, hasCustomYaml, defaultNs])
+    }, [open, defaultNs])
 
     const loadNamespacesAndResources = async (nsToLoad: string) => {
         if (!serverId) return
         setLoadingResources(true)
         try {
-            const [nsList, cms, secs, pvcList] = await Promise.all([
-                API.k8sListNamespaces(serverId).catch(() => [] as K8sNamespaceInfo[]),
-                API.k8sListConfigMaps(serverId, nsToLoad).catch(() => [] as K8sConfigMapInfo[]),
-                API.k8sListSecrets(serverId, nsToLoad).catch(() => [] as K8sSecretInfo[]),
-                API.k8sListPVCs(serverId, nsToLoad).catch(() => [] as K8sPVCInfo[]),
+            const [nsRes, cmsRes, secsRes, pvcsRes] = await Promise.allSettled([
+                API.k8sListNamespaces(serverId),
+                API.k8sListConfigMaps(serverId, nsToLoad),
+                API.k8sListSecrets(serverId, nsToLoad),
+                API.k8sListPVCs(serverId, nsToLoad),
             ])
-            setNamespaces(nsList)
-            setConfigMaps(cms)
-            setSecrets(secs)
-            setPvcs(pvcList)
+            const failures: string[] = []
+            if (nsRes.status === 'fulfilled') setNamespaces(nsRes.value)
+            else failures.push('Namespaces')
+            if (cmsRes.status === 'fulfilled') setConfigMaps(cmsRes.value)
+            else failures.push('ConfigMaps')
+            if (secsRes.status === 'fulfilled') setSecrets(secsRes.value)
+            else failures.push('Secrets')
+            if (pvcsRes.status === 'fulfilled') setPvcs(pvcsRes.value)
+            else failures.push('PVCs')
+
+            if (failures.length > 0) {
+                message.warning(
+                    t('k8s:yaml.aiLoadResourcesPartialFail', {
+                        defaultValue: '部分集群资源加载失败: {{items}}',
+                        items: failures.join('、'),
+                    })
+                )
+            }
         } finally {
             setLoadingResources(false)
         }
@@ -118,56 +137,6 @@ export default function K8sYamlAiPanel({
             void loadNamespacesAndResources(targetNs)
         }
     }, [open, serverId, targetNs])
-
-    // Subscribe to backend K8s YAML AI streaming updates
-    useEffect(() => {
-        let disposed = false
-        let unlisten: (() => void) | undefined
-        import('@tauri-apps/api/event').then(({ listen }) => {
-            listen<StreamPayload>('k8s:ai-yaml-stream', (event) => {
-                const payload = event.payload
-                if (!payload || !activeReqIdRef.current) return
-                if (payload.requestId !== activeReqIdRef.current) return
-                if (typeof payload.yaml === 'string') {
-                    onStreamUpdate(
-                        payload.yaml,
-                        payload.stackName || undefined,
-                        canAutoRenameRef.current
-                    )
-                }
-            }).then((u) => {
-                if (disposed) {
-                    u()
-                } else {
-                    unlisten = u
-                }
-            })
-        })
-        return () => {
-            disposed = true
-            unlisten?.()
-        }
-    }, [onStreamUpdate])
-
-    // Cancel active generation when panel closes or unmounts
-    useEffect(() => {
-        if (!open && activeReqIdRef.current) {
-            const rid = activeReqIdRef.current
-            activeReqIdRef.current = null
-            void API.k8sAiCancelYaml(rid).catch(() => {})
-            setGenerating(false)
-        }
-    }, [open])
-
-    useEffect(() => {
-        return () => {
-            if (activeReqIdRef.current) {
-                const rid = activeReqIdRef.current
-                activeReqIdRef.current = null
-                void API.k8sAiCancelYaml(rid).catch(() => {})
-            }
-        }
-    }, [])
 
     const namespaceOptions = useMemo(() => {
         const names = new Set(namespaces.map((n) => n.name).filter(Boolean))
@@ -211,20 +180,13 @@ export default function K8sYamlAiPanel({
 
     if (!open) return null
 
-    const handleStop = async () => {
-        const rid = activeReqIdRef.current
-        if (!rid) return
-        activeReqIdRef.current = null
-        setGenerating(false)
-        try {
-            await API.k8sAiCancelYaml(rid)
-        } catch {
-            // ignore
-        }
-        message.info(t('k8s:yaml.aiGenerateCancelled', { defaultValue: '已停止 AI 生成' }))
+    const handleStop = () => {
+        void stopGeneration(() => {
+            message.info(t('k8s:yaml.aiGenerateCancelled', { defaultValue: '已停止 AI 生成' }))
+        })
     }
 
-    const handleGenerate = async () => {
+    const handleGenerate = () => {
         if (generating) return
         const hasRes =
             selectedKinds.length > 0 ||
@@ -240,42 +202,34 @@ export default function K8sYamlAiPanel({
             return
         }
 
-        const { canAutoRename } = onBeginGenerate()
-        canAutoRenameRef.current = mode === 'create' && canAutoRename
-
-        const reqId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-        activeReqIdRef.current = reqId
-        setGenerating(true)
-
-        try {
-            const result = await API.k8sAiGenerateYaml({
-                requestId: reqId,
-                serverId,
-                namespace: targetNs || 'default',
-                prompt: prompt.trim(),
-                selectedKinds,
-                selectedConfigMaps,
-                selectedSecrets,
-                selectedPvcs,
-                mode,
-                currentYaml,
-                currentName,
-            })
-            if (activeReqIdRef.current === reqId) {
-                onStreamUpdate(
-                    result.yamlContent,
-                    result.stackName || undefined,
-                    canAutoRenameRef.current
-                )
+        void startGeneration(
+            async (reqId, curMode) => {
+                const result = await API.k8sAiGenerateYaml({
+                    requestId: reqId,
+                    serverId,
+                    namespace: targetNs || 'default',
+                    prompt: prompt.trim(),
+                    selectedKinds,
+                    selectedConfigMaps,
+                    selectedSecrets,
+                    selectedPvcs,
+                    mode: curMode,
+                    currentYaml,
+                    currentName,
+                })
+                return {
+                    yamlContent: result.yamlContent,
+                    name: result.stackName || undefined,
+                }
+            },
+            () => {
                 message.success(
                     t('k8s:yaml.aiGenerateSuccess', {
                         defaultValue: 'AI Kubernetes YAML 生成完成',
                     })
                 )
-            }
-        } catch (err: any) {
-            const msg = err?.message || String(err)
-            if (activeReqIdRef.current === reqId && !msg.includes('停止') && !msg.includes('取消')) {
+            },
+            (msg) => {
                 message.error(
                     t('k8s:yaml.aiGenerateFail', {
                         defaultValue: 'AI 生成 YAML 失败: {{error}}',
@@ -284,107 +238,50 @@ export default function K8sYamlAiPanel({
                     5
                 )
             }
-        } finally {
-            if (activeReqIdRef.current === reqId) {
-                activeReqIdRef.current = null
-            }
-            setGenerating(false)
-        }
+        )
     }
 
     return (
-        <div
-            style={{
-                marginBottom: 10,
-                padding: '12px 14px',
-                background: 'var(--bg-2)',
-                border: '1px solid var(--accent-soft, var(--border))',
-                borderRadius: 8,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 10,
-            }}
+        <AiOrchestrationPanelShell
+            title={t('k8s:yaml.aiPanelTitle', { defaultValue: 'AI 自动编排生成' })}
+            hasCustomYaml={hasCustomYaml}
+            mode={mode}
+            onModeChange={setMode}
+            modeModifyLabel={t('k8s:yaml.aiModeModify', { defaultValue: '基于当前修改' })}
+            modeCreateLabel={t('k8s:yaml.aiModeCreate', { defaultValue: '全新生成' })}
+            generating={generating}
+            loadingResources={loadingResources}
+            refreshResourcesTip={t('k8s:yaml.aiRefreshResourcesTip', {
+                defaultValue: '刷新 Namespace 与集群资源列表',
+            })}
+            onRefreshResources={() => void loadNamespacesAndResources(targetNs)}
+            closeBtnTip={t('k8s:yaml.aiCloseBtn', { defaultValue: '收起' })}
+            onClose={onClose}
+            promptLabel={t('k8s:yaml.aiPromptLabel', { defaultValue: '需求描述' })}
+            prompt={prompt}
+            onPromptChange={setPrompt}
+            promptPlaceholder={
+                mode === 'modify'
+                    ? t('k8s:yaml.aiPromptPlaceholderModify', {
+                          defaultValue:
+                              '例如：为当前工作负载补充资源限制、就绪探针及对应 Service，或接入上方新选的资源...',
+                      })
+                    : t('k8s:yaml.aiPromptPlaceholderCreate', {
+                          defaultValue:
+                              '例如：使用 nginx:1.27 部署 2 副本 Web 服务，开启 /health 探针、配置 ClusterIP Service 与 Ingress，挂载所选配置和存储卷...',
+                      })
+            }
+            streamingHint={t('k8s:yaml.aiStreamingHint', {
+                defaultValue:
+                    '正在实时生成并写入下方编辑器（已自动避让已占用 NodePort）...',
+            })}
+            stopActionLabel={t('k8s:yaml.aiStopAction', { defaultValue: '停止生成' })}
+            generateActionLabel={t('k8s:yaml.aiGenerateAction', { defaultValue: '开始生成' })}
+            onStop={handleStop}
+            onGenerate={handleGenerate}
         >
-            {/* Header */}
-            <div
-                style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    flexWrap: 'wrap',
-                }}
-            >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <Sparkles size={14} color="var(--accent)" />
-                    <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>
-                        {t('k8s:yaml.aiPanelTitle', { defaultValue: 'AI 自动编排生成' })}
-                    </span>
-                </div>
-
-                <Space size={8} align="center">
-                    {hasCustomYaml && (
-                        <Radio.Group
-                            size="small"
-                            value={mode}
-                            onChange={(e) => setMode(e.target.value)}
-                            disabled={generating}
-                            optionType="button"
-                            buttonStyle="solid"
-                            options={[
-                                {
-                                    label: t('k8s:yaml.aiModeModify', {
-                                        defaultValue: '基于当前修改',
-                                    }),
-                                    value: 'modify',
-                                },
-                                {
-                                    label: t('k8s:yaml.aiModeCreate', {
-                                        defaultValue: '全新生成',
-                                    }),
-                                    value: 'create',
-                                },
-                            ]}
-                        />
-                    )}
-                    <Tooltip
-                        title={t('k8s:yaml.aiRefreshResourcesTip', {
-                            defaultValue: '刷新 Namespace 与集群资源列表',
-                        })}
-                    >
-                        <Button
-                            size="small"
-                            type="text"
-                            icon={
-                                <RefreshCw
-                                    size={12}
-                                    className={loadingResources ? 'animate-spin' : ''}
-                                />
-                            }
-                            disabled={generating}
-                            onClick={() => void loadNamespacesAndResources(targetNs)}
-                        />
-                    </Tooltip>
-                    <Tooltip title={t('k8s:yaml.aiCloseBtn', { defaultValue: '收起' })}>
-                        <Button
-                            size="small"
-                            type="text"
-                            icon={<X size={13} />}
-                            disabled={generating}
-                            onClick={onClose}
-                        />
-                    </Tooltip>
-                </Space>
-            </div>
-
             {/* Row 1: Target Namespace + Resource Kinds */}
-            <div
-                style={{
-                    display: 'grid',
-                    gridTemplateColumns: '200px 1fr',
-                    gap: 10,
-                }}
-            >
+            <div style={{ display: 'grid', gridTemplateColumns: '200px 1fr', gap: 10 }}>
                 <div>
                     <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 4 }}>
                         {t('k8s:yaml.aiNamespaceLabel', { defaultValue: '目标 Namespace' })}
@@ -408,9 +305,7 @@ export default function K8sYamlAiPanel({
 
                 <div>
                     <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 4 }}>
-                        {t('k8s:yaml.aiResourceKindsLabel', {
-                            defaultValue: '目标资源类型（可选）',
-                        })}
+                        {t('k8s:yaml.aiResourceKindsLabel', { defaultValue: '目标资源类型（可选）' })}
                     </div>
                     <Select
                         mode="multiple"
@@ -439,9 +334,7 @@ export default function K8sYamlAiPanel({
                             >
                                 <span style={{ fontSize: 12 }}>{opt.data.label}</span>
                                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                    <Tag style={{ margin: 0, fontSize: 10 }}>
-                                        {opt.data.category}
-                                    </Tag>
+                                    <Tag style={{ margin: 0, fontSize: 10 }}>{opt.data.category}</Tag>
                                     <span
                                         style={{
                                             fontSize: 10.5,
@@ -459,18 +352,10 @@ export default function K8sYamlAiPanel({
             </div>
 
             {/* Row 2: Existing ConfigMaps + Secrets + PVCs */}
-            <div
-                style={{
-                    display: 'grid',
-                    gridTemplateColumns: '1fr 1fr 1fr',
-                    gap: 10,
-                }}
-            >
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
                 <div>
                     <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 4 }}>
-                        {t('k8s:yaml.aiConfigMapsLabel', {
-                            defaultValue: '已有 ConfigMap（可选）',
-                        })}
+                        {t('k8s:yaml.aiConfigMapsLabel', { defaultValue: '已有 ConfigMap（可选）' })}
                     </div>
                     <Select
                         mode="multiple"
@@ -498,9 +383,7 @@ export default function K8sYamlAiPanel({
                                 }}
                             >
                                 <span style={{ fontSize: 12 }}>{opt.data.label}</span>
-                                <Tag style={{ margin: 0, fontSize: 10 }}>
-                                    {opt.data.dataCount} keys
-                                </Tag>
+                                <Tag style={{ margin: 0, fontSize: 10 }}>{opt.data.dataCount} keys</Tag>
                             </div>
                         )}
                     />
@@ -508,9 +391,7 @@ export default function K8sYamlAiPanel({
 
                 <div>
                     <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 4 }}>
-                        {t('k8s:yaml.aiSecretsLabel', {
-                            defaultValue: '已有 Secret（可选）',
-                        })}
+                        {t('k8s:yaml.aiSecretsLabel', { defaultValue: '已有 Secret（可选）' })}
                     </div>
                     <Select
                         mode="multiple"
@@ -548,9 +429,7 @@ export default function K8sYamlAiPanel({
 
                 <div>
                     <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 4 }}>
-                        {t('k8s:yaml.aiPvcsLabel', {
-                            defaultValue: '已有 PVC（可选）',
-                        })}
+                        {t('k8s:yaml.aiPvcsLabel', { defaultValue: '已有 PVC（可选）' })}
                     </div>
                     <Select
                         mode="multiple"
@@ -586,77 +465,6 @@ export default function K8sYamlAiPanel({
                     />
                 </div>
             </div>
-
-            {/* Requirement Description */}
-            <div>
-                <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 4 }}>
-                    {t('k8s:yaml.aiPromptLabel', { defaultValue: '需求描述' })}
-                </div>
-                <Input.TextArea
-                    rows={3}
-                    value={prompt}
-                    onChange={(e) => setPrompt(e.target.value)}
-                    disabled={generating}
-                    placeholder={
-                        mode === 'modify'
-                            ? t('k8s:yaml.aiPromptPlaceholderModify', {
-                                  defaultValue:
-                                      '例如：为当前工作负载补充资源限制、就绪探针及对应 Service，或接入上方新选的资源...',
-                              })
-                            : t('k8s:yaml.aiPromptPlaceholderCreate', {
-                                  defaultValue:
-                                      '例如：使用 nginx:1.27 部署 2 副本 Web 服务，开启 /health 探针、配置 ClusterIP Service 与 Ingress，挂载所选配置和存储卷...',
-                              })
-                    }
-                    onKeyDown={(e) => {
-                        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                            e.preventDefault()
-                            void handleGenerate()
-                        }
-                    }}
-                />
-            </div>
-
-            {/* Footer Action Bar */}
-            <div
-                style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                }}
-            >
-                <span style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>
-                    {generating
-                        ? t('k8s:yaml.aiStreamingHint', {
-                              defaultValue:
-                                  '正在实时生成并写入下方编辑器（已自动避让已占用 NodePort）...',
-                          })
-                        : 'Ctrl + Enter'}
-                </span>
-
-                <Space size={8}>
-                    {generating ? (
-                        <Button
-                            size="small"
-                            danger
-                            icon={<Square size={12} />}
-                            onClick={() => void handleStop()}
-                        >
-                            {t('k8s:yaml.aiStopAction', { defaultValue: '停止生成' })}
-                        </Button>
-                    ) : (
-                        <Button
-                            size="small"
-                            type="primary"
-                            icon={<Sparkles size={12} />}
-                            onClick={() => void handleGenerate()}
-                        >
-                            {t('k8s:yaml.aiGenerateAction', { defaultValue: '开始生成' })}
-                        </Button>
-                    )}
-                </Space>
-            </div>
-        </div>
+        </AiOrchestrationPanelShell>
     )
 }

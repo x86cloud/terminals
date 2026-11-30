@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Table, Button, Tag, Modal, App } from 'antd'
 import { RotateCw, Edit2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -22,16 +22,20 @@ export default function FunctionsPanel({
     const [editingFunc, setEditingFunc] = useState<PgFunction | null>(null)
     const [defContent, setDefContent] = useState('')
     const [saving, setSaving] = useState(false)
+    const reqIdRef = useRef(0)
 
     const loadFunctions = async () => {
+        const reqId = ++reqIdRef.current
         setLoading(true)
         try {
             const list = await API.postgresFunctions(serverId, dbName, schema)
+            if (reqId !== reqIdRef.current) return
             setFuncs(list || [])
         } catch (e: any) {
+            if (reqId !== reqIdRef.current) return
             message.error(t('postgres.loadFuncFailed', { error: e.message || e }))
         } finally {
-            setLoading(false)
+            if (reqId === reqIdRef.current) setLoading(false)
         }
     }
 

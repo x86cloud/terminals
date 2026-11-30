@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Input } from 'antd'
 import { RotateCcw, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useTheme } from '@/contexts/ThemeContext'
 import type { WikiGraphData, WikiGraphNode } from '@/types'
 import s from '../WikiPage.module.less'
 
 interface Props {
     graph: WikiGraphData
     onSelectNode: (relPath: string) => void
+    active?: boolean
 }
 
 interface SimNode extends WikiGraphNode {
@@ -31,18 +33,16 @@ const CATEGORY_COLORS: Record<string, string> = {
 
 const LEGEND_CATEGORIES = ['entities', 'concepts', 'runbooks', 'summaries', 'raw', 'system']
 
-export default function WikiGraphView({ graph, onSelectNode }: Props) {
+export default function WikiGraphView({ graph, onSelectNode, active = true }: Props) {
     const { t } = useTranslation('wiki')
+    const { isDark, themeMode } = useTheme()
     const canvasRef = useRef<HTMLCanvasElement>(null)
     const wrapRef = useRef<HTMLDivElement>(null)
+    const tooltipRef = useRef<HTMLDivElement>(null)
 
     const [filterText, setFilterText] = useState('')
     const [hiddenCategories, setHiddenCategories] = useState<Set<string>>(new Set())
-    const [hovered, setHovered] = useState<{
-        node: SimNode
-        sx: number
-        sy: number
-    } | null>(null)
+    const [hoveredNode, setHoveredNode] = useState<SimNode | null>(null)
 
     const simNodesRef = useRef<SimNode[]>([])
     const viewRef = useRef({ tx: 0, ty: 0, scale: 1 })
@@ -57,6 +57,24 @@ export default function WikiGraphView({ graph, onSelectNode }: Props) {
     } | null>(null)
     const hoveredIdRef = useRef<string | null>(null)
     const alphaRef = useRef<number>(1)
+    const activeRef = useRef(active)
+    activeRef.current = active
+    const scheduleRenderRef = useRef<(minAlpha?: number) => void>(() => {})
+    const colorsRef = useRef({
+        textColor: '#1f2733',
+        borderColor: '#dcdfe4',
+        bgColor: '#ffffff',
+    })
+
+    useEffect(() => {
+        const styles = getComputedStyle(document.documentElement)
+        colorsRef.current = {
+            textColor: styles.getPropertyValue('--text').trim() || '#1f2733',
+            borderColor: styles.getPropertyValue('--border').trim() || '#dcdfe4',
+            bgColor: styles.getPropertyValue('--stage-bg').trim() || '#ffffff',
+        }
+        scheduleRenderRef.current(0)
+    }, [isDark, themeMode])
 
     const visibleGraph = useMemo(() => {
         const nodes = graph.nodes.filter((n) => !hiddenCategories.has(n.category))
@@ -78,6 +96,20 @@ export default function WikiGraphView({ graph, onSelectNode }: Props) {
         return map
     }, [visibleGraph])
 
+    const edgeIndices = useMemo(() => {
+        const idxById = new Map<string, number>()
+        visibleGraph.nodes.forEach((n, i) => idxById.set(n.id, i))
+        const pairs: Array<[number, number, string, string]> = []
+        for (const e of visibleGraph.edges) {
+            const si = idxById.get(e.source)
+            const ti = idxById.get(e.target)
+            if (si !== undefined && ti !== undefined) {
+                pairs.push([si, ti, e.source, e.target])
+            }
+        }
+        return pairs
+    }, [visibleGraph])
+
     useEffect(() => {
         const n = visibleGraph.nodes.length
         const prevMap = new Map(simNodesRef.current.map((nd) => [nd.id, nd]))
@@ -94,7 +126,7 @@ export default function WikiGraphView({ graph, onSelectNode }: Props) {
                 radius: Math.min(18, 6 + Math.sqrt(nd.degree) * 3.2),
             }
         })
-        alphaRef.current = 1
+        scheduleRenderRef.current(1)
     }, [visibleGraph])
 
     useEffect(() => {
@@ -104,24 +136,14 @@ export default function WikiGraphView({ graph, onSelectNode }: Props) {
 
         let width = wrap.clientWidth
         let height = wrap.clientHeight
-        const resize = () => {
-            width = wrap.clientWidth
-            height = wrap.clientHeight
-            const dpr = window.devicePixelRatio || 1
-            canvas.width = Math.max(1, Math.floor(width * dpr))
-            canvas.height = Math.max(1, Math.floor(height * dpr))
-            alphaRef.current = Math.max(alphaRef.current, 0.05)
-        }
-        resize()
-        const ro = new ResizeObserver(resize)
-        ro.observe(wrap)
-
         let raf = 0
         const queryLower = filterText.trim().toLowerCase()
 
         const stepAndDraw = () => {
+            raf = 0
+            if (!activeRef.current) return
+
             const nodes = simNodesRef.current
-            const nodeMap = new Map(nodes.map((n, i) => [n.id, i]))
             const alpha = alphaRef.current
 
             if (alpha > 0.01 && nodes.length > 0) {
@@ -153,10 +175,8 @@ export default function WikiGraphView({ graph, onSelectNode }: Props) {
                 }
 
                 // Spring along edges
-                for (const e of visibleGraph.edges) {
-                    const si = nodeMap.get(e.source)
-                    const ti = nodeMap.get(e.target)
-                    if (si === undefined || ti === undefined) continue
+                for (let k = 0; k < edgeIndices.length; k++) {
+                    const [si, ti] = edgeIndices[k]
                     const dx = nodes[ti].x - nodes[si].x
                     const dy = nodes[ti].y - nodes[si].y
                     const dist = Math.max(1, Math.hypot(dx, dy))
@@ -189,10 +209,7 @@ export default function WikiGraphView({ graph, onSelectNode }: Props) {
             const ctx = canvas.getContext('2d')
             if (ctx) {
                 const dpr = window.devicePixelRatio || 1
-                const styles = getComputedStyle(document.documentElement)
-                const textColor = styles.getPropertyValue('--text').trim() || '#1f2733'
-                const borderColor = styles.getPropertyValue('--border').trim() || '#dcdfe4'
-                const bgColor = styles.getPropertyValue('--stage-bg').trim() || '#ffffff'
+                const { textColor, borderColor, bgColor } = colorsRef.current
 
                 ctx.save()
                 ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -206,13 +223,11 @@ export default function WikiGraphView({ graph, onSelectNode }: Props) {
                 const neighbors = hovId ? adjMap.get(hovId) : undefined
 
                 // Edges
-                for (const e of visibleGraph.edges) {
-                    const si = nodeMap.get(e.source)
-                    const ti = nodeMap.get(e.target)
-                    if (si === undefined || ti === undefined) continue
+                for (let k = 0; k < edgeIndices.length; k++) {
+                    const [si, ti, srcId, tgtId] = edgeIndices[k]
                     const a = nodes[si]
                     const b = nodes[ti]
-                    const isActiveEdge = hovId && (e.source === hovId || e.target === hovId)
+                    const isActiveEdge = hovId && (srcId === hovId || tgtId === hovId)
                     ctx.beginPath()
                     ctx.moveTo(a.x, a.y)
                     ctx.lineTo(b.x, b.y)
@@ -223,7 +238,8 @@ export default function WikiGraphView({ graph, onSelectNode }: Props) {
                 }
 
                 // Nodes & labels
-                for (const nd of nodes) {
+                for (let i = 0; i < nodes.length; i++) {
+                    const nd = nodes[i]
                     const matched =
                         !queryLower ||
                         nd.title.toLowerCase().includes(queryLower) ||
@@ -258,15 +274,44 @@ export default function WikiGraphView({ graph, onSelectNode }: Props) {
                 ctx.restore()
             }
 
-            raf = requestAnimationFrame(stepAndDraw)
+            if (activeRef.current && (alphaRef.current > 0.01 || dragRef.current !== null)) {
+                raf = requestAnimationFrame(stepAndDraw)
+            }
         }
 
-        raf = requestAnimationFrame(stepAndDraw)
-        return () => {
-            cancelAnimationFrame(raf)
-            ro.disconnect()
+        const scheduleRender = (minAlpha = 0) => {
+            if (minAlpha > 0) {
+                alphaRef.current = Math.max(alphaRef.current, minAlpha)
+            }
+            if (!activeRef.current || raf !== 0) return
+            raf = requestAnimationFrame(stepAndDraw)
         }
-    }, [visibleGraph, adjMap, filterText])
+        scheduleRenderRef.current = scheduleRender
+
+        const resize = () => {
+            width = wrap.clientWidth
+            height = wrap.clientHeight
+            const dpr = window.devicePixelRatio || 1
+            canvas.width = Math.max(1, Math.floor(width * dpr))
+            canvas.height = Math.max(1, Math.floor(height * dpr))
+            scheduleRender(0.05)
+        }
+        resize()
+        const ro = new ResizeObserver(resize)
+        ro.observe(wrap)
+
+        return () => {
+            if (raf !== 0) cancelAnimationFrame(raf)
+            ro.disconnect()
+            scheduleRenderRef.current = () => {}
+        }
+    }, [visibleGraph, edgeIndices, adjMap, filterText])
+
+    useEffect(() => {
+        if (active) {
+            scheduleRenderRef.current(0)
+        }
+    }, [active])
 
     const screenToWorld = (clientX: number, clientY: number) => {
         const canvas = canvasRef.current
@@ -316,6 +361,7 @@ export default function WikiGraphView({ graph, onSelectNode }: Props) {
                         lastY: e.clientY,
                         moved: false,
                     }
+                    scheduleRenderRef.current(0)
                 }}
                 onMouseMove={(e) => {
                     const { wx, wy, sx, sy } = screenToWorld(e.clientX, e.clientY)
@@ -335,11 +381,12 @@ export default function WikiGraphView({ graph, onSelectNode }: Props) {
                                 nd.y += dy / viewRef.current.scale
                                 nd.vx = 0
                                 nd.vy = 0
-                                alphaRef.current = Math.max(alphaRef.current, 0.25)
+                                scheduleRenderRef.current(0.25)
                             }
                         } else {
                             viewRef.current.tx += dx
                             viewRef.current.ty += dy
+                            scheduleRenderRef.current(0)
                         }
                         return
                     }
@@ -347,31 +394,43 @@ export default function WikiGraphView({ graph, onSelectNode }: Props) {
                     const idx = hitTest(wx, wy)
                     if (idx >= 0) {
                         const nd = simNodesRef.current[idx]
-                        hoveredIdRef.current = nd.id
-                        setHovered({ node: nd, sx, sy })
+                        if (tooltipRef.current) {
+                            tooltipRef.current.style.transform = `translate3d(${sx + 14}px, ${sy + 14}px, 0)`
+                        }
+                        if (hoveredIdRef.current !== nd.id) {
+                            hoveredIdRef.current = nd.id
+                            setHoveredNode(nd)
+                            scheduleRenderRef.current(0)
+                        }
                     } else if (hoveredIdRef.current !== null) {
                         hoveredIdRef.current = null
-                        setHovered(null)
+                        setHoveredNode(null)
+                        scheduleRenderRef.current(0)
                     }
                 }}
-                onMouseUp={(e) => {
+                onMouseUp={() => {
                     const drag = dragRef.current
                     dragRef.current = null
                     if (drag && !drag.moved && drag.mode === 'node' && drag.nodeIdx >= 0) {
                         const nd = simNodesRef.current[drag.nodeIdx]
                         if (nd) onSelectNode(nd.id)
                     }
+                    scheduleRenderRef.current(0)
                 }}
                 onMouseLeave={() => {
                     dragRef.current = null
-                    hoveredIdRef.current = null
-                    setHovered(null)
+                    if (hoveredIdRef.current !== null) {
+                        hoveredIdRef.current = null
+                        setHoveredNode(null)
+                    }
+                    scheduleRenderRef.current(0)
                 }}
                 onWheel={(e) => {
                     e.preventDefault()
                     const factor = e.deltaY < 0 ? 1.12 : 0.89
                     const nextScale = Math.min(3.5, Math.max(0.25, viewRef.current.scale * factor))
                     viewRef.current.scale = nextScale
+                    scheduleRenderRef.current(0)
                 }}
             />
 
@@ -390,7 +449,7 @@ export default function WikiGraphView({ graph, onSelectNode }: Props) {
                         icon={<RotateCcw size={12} />}
                         onClick={() => {
                             viewRef.current = { tx: 0, ty: 0, scale: 1 }
-                            alphaRef.current = 1
+                            scheduleRenderRef.current(1)
                         }}
                     >
                         {t('graph.resetZoom')}
@@ -424,20 +483,21 @@ export default function WikiGraphView({ graph, onSelectNode }: Props) {
                 </div>
             )}
 
-            {hovered && (
+            {hoveredNode && (
                 <div
+                    ref={tooltipRef}
                     className={s.graphTooltip}
                     style={{
-                        left: hovered.sx + 14,
-                        top: hovered.sy + 14,
+                        left: 0,
+                        top: 0,
                     }}
                 >
-                    <div style={{ fontWeight: 600 }}>{hovered.node.title}</div>
+                    <div style={{ fontWeight: 600 }}>{hoveredNode.title}</div>
                     <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 2 }}>
-                        {hovered.node.id}
+                        {hoveredNode.id}
                     </div>
                     <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>
-                        {hovered.node.category} · {t('graph.degree', { count: hovered.node.degree })}
+                        {hoveredNode.category} · {t('graph.degree', { count: hoveredNode.degree })}
                     </div>
                 </div>
             )}

@@ -4,29 +4,16 @@ import { useTranslation } from 'react-i18next'
 import { BarChart2, BookOpen, Link as LinkIcon } from 'lucide-react'
 import ClientIcon from '@/components/ClientIcon'
 import TitleBar from '@/components/TitleBar'
-import ErrorBoundary from '@/components/ErrorBoundary'
-import ConnectionGuard from '@/components/common/ConnectionGuard'
 import { ConfirmModal, ConfirmState } from '@/components/Modal'
-import SessionWorkspace from '@/pages/ssh/SessionWorkspace'
-import RedisClient from '@/pages/redis/RedisClient'
-import MysqlClient from '@/pages/mysql/MysqlClient'
-import PostgresClient from '@/pages/postgres/PostgresClient'
-import MqttClient from '@/pages/mqtt/MqttClient'
-import MongoClient from '@/pages/mongo/MongoClient'
-import SqliteClient from '@/pages/sqlite/SqliteClient'
-import DockerClient from '@/pages/docker/DockerClient'
-import K8sClient from '@/pages/k8s/K8sClient'
-import ApiClient from '@/pages/api/ApiClient'
-import DevTools from '@/components/DevTools'
-import WikiPage from '@/pages/wiki/WikiPage'
+import SessionPaneRenderer from '@/components/app/SessionPaneRenderer'
 import { useSession, TabKind } from '@/contexts/SessionContext'
 import {
     getDetachedSessionStorageKey,
     getDetachedWindowLabel,
 } from '@/contexts/sessionHelpers'
-import { API, registerNativeFileDrop, subscribe, unregisterNativeFileDrop } from '@/api'
+import { API, subscribe } from '@/api'
 import { AppSettings, ConnDisconnectedEvent, ConnReconnectedEvent, ConnType, SshDisconnectedEvent } from '@/types'
-import { errorMessage, formatSize } from '@/utils'
+import { useSshNativeDrop } from '@/utils/useSshNativeDrop'
 import a from '@/components/App.module.less'
 import st from '@/components/app/Stage.module.less'
 
@@ -73,7 +60,6 @@ export default function DetachedWindowApp({
         return { title: 'xTerminal', session: null }
     })
 
-    const [nativeDrop, setNativeDrop] = useState(false)
     const [confirm, setConfirm] = useState<ConfirmState>(emptyConfirm)
     const pathsRef = useRef<Record<string, string>>({})
     const closingRef = useRef(false)
@@ -162,6 +148,15 @@ export default function DetachedWindowApp({
                 reconnectState: 'reconnecting',
             })
         })
+        return () => {
+            offClosed()
+            offSshDisconnected()
+        }
+    }, [kind, id, updateSession, handleCloseAndDisconnect])
+
+    // Generic connection state handling for non-SSH protocols inside detached window
+    useEffect(() => {
+        if (!id || kind === 'ssh') return
         const offConnDisconnected = subscribe('conn:disconnected', (ev: ConnDisconnectedEvent) => {
             if (!ev?.kind || !ev?.id || ev.kind !== kind || ev.id !== id) return
             updateSession(ev.kind as any, id, {
@@ -177,60 +172,27 @@ export default function DetachedWindowApp({
             })
         })
         return () => {
-            offClosed()
-            offSshDisconnected()
             offConnDisconnected()
             offConnReconnected()
         }
-    }, [kind, id, updateSession, handleCloseAndDisconnect])
+    }, [kind, id, updateSession])
 
     // Native file drop for detached SSH window
-    useEffect(() => {
-        if (kind !== 'ssh' || !id) return
-        const ok = registerNativeFileDrop((paths, details) => {
+    const nativeDrop = useSshNativeDrop({
+        enabled: kind === 'ssh' && Boolean(id),
+        resolveTarget: (details) => {
             const attrs = details?.attributes || {}
             const attrPath = attrs['data-path']
-            const remoteDir = attrPath || pathsRef.current[id] || '/'
-            const doUpload = () => {
-                API.uploadPaths(id, remoteDir, paths).catch((err) =>
-                    message.error(errorMessage(err))
-                )
+            return {
+                sessionId: id,
+                remoteDir: attrPath || (id ? pathsRef.current[id] : '') || '/',
             }
-            API.estimateUpload(id, remoteDir, paths)
-                .then((est) => {
-                    if (est.isInsufficient) {
-                        setConfirm({
-                            open: true,
-                            title: t('common:insufficientStorageTitle', '远端存储空间不足'),
-                            danger: true,
-                            message: t(
-                                'common:insufficientStorageMsg',
-                                '上传大小 ({{totalSize}}) 超过远端剩余可用空间 ({{remoteFree}})，是否继续上传？',
-                                {
-                                    totalSize: formatSize(est.totalSize),
-                                    remoteFree: formatSize(est.remoteFree),
-                                }
-                            ),
-                            confirmText: t('common:confirmUpload', '确认上传'),
-                            cancelText: t('common:cancel', '取消'),
-                            onConfirm: () => {
-                                setConfirm(emptyConfirm)
-                                doUpload()
-                            },
-                        })
-                        return
-                    }
-                    doUpload()
-                })
-                .catch(() => {
-                    doUpload()
-                })
-        })
-        setNativeDrop(ok)
-        return () => {
-            unregisterNativeFileDrop()
-        }
-    }, [kind, id, message, t])
+        },
+        setConfirm,
+        emptyConfirm,
+        t,
+        onError: (msg) => message.error(msg),
+    })
 
     const handlePathChange = useCallback((sessionId: string, p: string) => {
         pathsRef.current[sessionId] = p
@@ -278,192 +240,22 @@ export default function DetachedWindowApp({
                 <main className={a.main}>
                     <div className={`${a.mainCard} ${a.standalone}`}>
                         <div className={st.stage}>
-                            {kind === 'ssh' && currentSession && (
-                                <SessionWorkspace
-                                    session={currentSession}
-                                    active={true}
-                                    nativeDrop={nativeDrop}
-                                    onPathChange={handlePathChange}
-                                />
-                            )}
-
-                            {kind === 'docker' && currentSession && (
-                                <ErrorBoundary
-                                    title={t('common:errorBoundary.docker', 'Docker 页面渲染异常')}
-                                    onClose={() => void handleCloseAndDisconnect()}
-                                >
-                                    <ConnectionGuard
-                                        kind="docker"
-                                        id={currentSession.id}
-                                        target={currentSession.target}
-                                        enabled={currentSession.endpointType === 'ssh'}
-                                        onClose={() => void handleCloseAndDisconnect()}
-                                    >
-                                        <DockerClient
-                                            session={currentSession}
-                                            onClose={() => void handleCloseAndDisconnect()}
-                                        />
-                                    </ConnectionGuard>
-                                </ErrorBoundary>
-                            )}
-
-                            {kind === 'k8s' && currentSession && (
-                                <ErrorBoundary
-                                    title={t('common:errorBoundary.k8s', 'Kubernetes 页面渲染异常')}
-                                    onClose={() => void handleCloseAndDisconnect()}
-                                >
-                                    <K8sClient session={currentSession} />
-                                </ErrorBoundary>
-                            )}
-
-                            {kind === 'redis' && currentSession && (
-                                <ErrorBoundary
-                                    title={t('common:errorBoundary.redis', 'Redis 页面渲染异常')}
-                                    onClose={() => void handleCloseAndDisconnect()}
-                                >
-                                    <ConnectionGuard
-                                        kind="redis"
-                                        id={currentSession.id}
-                                        target={`${currentSession.host}:${currentSession.port}`}
-                                        onClose={() => void handleCloseAndDisconnect()}
-                                    >
-                                        <RedisClient
-                                            session={currentSession}
-                                            onClose={() => void handleCloseAndDisconnect()}
-                                            onDbChange={(sid, db, dbSize) =>
-                                                updateSession('redis', sid, { db, dbSize })
-                                            }
-                                        />
-                                    </ConnectionGuard>
-                                </ErrorBoundary>
-                            )}
-
-                            {kind === 'mysql' && currentSession && (
-                                <ErrorBoundary
-                                    title={t('common:errorBoundary.mysql', 'MySQL 页面渲染异常')}
-                                    onClose={() => void handleCloseAndDisconnect()}
-                                >
-                                    <ConnectionGuard
-                                        kind="mysql"
-                                        id={currentSession.id}
-                                        target={`${currentSession.host}:${currentSession.port}`}
-                                        onClose={() => void handleCloseAndDisconnect()}
-                                    >
-                                        <MysqlClient
-                                            session={currentSession}
-                                            onClose={() => void handleCloseAndDisconnect()}
-                                            onChange={(sid, database) =>
-                                                updateSession('mysql', sid, { database })
-                                            }
-                                        />
-                                    </ConnectionGuard>
-                                </ErrorBoundary>
-                            )}
-
-                            {kind === 'postgres' && currentSession && (
-                                <ErrorBoundary
-                                    title={t('common:errorBoundary.postgres', 'PostgreSQL 页面渲染异常')}
-                                    onClose={() => void handleCloseAndDisconnect()}
-                                >
-                                    <ConnectionGuard
-                                        kind="postgres"
-                                        id={currentSession.id}
-                                        target={`${currentSession.host}:${currentSession.port}`}
-                                        onClose={() => void handleCloseAndDisconnect()}
-                                    >
-                                        <PostgresClient
-                                            session={currentSession}
-                                            onClose={() => void handleCloseAndDisconnect()}
-                                            onChange={(sid, database) =>
-                                                updateSession('postgres', sid, { database })
-                                            }
-                                        />
-                                    </ConnectionGuard>
-                                </ErrorBoundary>
-                            )}
-
-                            {kind === 'mqtt' && currentSession && (
-                                <ErrorBoundary
-                                    title={t('common:errorBoundary.mqtt', 'MQTT 页面渲染异常')}
-                                    onClose={() => void handleCloseAndDisconnect()}
-                                >
-                                    <ConnectionGuard
-                                        kind="mqtt"
-                                        id={currentSession.id}
-                                        target={`${currentSession.host}:${currentSession.port}`}
-                                        onClose={() => void handleCloseAndDisconnect()}
-                                    >
-                                        <MqttClient
-                                            session={currentSession}
-                                            onClose={() => void handleCloseAndDisconnect()}
-                                        />
-                                    </ConnectionGuard>
-                                </ErrorBoundary>
-                            )}
-
-                            {kind === 'mongo' && currentSession && (
-                                <ErrorBoundary
-                                    title={t('common:errorBoundary.mongo', 'MongoDB 页面渲染异常')}
-                                    onClose={() => void handleCloseAndDisconnect()}
-                                >
-                                    <ConnectionGuard
-                                        kind="mongo"
-                                        id={currentSession.id}
-                                        target={`${currentSession.host}:${currentSession.port}`}
-                                        onClose={() => void handleCloseAndDisconnect()}
-                                    >
-                                        <MongoClient
-                                            session={currentSession}
-                                            onClose={() => void handleCloseAndDisconnect()}
-                                            onChange={(sid, database) =>
-                                                updateSession('mongo', sid, { database })
-                                            }
-                                        />
-                                    </ConnectionGuard>
-                                </ErrorBoundary>
-                            )}
-
-                            {kind === 'sqlite' && currentSession && (
-                                <ErrorBoundary
-                                    title={t('common:errorBoundary.sqlite', 'SQLite 页面渲染异常')}
-                                    onClose={() => void handleCloseAndDisconnect()}
-                                >
-                                    <SqliteClient
-                                        session={currentSession}
-                                        onClose={() => void handleCloseAndDisconnect()}
-                                    />
-                                </ErrorBoundary>
-                            )}
-
-                            {kind === 'devtools' && (
-                                <ErrorBoundary
-                                    title={t('common:errorBoundary.devtools', 'DevTools 页面渲染异常')}
-                                    onClose={() => void handleCloseAndDisconnect()}
-                                >
-                                    <DevTools onClose={() => void handleCloseAndDisconnect()} />
-                                </ErrorBoundary>
-                            )}
-
-                            {kind === 'api' && (
-                                <ErrorBoundary
-                                    title={t('common:errorBoundary.api', 'API 页面渲染异常')}
-                                    onClose={() => void handleCloseAndDisconnect()}
-                                >
-                                    <ApiClient onClose={() => void handleCloseAndDisconnect()} />
-                                </ErrorBoundary>
-                            )}
-
-                            {kind === 'wiki' && (
-                                <ErrorBoundary
-                                    title={t('common:errorBoundary.wiki', 'Wiki 知识库渲染异常')}
-                                    onClose={() => void handleCloseAndDisconnect()}
-                                >
-                                    <WikiPage
-                                        settings={settings}
-                                        onUpdateSettings={onUpdateSettings}
-                                    />
-                                </ErrorBoundary>
-                            )}
+                            <SessionPaneRenderer
+                                kind={kind}
+                                session={currentSession}
+                                active={true}
+                                nativeDrop={nativeDrop}
+                                settings={settings}
+                                onUpdateSettings={onUpdateSettings}
+                                onPathChange={handlePathChange}
+                                onClose={() => void handleCloseAndDisconnect()}
+                                onRedisDbChange={(sid, db, dbSize) =>
+                                    updateSession('redis', sid, { db, dbSize })
+                                }
+                                onDbSelect={(dbKind, sid, database) =>
+                                    updateSession(dbKind, sid, { database })
+                                }
+                            />
                         </div>
                     </div>
                 </main>

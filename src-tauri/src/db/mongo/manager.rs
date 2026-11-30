@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
-use tokio::sync::{oneshot, Mutex};
+use tokio::sync::{oneshot, Mutex, RwLock};
 
 // ===================== 统计与客户端连接封装 =====================
 
@@ -118,7 +118,7 @@ impl MongoClientEntry {
 }
 
 pub struct MongoManager {
-    clients: Mutex<HashMap<String, Arc<MongoClientEntry>>>,
+    clients: RwLock<HashMap<String, Arc<MongoClientEntry>>>,
 }
 
 impl Default for MongoManager {
@@ -130,12 +130,12 @@ impl Default for MongoManager {
 impl MongoManager {
     pub fn new() -> Self {
         Self {
-            clients: Mutex::new(HashMap::new()),
+            clients: RwLock::new(HashMap::new()),
         }
     }
 
     pub(crate) async fn must_mongo(&self, id: &str) -> Result<Arc<MongoClientEntry>, String> {
-        let guard = self.clients.lock().await;
+        let guard = self.clients.read().await;
         guard
             .get(id)
             .cloned()
@@ -240,7 +240,7 @@ impl MongoManager {
         });
 
         let old = {
-            let mut guard = self.clients.lock().await;
+            let mut guard = self.clients.write().await;
             guard.insert(id, entry)
         };
         if let Some(old_entry) = old {
@@ -250,7 +250,7 @@ impl MongoManager {
     }
 
     pub async fn evict_if_token(&self, id: &str, token: u64) -> bool {
-        let mut guard = self.clients.lock().await;
+        let mut guard = self.clients.write().await;
         let matches = guard
             .get(id)
             .map(|e| e.conn_token == token)
@@ -268,7 +268,7 @@ impl MongoManager {
 
     pub async fn close(&self, id: &str) {
         let old = {
-            let mut guard = self.clients.lock().await;
+            let mut guard = self.clients.write().await;
             guard.remove(id)
         };
         if let Some(entry) = old {
@@ -278,7 +278,7 @@ impl MongoManager {
 
     pub async fn close_all(&self) {
         let all: Vec<Arc<MongoClientEntry>> = {
-            let mut guard = self.clients.lock().await;
+            let mut guard = self.clients.write().await;
             guard.drain().map(|(_, v)| v).collect()
         };
         for entry in all {
@@ -287,7 +287,7 @@ impl MongoManager {
     }
 
     pub async fn list_connections(&self) -> Vec<serde_json::Value> {
-        let guard = self.clients.lock().await;
+        let guard = self.clients.read().await;
         guard
             .iter()
             .map(|(id, mc)| {
@@ -302,7 +302,7 @@ impl MongoManager {
     }
 
     pub async fn resolve_id(&self, id_or_name: &str) -> Result<String, String> {
-        let guard = self.clients.lock().await;
+        let guard = self.clients.read().await;
         let trimmed = id_or_name.trim();
         if !trimmed.is_empty() {
             if guard.contains_key(trimmed) {
@@ -535,8 +535,28 @@ pub(crate) async fn build_mongo_options(cfg: &ServerConfig) -> Result<ClientOpti
         if !cfg.mongo_tls_ca_cert.trim().is_empty() {
             tls_opts.ca_file_path = Some(PathBuf::from(cfg.mongo_tls_ca_cert.trim()));
         }
-        if !cfg.mongo_tls_client_cert.trim().is_empty() {
-            tls_opts.cert_key_file_path = Some(PathBuf::from(cfg.mongo_tls_client_cert.trim()));
+        let cert_str = cfg.mongo_tls_client_cert.trim();
+        let key_str = cfg.mongo_tls_client_key.trim();
+        if !cert_str.is_empty() && !key_str.is_empty() {
+            let cert_pem = tokio::fs::read_to_string(cert_str)
+                .await
+                .unwrap_or_else(|_| cert_str.to_string());
+            let key_pem = tokio::fs::read_to_string(key_str)
+                .await
+                .unwrap_or_else(|_| key_str.to_string());
+            let combined = format!("{}\n{}\n", cert_pem.trim(), key_pem.trim());
+            let safe_id: String = cfg
+                .id
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                .collect();
+            let tmp_path = std::env::temp_dir().join(format!("xterminal_mongo_{}.pem", safe_id));
+            tokio::fs::write(&tmp_path, combined.as_bytes())
+                .await
+                .map_err(|e| format!("写入 MongoDB 客户端证书失败: {}", e))?;
+            tls_opts.cert_key_file_path = Some(tmp_path);
+        } else if !cert_str.is_empty() {
+            tls_opts.cert_key_file_path = Some(PathBuf::from(cert_str));
         }
         opts.tls = Some(Tls::Enabled(tls_opts));
     }
@@ -551,19 +571,18 @@ pub(crate) async fn build_mongo_options(cfg: &ServerConfig) -> Result<ClientOpti
         opts.max_idle_time = Some(Duration::from_secs(cfg.mongo_max_conn_idle_time as u64));
     }
 
-    let connect_to = if cfg.mongo_connect_timeout <= 0 {
-        10
-    } else {
-        cfg.mongo_connect_timeout as u64
-    };
-    opts.connect_timeout = Some(Duration::from_secs(connect_to));
+    if cfg.mongo_connect_timeout > 0 {
+        opts.connect_timeout = Some(Duration::from_secs(cfg.mongo_connect_timeout as u64));
+    } else if opts.connect_timeout.is_none() {
+        opts.connect_timeout = Some(Duration::from_secs(10));
+    }
 
-    let sel_to = if cfg.mongo_server_select_timeout <= 0 {
-        10
-    } else {
-        cfg.mongo_server_select_timeout as u64
-    };
-    opts.server_selection_timeout = Some(Duration::from_secs(sel_to));
+    if cfg.mongo_server_select_timeout > 0 {
+        opts.server_selection_timeout =
+            Some(Duration::from_secs(cfg.mongo_server_select_timeout as u64));
+    } else if opts.server_selection_timeout.is_none() {
+        opts.server_selection_timeout = Some(Duration::from_secs(10));
+    }
 
     if !cfg.mongo_replica_set.trim().is_empty() {
         opts.repl_set_name = Some(cfg.mongo_replica_set.trim().to_string());
@@ -588,13 +607,17 @@ pub(crate) async fn build_mongo_options(cfg: &ServerConfig) -> Result<ClientOpti
         opts.selection_criteria = Some(SelectionCriteria::ReadPreference(rp));
     }
 
-    opts.retry_writes = Some(true);
-    opts.retry_reads = Some(true);
-    opts.app_name = Some(if !cfg.mongo_app_name.trim().is_empty() {
-        cfg.mongo_app_name.trim().to_string()
-    } else {
-        "xTerminal".to_string()
-    });
+    if opts.retry_writes.is_none() {
+        opts.retry_writes = Some(true);
+    }
+    if opts.retry_reads.is_none() {
+        opts.retry_reads = Some(true);
+    }
+    if !cfg.mongo_app_name.trim().is_empty() {
+        opts.app_name = Some(cfg.mongo_app_name.trim().to_string());
+    } else if opts.app_name.is_none() {
+        opts.app_name = Some("xTerminal".to_string());
+    }
 
     Ok(opts)
 }

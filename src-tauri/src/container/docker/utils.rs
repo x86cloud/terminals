@@ -120,11 +120,6 @@ fn env_simple_regex() -> &'static Regex {
 }
 
 pub(crate) fn interpolate_env(content: &str, env_vars: &HashMap<String, String>) -> String {
-    let mut merged: HashMap<String, String> = std::env::vars().collect();
-    for (k, v) in env_vars {
-        merged.insert(k.clone(), v.clone());
-    }
-
     let escaped = content.replace("$$", "\x00ESCAPED_DOLLAR\x00");
     let re = env_braced_regex();
 
@@ -133,7 +128,7 @@ pub(crate) fn interpolate_env(content: &str, env_vars: &HashMap<String, String>)
             let var_name = caps.get(1).map(|m| m.as_str()).unwrap_or("");
             let op = caps.get(2).map(|m| m.as_str()).unwrap_or("");
             let operand = caps.get(3).map(|m| m.as_str()).unwrap_or("");
-            let val_opt = merged.get(var_name);
+            let val_opt = env_vars.get(var_name);
 
             match op {
                 ":-" => match val_opt {
@@ -169,7 +164,7 @@ pub(crate) fn interpolate_env(content: &str, env_vars: &HashMap<String, String>)
     let step2 = re_simple
         .replace_all(&step1, |caps: &regex::Captures| {
             let var_name = caps.get(1).map(|m| m.as_str()).unwrap_or("");
-            merged.get(var_name).cloned().unwrap_or_default()
+            env_vars.get(var_name).cloned().unwrap_or_default()
         })
         .to_string();
 
@@ -372,19 +367,33 @@ pub(crate) fn parse_compose_volumes(
         if trimmed.is_empty() {
             continue;
         }
-        let parts: Vec<&str> = trimmed.split(':').collect();
+        // Handle Windows drive-letter prefix like D:\data:/data:ro or D:/data:/data
+        let (drive_prefix, rest) = if trimmed.len() >= 3
+            && trimmed.as_bytes()[0].is_ascii_alphabetic()
+            && trimmed.as_bytes()[1] == b':'
+            && (trimmed.as_bytes()[2] == b'\\' || trimmed.as_bytes()[2] == b'/')
+        {
+            (&trimmed[..2], &trimmed[2..])
+        } else {
+            ("", trimmed)
+        };
+        let parts: Vec<&str> = rest.split(':').collect();
         if parts.len() >= 2 {
-            let source = parts[0];
+            let source = format!("{}{}", drive_prefix, parts[0]);
             let target = parts[1];
             let ro = parts.len() >= 3 && parts[2].contains("ro");
 
-            if !source.starts_with('/')
+            let is_win_drive = source.len() >= 2
+                && source.as_bytes()[0].is_ascii_alphabetic()
+                && source.as_bytes()[1] == b':';
+            if !is_win_drive
+                && !source.starts_with('/')
                 && !source.starts_with("./")
                 && !source.starts_with("../")
                 && !source.starts_with('~')
                 && !source.contains('\\')
             {
-                let actual = resolve_volume_name(project_name, source, top_volumes);
+                let actual = resolve_volume_name(project_name, &source, top_volumes);
                 mounts.push(json!({
                     "Type": "volume",
                     "Source": actual,
@@ -427,6 +436,7 @@ pub(crate) struct ServiceNetworkAttachment {
 
 pub(crate) fn resolve_service_networks(
     project_name: &str,
+    service_name: &str,
     networks: &Option<Value>,
     network_map: &HashMap<String, String>,
 ) -> Vec<ServiceNetworkAttachment> {
@@ -441,7 +451,7 @@ pub(crate) fn resolve_service_networks(
                         .unwrap_or_else(|| format!("{}_{}", project_name, n_name));
                     attachments.push(ServiceNetworkAttachment {
                         network_id: net_id,
-                        aliases: vec![n_name.to_string()],
+                        aliases: vec![service_name.to_string()],
                         ipv4_address: String::new(),
                     });
                 }
@@ -466,6 +476,9 @@ pub(crate) fn resolve_service_networks(
                     if let Some(ip) = c_map.get("ipv4_address").and_then(|x| x.as_str()) {
                         ipv4 = ip.to_string();
                     }
+                }
+                if !service_name.is_empty() && !aliases.iter().any(|a| a == service_name) {
+                    aliases.push(service_name.to_string());
                 }
                 attachments.push(ServiceNetworkAttachment {
                     network_id: net_id,
@@ -503,13 +516,55 @@ pub(crate) fn parse_shm_size(val: &Option<Value>) -> i64 {
 
 pub(crate) fn parse_string_slice_or_string(input: &Option<Value>) -> Vec<String> {
     match input {
-        Some(Value::String(s)) => s.split_whitespace().map(|x| x.to_string()).collect(),
+        Some(Value::String(s)) => shlex::split(s)
+            .unwrap_or_else(|| s.split_whitespace().map(|x| x.to_string()).collect()),
         Some(Value::Array(arr)) => arr
             .iter()
             .filter_map(|x| x.as_str().map(|s| s.to_string()))
             .collect(),
         _ => Vec::new(),
     }
+}
+
+/// Parse Go/Compose duration strings (e.g., "10s", "1m30s", "500ms", "30") into nanoseconds.
+pub(crate) fn parse_compose_duration_ns(raw: &str) -> Option<i64> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if let Ok(secs) = s.parse::<i64>() {
+        return Some(secs.saturating_mul(1_000_000_000));
+    }
+    let mut total_ns: i64 = 0;
+    let mut rest = s;
+    let mut matched = false;
+    while !rest.is_empty() {
+        let num_end = rest
+            .find(|c: char| !c.is_ascii_digit() && c != '.')
+            .unwrap_or(rest.len());
+        if num_end == 0 {
+            return None;
+        }
+        let num: f64 = rest[..num_end].parse().ok()?;
+        rest = &rest[num_end..];
+        let unit_end = rest
+            .find(|c: char| c.is_ascii_digit() || c == '.')
+            .unwrap_or(rest.len());
+        let unit = &rest[..unit_end];
+        rest = &rest[unit_end..];
+        let mult: f64 = match unit {
+            "" | "s" => 1_000_000_000.0,
+            "ms" => 1_000_000.0,
+            "us" | "µs" | "μs" => 1_000.0,
+            "ns" => 1.0,
+            "m" => 60.0 * 1_000_000_000.0,
+            "h" => 3600.0 * 1_000_000_000.0,
+            _ => return None,
+        };
+        total_ns = total_ns.saturating_add((num * mult) as i64);
+        matched = true;
+    }
+    if matched { Some(total_ns) } else { None }
 }
 
 pub(crate) fn parse_string_slice_or_map(input: &Option<Value>) -> Vec<String> {

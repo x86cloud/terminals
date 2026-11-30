@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { Table, Button, Tag, Input, Switch, Tooltip, Popconfirm, Space, Segmented, App } from 'antd'
 import { RotateCw, Activity, HardDrive, ShieldCheck, Clock, Search, Copy, Check } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -12,15 +12,17 @@ export default function StatusPanel({
     sessionId,
     serverId,
     dbName,
+    active = true,
 }: {
     sessionId?: string
     serverId: string
     dbName: string
+    active?: boolean
 }) {
     const { t } = useTranslation(['db', 'common'])
     const { message } = App.useApp()
     const { activeTarget } = useSession()
-    const isActive = !sessionId || (activeTarget?.kind === 'postgres' && activeTarget.id === sessionId)
+    const isActive = active && (!sessionId || (activeTarget?.kind === 'postgres' && activeTarget.id === sessionId))
 
     const [status, setStatus] = useState<PgStatus | null>(null)
     const [sessions, setSessions] = useState<PgSession[]>([])
@@ -29,41 +31,56 @@ export default function StatusPanel({
     const [searchUser, setSearchUser] = useState('')
     const [stateFilter, setStateFilter] = useState<'all' | 'active' | 'idle'>('all')
     const [copiedPid, setCopiedPid] = useState<number | null>(null)
+    const loadingRef = useRef(false)
+    const reqIdRef = useRef(0)
+    const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-    const loadMetrics = async () => {
+    useEffect(() => {
+        return () => {
+            if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+        }
+    }, [])
+
+    const loadMetrics = useCallback(async () => {
+        if (loadingRef.current) return
+        loadingRef.current = true
+        const reqId = ++reqIdRef.current
         setLoading(true)
         try {
             const [st, sessList] = await Promise.all([
                 API.postgresStatus(serverId, dbName),
                 API.postgresSessions(serverId, dbName),
             ])
+            if (reqId !== reqIdRef.current) return
             setStatus(st)
             setSessions(sessList || [])
         } catch (e: any) {
+            if (reqId !== reqIdRef.current) return
             console.error('Failed to load metrics:', e)
         } finally {
-            setLoading(false)
+            loadingRef.current = false
+            if (reqId === reqIdRef.current) setLoading(false)
         }
-    }
+    }, [serverId, dbName])
 
     useEffect(() => {
-        loadMetrics()
-    }, [serverId, dbName])
+        void loadMetrics()
+    }, [loadMetrics])
 
     useEffect(() => {
         if (!autoRefresh || !isActive) return
         const timer = setInterval(() => {
-            loadMetrics()
+            void loadMetrics()
         }, 3000)
         return () => clearInterval(timer)
-    }, [autoRefresh, isActive, serverId, dbName])
+    }, [autoRefresh, isActive, loadMetrics])
 
     const handleKill = async (pid: number, terminate = true) => {
         try {
             const ok = await API.postgresKillSession(serverId, dbName, pid, terminate)
             if (ok) {
                 message.success(terminate ? t('postgres.status.killTerminated', { pid }) : t('postgres.status.killCanceled', { pid }))
-                loadMetrics()
+                void loadMetrics()
             } else {
                 message.warning(t('postgres.status.killWarn'))
             }
@@ -76,7 +93,8 @@ export default function StatusPanel({
         void copyText(text).then((ok) => {
             if (ok) {
                 setCopiedPid(pid)
-                setTimeout(() => setCopiedPid(null), 1500)
+                if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+                copyTimerRef.current = setTimeout(() => setCopiedPid(null), 1500)
             }
         })
     }

@@ -1,4 +1,4 @@
-use crate::db::mysql::manager::quote_ident;
+use crate::db::mysql::types::{quote_ident, quote_literal, validate_ascii_ident};
 use crate::storage;
 use crate::AppState;
 use mysql_async::prelude::Queryable;
@@ -17,23 +17,25 @@ pub async fn mysql_create_database(
         server_id, name, charset
     ));
     let cs = if charset.trim().is_empty() {
-        "utf8mb4"
+        "utf8mb4".to_string()
     } else {
-        charset.trim()
+        validate_ascii_ident(&charset, "charset")?
     };
-    let (_mc, mut conn) = state.mysql.get_conn_with_db(&server_id, "").await?;
+    let (mc, mut conn) = state.mysql.get_conn_with_db(&server_id, "").await?;
     let sql = format!(
         "CREATE DATABASE IF NOT EXISTS {} CHARACTER SET {}",
         quote_ident(&name),
         cs
     );
-    conn.query_drop(sql).await.map_err(|e| {
+    if let Err(e) = conn.query_drop(sql).await {
+        state.mysql.handle_op_error(&mc, &e).await;
         storage::log_error(format!(
             "MySQL 创建数据库失败 [ServerID={}, DB={}]: {}",
             server_id, name, e
         ));
-        e.to_string()
-    })
+        return Err(e.to_string());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -43,15 +45,17 @@ pub async fn mysql_drop_database(
     name: String,
 ) -> Result<(), String> {
     storage::log_info(format!("MySQL 删除数据库 [ServerID={}, DB={}]", server_id, name));
-    let (_mc, mut conn) = state.mysql.get_conn_with_db(&server_id, "").await?;
+    let (mc, mut conn) = state.mysql.get_conn_with_db(&server_id, "").await?;
     let sql = format!("DROP DATABASE {}", quote_ident(&name));
-    conn.query_drop(sql).await.map_err(|e| {
+    if let Err(e) = conn.query_drop(sql).await {
+        state.mysql.handle_op_error(&mc, &e).await;
         storage::log_error(format!(
             "MySQL 删除数据库失败 [ServerID={}, DB={}]: {}",
             server_id, name, e
         ));
-        e.to_string()
-    })
+        return Err(e.to_string());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -69,15 +73,17 @@ pub async fn mysql_create_table(
         "MySQL 创建数据表 [ServerID={}, DB={}, Table={}]",
         server_id, db_name, table
     ));
-    let (_mc, mut conn) = state.mysql.get_conn_with_db(&server_id, &db_name).await?;
+    let (mc, mut conn) = state.mysql.get_conn_with_db(&server_id, &db_name).await?;
     let sql = format!("CREATE TABLE IF NOT EXISTS {} ({})", quote_ident(&table), defs);
-    conn.query_drop(sql).await.map_err(|e| {
+    if let Err(e) = conn.query_drop(sql).await {
+        state.mysql.handle_op_error(&mc, &e).await;
         storage::log_error(format!(
             "MySQL 创建数据表失败 [ServerID={}, DB={}, Table={}]: {}",
             server_id, db_name, table, e
         ));
-        e.to_string()
-    })
+        return Err(e.to_string());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -91,15 +97,17 @@ pub async fn mysql_drop_table(
         "MySQL 删除数据表 [ServerID={}, DB={}, Table={}]",
         server_id, db_name, table
     ));
-    let (_mc, mut conn) = state.mysql.get_conn_with_db(&server_id, &db_name).await?;
+    let (mc, mut conn) = state.mysql.get_conn_with_db(&server_id, &db_name).await?;
     let sql = format!("DROP TABLE {}", quote_ident(&table));
-    conn.query_drop(sql).await.map_err(|e| {
+    if let Err(e) = conn.query_drop(sql).await {
+        state.mysql.handle_op_error(&mc, &e).await;
         storage::log_error(format!(
             "MySQL 删除数据表失败 [ServerID={}, DB={}, Table={}]: {}",
             server_id, db_name, table, e
         ));
-        e.to_string()
-    })
+        return Err(e.to_string());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -113,15 +121,17 @@ pub async fn mysql_truncate_table(
         "MySQL 清空数据表 [ServerID={}, DB={}, Table={}]",
         server_id, db_name, table
     ));
-    let (_mc, mut conn) = state.mysql.get_conn_with_db(&server_id, &db_name).await?;
+    let (mc, mut conn) = state.mysql.get_conn_with_db(&server_id, &db_name).await?;
     let sql = format!("TRUNCATE TABLE {}", quote_ident(&table));
-    conn.query_drop(sql).await.map_err(|e| {
+    if let Err(e) = conn.query_drop(sql).await {
+        state.mysql.handle_op_error(&mc, &e).await;
         storage::log_error(format!(
             "MySQL 清空数据表失败 [ServerID={}, DB={}, Table={}]: {}",
             server_id, db_name, table, e
         ));
-        e.to_string()
-    })
+        return Err(e.to_string());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -132,7 +142,7 @@ pub async fn mysql_table_status(
     table: Option<String>,
 ) -> Result<Vec<Map<String, Value>>, String> {
     let sql = match table.as_deref().filter(|t| !t.trim().is_empty()) {
-        Some(t) => format!("SHOW TABLE STATUS LIKE {}", quote_ident(t)),
+        Some(t) => format!("SHOW TABLE STATUS LIKE {}", quote_literal(t.trim())),
         None => "SHOW TABLE STATUS".to_string(),
     };
     let (_cols, rows) = state.mysql.query_ex(&server_id, &db_name, &sql).await?;

@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 pub struct K8sExecSession {
     pub id: String,
+    pub server_id: String,
     tx: mpsc::UnboundedSender<Vec<u8>>,
 }
 
@@ -106,6 +107,12 @@ impl K8sClient {
         cmd_args: &[&str],
         timeout: Duration,
     ) -> Result<(String, String, i32), String> {
+        crate::container::k8s::utils::validate_k8s_segment(ns, "namespace")?;
+        crate::container::k8s::utils::validate_k8s_segment(pod_name, "pod_name")?;
+        if !container.trim().is_empty() {
+            crate::container::k8s::utils::validate_k8s_segment(container.trim(), "container")?;
+        }
+
         let ws_base = if let Some(rest) = self.base_url.strip_prefix("https://") {
             format!("wss://{}", rest)
         } else if let Some(rest) = self.base_url.strip_prefix("http://") {
@@ -149,7 +156,7 @@ impl K8sClient {
             }
         }
 
-        let connector = build_ws_tls_connector(self.insecure);
+        let connector = self.ws_tls_connector.clone();
         let (ws_stream, _) = tokio::time::timeout(
             Duration::from_secs(15),
             tokio_tungstenite::connect_async_tls_with_config(req, None, false, connector),
@@ -159,6 +166,7 @@ impl K8sClient {
         .map_err(|e| format!("连接 Pod 远程执行通道失败: {}", e))?;
 
         let (_ws_sink, mut ws_source) = ws_stream.split();
+        const MAX_EXEC_OUTPUT: usize = 16 * 1024 * 1024;
         let mut stdout_buf = String::new();
         let mut stderr_buf = String::new();
         let mut exit_code: i32 = 0;
@@ -171,8 +179,20 @@ impl K8sClient {
                             let channel = data[0];
                             let payload = String::from_utf8_lossy(&data[1..]);
                             match channel {
-                                1 => stdout_buf.push_str(&payload),
-                                2 => stderr_buf.push_str(&payload),
+                                1 => {
+                                    if stdout_buf.len() < MAX_EXEC_OUTPUT {
+                                        let rem = MAX_EXEC_OUTPUT - stdout_buf.len();
+                                        let slice = &payload.as_bytes()[..payload.len().min(rem)];
+                                        stdout_buf.push_str(&String::from_utf8_lossy(slice));
+                                    }
+                                }
+                                2 => {
+                                    if stderr_buf.len() < MAX_EXEC_OUTPUT {
+                                        let rem = MAX_EXEC_OUTPUT - stderr_buf.len();
+                                        let slice = &payload.as_bytes()[..payload.len().min(rem)];
+                                        stderr_buf.push_str(&String::from_utf8_lossy(slice));
+                                    }
+                                }
                                 3 => {
                                     if let Ok(st) = serde_json::from_str::<serde_json::Value>(&payload) {
                                         let status_str =
@@ -252,6 +272,12 @@ impl K8sManager {
         let cols_val = if cols == 0 { 120 } else { cols };
         let rows_val = if rows == 0 { 32 } else { rows };
 
+        crate::container::k8s::utils::validate_k8s_segment(ns, "namespace")?;
+        crate::container::k8s::utils::validate_k8s_segment(pod_name, "pod_name")?;
+        if !container.trim().is_empty() {
+            crate::container::k8s::utils::validate_k8s_segment(container.trim(), "container")?;
+        }
+
         let ws_base = if let Some(rest) = k8s_cli.base_url.strip_prefix("https://") {
             format!("wss://{}", rest)
         } else if let Some(rest) = k8s_cli.base_url.strip_prefix("http://") {
@@ -293,11 +319,14 @@ impl K8sManager {
             }
         }
 
-        let connector = build_ws_tls_connector(k8s_cli.insecure);
-        let (ws_stream, _) =
-            tokio_tungstenite::connect_async_tls_with_config(req, None, false, connector)
-                .await
-                .map_err(|e| format!("连接 Pod 远程终端失败: {}", e))?;
+        let connector = k8s_cli.ws_tls_connector.clone();
+        let (ws_stream, _) = tokio::time::timeout(
+            Duration::from_secs(15),
+            tokio_tungstenite::connect_async_tls_with_config(req, None, false, connector),
+        )
+        .await
+        .map_err(|_| "连接 Pod 远程终端超时".to_string())?
+        .map_err(|e| format!("连接 Pod 远程终端失败: {}", e))?;
 
         let (mut ws_sink, mut ws_source) = ws_stream.split();
         let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
@@ -305,6 +334,7 @@ impl K8sManager {
         let exec_id = Uuid::new_v4().to_string();
         let session = Arc::new(K8sExecSession {
             id: exec_id.clone(),
+            server_id: k8s_cli.cfg.id.clone(),
             tx,
         });
         let _ = session.resize(cols_val, rows_val);
@@ -388,71 +418,6 @@ impl K8sManager {
         }
         Ok(())
     }
-}
-
-// ----------------- TLS & Websocket Helpers -----------------
-
-#[derive(Debug)]
-struct NoCertVerifier;
-
-impl rustls::client::danger::ServerCertVerifier for NoCertVerifier {
-    fn verify_server_cert(
-        &self,
-        _end_entity: &rustls::pki_types::CertificateDer<'_>,
-        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
-        _server_name: &rustls::pki_types::ServerName<'_>,
-        _ocsp_response: &[u8],
-        _now: rustls::pki_types::UnixTime,
-    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-        Ok(rustls::client::danger::ServerCertVerified::assertion())
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        _message: &[u8],
-        _cert: &rustls::pki_types::CertificateDer<'_>,
-        _dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        _message: &[u8],
-        _cert: &rustls::pki_types::CertificateDer<'_>,
-        _dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        vec![
-            rustls::SignatureScheme::RSA_PKCS1_SHA256,
-            rustls::SignatureScheme::RSA_PKCS1_SHA384,
-            rustls::SignatureScheme::RSA_PKCS1_SHA512,
-            rustls::SignatureScheme::ECDSA_NISTP256_SHA256,
-            rustls::SignatureScheme::ECDSA_NISTP384_SHA384,
-            rustls::SignatureScheme::ECDSA_NISTP521_SHA512,
-            rustls::SignatureScheme::RSA_PSS_SHA256,
-            rustls::SignatureScheme::RSA_PSS_SHA384,
-            rustls::SignatureScheme::RSA_PSS_SHA512,
-            rustls::SignatureScheme::ED25519,
-        ]
-    }
-}
-
-fn build_ws_tls_connector(insecure: bool) -> Option<tokio_tungstenite::Connector> {
-    if !insecure {
-        return None;
-    }
-    let provider = rustls::crypto::ring::default_provider();
-    let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
-        .with_safe_default_protocol_versions()
-        .ok()?
-        .dangerous()
-        .with_custom_certificate_verifier(Arc::new(NoCertVerifier))
-        .with_no_client_auth();
-    Some(tokio_tungstenite::Connector::Rustls(Arc::new(cfg)))
 }
 
 // ======================== Tauri Commands ========================

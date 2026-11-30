@@ -10,26 +10,56 @@ pub fn as_string(val: Option<&Value>) -> String {
     }
 }
 
+pub fn bytes_to_utf8_or_hex(b: &[u8]) -> String {
+    match std::str::from_utf8(b) {
+        Ok(s) => s.to_string(),
+        Err(_) => format!("0x{}", hex::encode(b)),
+    }
+}
+
+pub fn push_csv_field(out: &mut String, field: &str) {
+    if field.contains([',', '"', '\n', '\r']) {
+        out.push('"');
+        for ch in field.chars() {
+            if ch == '"' {
+                out.push('"');
+            }
+            out.push(ch);
+        }
+        out.push('"');
+    } else {
+        out.push_str(field);
+    }
+}
+
 pub fn csv_escape_field(field: &str) -> String {
-    if field.contains(',') || field.contains('"') || field.contains('\n') || field.contains('\r') {
-        format!("\"{}\"", field.replace('"', "\"\""))
+    if field.contains([',', '"', '\n', '\r']) {
+        let mut out = String::with_capacity(field.len() + 4);
+        push_csv_field(&mut out, field);
+        out
     } else {
         field.to_string()
     }
 }
 
 pub fn write_csv_string(cols: &[String], rows: &[Map<String, Value>]) -> String {
-    let mut sb = String::new();
-    let header: Vec<String> = cols.iter().map(|c| csv_escape_field(c)).collect();
-    sb.push_str(&header.join(","));
+    let mut sb = String::with_capacity(cols.len() * 16 + rows.len() * cols.len() * 12);
+    for (i, c) in cols.iter().enumerate() {
+        if i > 0 {
+            sb.push(',');
+        }
+        push_csv_field(&mut sb, c);
+    }
     sb.push('\n');
 
     for r in rows {
-        let rec: Vec<String> = cols
-            .iter()
-            .map(|c| csv_escape_field(&as_string(r.get(c))))
-            .collect();
-        sb.push_str(&rec.join(","));
+        for (i, c) in cols.iter().enumerate() {
+            if i > 0 {
+                sb.push(',');
+            }
+            let s = as_string(r.get(c));
+            push_csv_field(&mut sb, &s);
+        }
         sb.push('\n');
     }
     sb

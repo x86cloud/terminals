@@ -32,6 +32,43 @@ pub struct ChatSendRequest {
     pub workspace_dir: Option<String>,
     #[serde(default)]
     pub mentions: Vec<String>,
+    #[serde(default)]
+    pub images: Vec<String>,
+}
+
+fn estimate_message_tokens(msg: &ChatMessage) -> usize {
+    let text_tokens = msg.content.chars().count() / 3 + 4;
+    let img_tokens = msg.images.len() * 512;
+    text_tokens + img_tokens
+}
+
+fn trim_history_by_token_budget(
+    mut history: Vec<ChatMessage>,
+    max_context_tokens: i32,
+    compress_ratio: i32,
+    profile_context_tokens: i32,
+) -> Vec<ChatMessage> {
+    if history.len() <= 1 {
+        return history;
+    }
+    let max_ctx = if max_context_tokens > 0 {
+        max_context_tokens as usize
+    } else {
+        profile_context_tokens.max(4096) as usize
+    };
+    let ratio = compress_ratio.clamp(20, 95) as usize;
+    let budget = (max_ctx * ratio) / 100;
+
+    let mut total: usize = history.iter().map(estimate_message_tokens).sum();
+    let mut drop_count = 0usize;
+    while total > budget && drop_count + 1 < history.len() {
+        total = total.saturating_sub(estimate_message_tokens(&history[drop_count]));
+        drop_count += 1;
+    }
+    if drop_count > 0 {
+        history.drain(..drop_count);
+    }
+    history
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -150,7 +187,8 @@ pub async fn start_chat_run(
     req: ChatSendRequest,
 ) -> Result<ChatSendResult, String> {
     let text = req.text.trim().to_string();
-    if text.is_empty() {
+    let images = req.images;
+    if text.is_empty() && images.is_empty() {
         return Err("消息内容不能为空".to_string());
     }
 
@@ -159,66 +197,111 @@ pub async fn start_chat_run(
         _ => "fast".to_string(),
     };
 
+    let settings = runtime.get_settings();
     let (main_profile, base_prompt) = runtime.resolve_model_by_id(req.model_id.as_deref())?;
     let sub_profile = runtime.resolve_sub_agent_model(&main_profile)?;
+    let persisted_images: Vec<String> = if main_profile.enable_multimodal {
+        images
+    } else {
+        Vec::new()
+    };
 
     let store = runtime.store();
-    let (conversation_id, effective_workspace_dir) =
-        match req.conversation_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            Some(existing_id) => {
-                if let Some(existing) = store.get_session(existing_id)? {
-                    let wd_update = req.workspace_dir.clone();
-                    let _ = store.update_session_prefs(
-                        existing_id,
-                        Some(main_profile.id.clone()),
-                        Some(mode.clone()),
-                        None,
-                        None,
-                        wd_update.clone(),
-                    );
-                    let resolved_wd = wd_update
-                        .map(|s| s.trim().to_string())
-                        .unwrap_or(existing.workspace_dir);
-                    (existing_id.to_string(), resolved_wd)
-                } else {
+    let req_conv_id = req.conversation_id.clone();
+    let req_workspace_dir = req.workspace_dir.clone();
+    let main_model_id = main_profile.id.clone();
+    let mode_clone = mode.clone();
+    let text_clone = text.clone();
+    let web_search_enabled = settings.ai_enable_web_search;
+
+    let (conversation_id, session_workspace_dir, recent_msgs) =
+        tokio::task::spawn_blocking(move || -> Result<(String, String, Vec<(String, String, Vec<String>)>), String> {
+            let (conv_id, resolved_wd) = match req_conv_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                Some(existing_id) => {
+                    if let Some(existing) = store.get_session(existing_id)? {
+                        let wd_update = req_workspace_dir.clone();
+                        let _ = store.update_session_prefs(
+                            existing_id,
+                            Some(main_model_id.clone()),
+                            Some(mode_clone.clone()),
+                            Some(web_search_enabled),
+                            None,
+                            wd_update.clone(),
+                        );
+                        let resolved_wd = wd_update
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(existing.workspace_dir);
+                        (existing_id.to_string(), resolved_wd)
+                    } else {
+                        let created = store.create_session(
+                            Some(auto_title_from_text(&text_clone)),
+                            Some(main_model_id.clone()),
+                            Some(mode_clone.clone()),
+                            Some(web_search_enabled),
+                            Some(false),
+                            req_workspace_dir.clone(),
+                        )?;
+                        (created.id, created.workspace_dir)
+                    }
+                }
+                None => {
                     let created = store.create_session(
-                        Some(auto_title_from_text(&text)),
-                        Some(main_profile.id.clone()),
-                        Some(mode.clone()),
-                        Some(true),
+                        Some(auto_title_from_text(&text_clone)),
+                        Some(main_model_id),
+                        Some(mode_clone),
+                        Some(web_search_enabled),
                         Some(false),
-                        req.workspace_dir.clone(),
+                        req_workspace_dir,
                     )?;
                     (created.id, created.workspace_dir)
                 }
-            }
-            None => {
-                let created = store.create_session(
-                    Some(auto_title_from_text(&text)),
-                    Some(main_profile.id.clone()),
-                    Some(mode.clone()),
-                    Some(true),
-                    Some(false),
-                    req.workspace_dir.clone(),
-                )?;
-                (created.id, created.workspace_dir)
-            }
-        };
+            };
 
-    // Persist user message immediately
-    store.append_message(&conversation_id, "user", &text, "", &[], &[])?;
+            store.append_message_with_images(
+                &conv_id,
+                "user",
+                &text_clone,
+                "",
+                &[],
+                &[],
+                &persisted_images,
+            )?;
 
-    // Build history for the LLM from persisted messages
-    let db_msgs = store.list_messages(&conversation_id)?;
-    let mut history: Vec<ChatMessage> = Vec::with_capacity(db_msgs.len());
-    let start_idx = db_msgs.len().saturating_sub(30);
-    for m in db_msgs.into_iter().skip(start_idx) {
-        if m.role == "user" {
-            history.push(ChatMessage::user(m.content));
-        } else if m.role == "assistant" && !m.content.trim().is_empty() {
-            history.push(ChatMessage::assistant(m.content, None, Vec::new()));
+            let recent = store.list_recent_chat_messages(&conv_id, 60)?;
+            Ok((conv_id, resolved_wd, recent))
+        })
+        .await
+        .map_err(|e| format!("会话初始化失败: {}", e))??;
+
+    let effective_workspace_dir = if session_workspace_dir.trim().is_empty() {
+        settings.ai_workspace_dir.trim().to_string()
+    } else {
+        session_workspace_dir
+    };
+
+    let mut raw_history: Vec<ChatMessage> = Vec::with_capacity(recent_msgs.len());
+    for (role, content, msg_images) in recent_msgs {
+        if role == "user" {
+            let mut msg = ChatMessage::user(content);
+            if main_profile.enable_multimodal && !msg_images.is_empty() {
+                msg.images = msg_images;
+            }
+            raw_history.push(msg);
+        } else if role == "assistant" && !content.trim().is_empty() {
+            raw_history.push(ChatMessage::assistant(content, None, Vec::new()));
         }
     }
+    let history = trim_history_by_token_budget(
+        raw_history,
+        settings.ai_max_context_tokens,
+        settings.ai_context_compress_ratio,
+        main_profile.context_tokens,
+    );
 
     let wiki_index_summary = match wiki.resolve_vault() {
         Ok((root, _)) => {
@@ -239,7 +322,7 @@ pub async fn start_chat_run(
     );
 
     let run_id = format!("run_{}", Uuid::new_v4());
-    let cancel = runtime.register_conv_cancel(&conversation_id);
+    let cancel = runtime.register_conv_cancel_for_run(&conversation_id, &run_id);
     let collector = Arc::new(StepCollector::new());
     let plan_summary = Arc::new(RwLock::new(String::new()));
 
@@ -262,8 +345,10 @@ pub async fn start_chat_run(
     registry.register(Arc::new(AskUserTool {
         runtime: runtime.clone(),
     }));
-    registry.register(Arc::new(WebSearchTool::new()));
-    registry.register(Arc::new(WebFetchTool));
+    if settings.ai_enable_web_search {
+        registry.register(Arc::new(WebSearchTool::new()));
+        registry.register(Arc::new(WebFetchTool));
+    }
 
     registry.register(Arc::new(WikiIndexTool { wiki: wiki.clone() }));
     registry.register(Arc::new(WikiSearchTool { wiki: wiki.clone() }));
@@ -329,14 +414,21 @@ pub async fn start_chat_run(
         let store = runtime.store();
         match run_res {
             Ok(out) => {
-                if let Err(e) = store.append_message(
-                    &conv_id_bg,
-                    "assistant",
-                    &out.content,
-                    &out.reasoning_content,
-                    &out.steps,
-                    &[],
-                ) {
+                let conv_id_save = conv_id_bg.clone();
+                if let Err(e) = tokio::task::spawn_blocking(move || {
+                    store.append_message(
+                        &conv_id_save,
+                        "assistant",
+                        &out.content,
+                        &out.reasoning_content,
+                        &out.steps,
+                        &[],
+                    )
+                })
+                .await
+                .map_err(|e| format!("{}", e))
+                .and_then(|r| r)
+                {
                     storage::log_error(format!("[Agent] 保存助手回复失败: {}", e));
                 }
             }
@@ -347,21 +439,28 @@ pub async fn start_chat_run(
                 } else {
                     format!("执行中断：{}", err)
                 };
-                if let Err(e) = store.append_message(
-                    &conv_id_bg,
-                    "assistant",
-                    &fallback_text,
-                    "",
-                    &partial_steps,
-                    &[],
-                ) {
+                let conv_id_save = conv_id_bg.clone();
+                if let Err(e) = tokio::task::spawn_blocking(move || {
+                    store.append_message(
+                        &conv_id_save,
+                        "assistant",
+                        &fallback_text,
+                        "",
+                        &partial_steps,
+                        &[],
+                    )
+                })
+                .await
+                .map_err(|e| format!("{}", e))
+                .and_then(|r| r)
+                {
                     storage::log_error(format!("[Agent] 保存中断记录失败: {}", e));
                 }
             }
         }
 
-        runtime.release_pending_for_conv(&conv_id_bg);
-        runtime.clear_conv_cancel(&conv_id_bg);
+        runtime.release_pending_for_run(&conv_id_bg, &run_id_bg);
+        runtime.clear_conv_cancel(&conv_id_bg, &run_id_bg);
     });
 
     Ok(ChatSendResult {

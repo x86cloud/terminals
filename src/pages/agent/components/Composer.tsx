@@ -133,7 +133,7 @@ export default function Composer({
 
     const submit = () => {
         const clean = text.trim()
-        if (!clean || streaming) return
+        if (!clean || streaming || !aiEnabled) return
         const mentions: string[] = []
         let m: RegExpExecArray | null
         MENTION_EXTRACT_RE.lastIndex = 0
@@ -327,7 +327,7 @@ export default function Composer({
                             <button
                                 type="button"
                                 className={s.sendBtn}
-                                disabled={!text.trim()}
+                                disabled={!aiEnabled || !text.trim()}
                                 onClick={submit}
                                 title={t('composer.send')}
                             >

@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useRef, useEffect } from 'react'
 import { Button, Tooltip, Popover, Input, InputNumber, Popconfirm, Modal, App } from 'antd'
 import { Copy, Check, Clock, RefreshCw, Trash2, Edit2, Database } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -27,6 +27,10 @@ export default function KeyHeader({
     const { t } = useTranslation('redis')
     const { message } = App.useApp()
     const [copied, setCopied] = useState(false)
+    const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    useEffect(() => () => {
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+    }, [])
     const [ttlPopoverOpen, setTtlPopoverOpen] = useState(false)
     const [newTtl, setNewTtl] = useState<number>(value.ttl)
     const [updatingTtl, setUpdatingTtl] = useState(false)
@@ -52,7 +56,8 @@ export default function KeyHeader({
         try {
             await navigator.clipboard.writeText(selected)
             setCopied(true)
-            setTimeout(() => setCopied(false), 2000)
+            if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+            copyTimerRef.current = setTimeout(() => setCopied(false), 2000)
             message.success(t('header.copiedKey'))
         } catch {
             message.error(t('viewers.string.copyFail'))
@@ -99,7 +104,7 @@ export default function KeyHeader({
     const handleDeleteKey = async () => {
         try {
             await API.redisDelete(session.id, selected)
-            message.success(t('client.deleteKeyConfirm', { key: selected }))
+            message.success(t('header.deleteSuccess', { defaultValue: '已删除键 {{key}}', key: selected }))
             if (onKeyDeleted) onKeyDeleted()
         } catch (e: any) {
             message.error(t('client.deleteFail', { error: e?.message || e }))

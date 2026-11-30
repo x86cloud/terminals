@@ -64,6 +64,7 @@ export function ConfigBody({ state }: { state: ApiState }) {
         mode, configTab, showConfig,
         params, addParam, updateParam, removeParam,
         headers, addHeader, updateHeader, removeHeader,
+        getRowKey,
         bodyType, setBodyType, body, setBody, allowBody, formatJsonBody, doSend,
         auth, setAuth,
         timeoutMs, setTimeoutMs, insecureTLS, setInsecureTLS, followRedirects, setFollowRedirects,
@@ -86,7 +87,7 @@ export function ConfigBody({ state }: { state: ApiState }) {
                     )}
 
                     {params.map((p, i) => (
-                        <div key={i} className={a.headerRow}>
+                        <div key={getRowKey(p, i)} className={a.headerRow}>
                             <Checkbox
                                 checked={p.enabled}
                                 title={t('api:config.enable', { defaultValue: '启用' })}
@@ -134,7 +135,7 @@ export function ConfigBody({ state }: { state: ApiState }) {
                         </div>
                     )}
                     {headers.map((h, i) => (
-                        <div key={i} className={a.headerRow}>
+                        <div key={getRowKey(h, i)} className={a.headerRow}>
                             <Checkbox
                                 checked={h.enabled}
                                 title={t('api:config.enable', { defaultValue: '启用' })}
@@ -211,7 +212,7 @@ export function ConfigBody({ state }: { state: ApiState }) {
                                 { value: 'xml', label: 'XML' },
                             ]}
                         />
-                        {bodyType !== 'none' && (
+                        {bodyType === 'json' && (
                             <Button
                                 style={{ height: 32 }}
                                 disabled={!allowBody}
@@ -292,15 +293,17 @@ export function ConfigBody({ state }: { state: ApiState }) {
 
             {configTab === 'options' && (
                 <div className={a.optionsEditor}>
-                    <div className={a.optRow}>
-                        <span className={a.label} style={{ width: 90 }}>{t('api:config.timeout', { defaultValue: '超时时间(ms)' })}</span>
-                        <InputNumber
-                            min={0}
-                            style={{ width: 150, height: 32 }}
-                            value={timeoutMs}
-                            onChange={(v) => setTimeoutMs(v ?? 0)}
-                        />
-                    </div>
+                    {mode === 'http' && (
+                        <div className={a.optRow}>
+                            <span className={a.label} style={{ width: 90 }}>{t('api:config.timeout', { defaultValue: '超时时间(ms)' })}</span>
+                            <InputNumber
+                                min={0}
+                                style={{ width: 150, height: 32 }}
+                                value={timeoutMs}
+                                onChange={(v) => setTimeoutMs(v ?? 0)}
+                            />
+                        </div>
+                    )}
                     {mode === 'ws' && (
                         <div className={a.optRow}>
                             <span className={a.label} style={{ width: 90 }}>{t('api:config.subprotocols', { defaultValue: '子协议' })}</span>
@@ -313,12 +316,14 @@ export function ConfigBody({ state }: { state: ApiState }) {
                             />
                         </div>
                     )}
-                    <Checkbox
-                        checked={followRedirects}
-                        onChange={(e) => setFollowRedirects(e.target.checked)}
-                    >
-                        {t('api:config.followRedirects', { defaultValue: '自动跟随重定向 (Follow Redirects)' })}
-                    </Checkbox>
+                    {mode === 'http' && (
+                        <Checkbox
+                            checked={followRedirects}
+                            onChange={(e) => setFollowRedirects(e.target.checked)}
+                        >
+                            {t('api:config.followRedirects', { defaultValue: '自动跟随重定向 (Follow Redirects)' })}
+                        </Checkbox>
+                    )}
                     <Checkbox
                         checked={insecureTLS}
                         onChange={(e) => setInsecureTLS(e.target.checked)}

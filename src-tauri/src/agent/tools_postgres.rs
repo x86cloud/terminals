@@ -7,7 +7,7 @@ use tokio_postgres::SimpleQueryMessage;
 use crate::agent::approval::authorize_postgres_sql;
 use crate::agent::model::ModelProfile;
 use crate::agent::tool::{AgentTool, ToolCtx, ToolResult};
-use crate::agent::tools_mysql::format_mysql_table;
+use crate::agent::table_fmt::format_mysql_table;
 use crate::agent::tools_ssh::truncate_head_tail;
 use crate::agent::AgentRuntime;
 use crate::db::postgres::{quote_pg_ident, row_str, PostgresManager};
@@ -266,24 +266,36 @@ impl AgentTool for PostgresSqlTool {
             return ToolResult::err(e);
         }
 
+        if ctx.cancel.is_cancelled() {
+            return ToolResult::err("SQL 执行已取消");
+        }
+
         let client = match self.postgres.get_client(&self.server_id, &db_name).await {
             Ok(c) => c,
             Err(e) => return ToolResult::err(e),
         };
 
         let reset_schema = !schema.is_empty() && schema != "public";
-        if reset_schema {
-            let set_stmt = format!("SET search_path TO {}, public", quote_pg_ident(&schema));
-            if let Err(e) = client.batch_execute(&set_stmt).await {
-                return ToolResult::err(format!("Failed to set schema search_path: {}", e));
-            }
-        }
+        let effective_sql = if reset_schema {
+            format!(
+                "BEGIN; SET LOCAL search_path TO {}, public; {}; COMMIT;",
+                quote_pg_ident(&schema),
+                sql.trim_end_matches(';')
+            )
+        } else {
+            sql.clone()
+        };
 
         let started = Instant::now();
-        let query_res = tokio::time::timeout(Duration::from_secs(timeout_sec), client.simple_query(&sql)).await;
-        if reset_schema {
-            let _ = client.batch_execute("RESET search_path").await;
-        }
+        let query_res = tokio::select! {
+            _ = ctx.cancel.cancelled() => {
+                if reset_schema {
+                    let _ = client.batch_execute("ROLLBACK").await;
+                }
+                return ToolResult::err("SQL 执行已取消");
+            }
+            res = tokio::time::timeout(Duration::from_secs(timeout_sec), client.simple_query(&effective_sql)) => res,
+        };
         let elapsed_ms = started.elapsed().as_millis() as u64;
 
         match query_res {

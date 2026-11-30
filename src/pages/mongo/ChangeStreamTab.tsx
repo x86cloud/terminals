@@ -12,6 +12,7 @@ interface Props {
     session: MongoSessionInfo
     db: string
     collection: string | null
+    active?: boolean
 }
 
 function pretty(text: string): string {
@@ -22,9 +23,17 @@ function pretty(text: string): string {
     }
 }
 
-export default function ChangeStreamTab({session, db, collection}: Props) {
+export default function ChangeStreamTab({session, db, collection, active = true}: Props) {
     const { t } = useTranslation(['db', 'common'])
     const { message } = App.useApp()
+    const tRef = useRef(t)
+    tRef.current = t
+    const messageRef = useRef(message)
+    messageRef.current = message
+    const activeRef = useRef(active)
+    activeRef.current = active
+    const eventBufferRef = useRef<MongoChangeEvent[]>([])
+    const errorBufferRef = useRef<string | null>(null)
     const [scope, setScope] = useState<'deployment' | 'database' | 'collection'>('collection')
     const [pipeline, setPipeline] = useState('[]')
     const [fullDoc, setFullDoc] = useState('default')
@@ -48,7 +57,16 @@ export default function ChangeStreamTab({session, db, collection}: Props) {
     useEffect(() => {
         subRef.current = subscribe('mongo:change:' + id, (evt: MongoChangeEvent) => {
             if (evt.error) {
-                message.error(t('mongo.stream.errorMsg', { error: evt.error, defaultValue: '变更流错误：' + evt.error }))
+                const msgText = tRef.current('mongo.stream.errorMsg', { error: evt.error, defaultValue: '变更流错误：' + evt.error })
+                if (!activeRef.current) {
+                    errorBufferRef.current = msgText
+                    return
+                }
+                messageRef.current.error(msgText)
+                return
+            }
+            if (!activeRef.current) {
+                eventBufferRef.current = [evt, ...eventBufferRef.current].slice(0, 200)
                 return
             }
             setEvents((prev) => [evt, ...prev].slice(0, 200))
@@ -59,7 +77,21 @@ export default function ChangeStreamTab({session, db, collection}: Props) {
                 API.mongoUnwatch(id, watchKeyRef.current).catch(() => undefined)
             }
         }
-    }, [id, t, message])
+    }, [id])
+
+    useEffect(() => {
+        if (!active) return
+        if (errorBufferRef.current) {
+            const errMsg = errorBufferRef.current
+            errorBufferRef.current = null
+            messageRef.current.error(errMsg)
+        }
+        if (eventBufferRef.current.length > 0) {
+            const buffered = eventBufferRef.current
+            eventBufferRef.current = []
+            setEvents((prev) => [...buffered, ...prev].slice(0, 200))
+        }
+    }, [active])
 
     // 切换库时清空上一个库的事件列表
     useEffect(() => {

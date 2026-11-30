@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { Modal, Form, Input, Select } from 'antd'
 import { FileCode } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -26,10 +26,13 @@ export default function SaveApiModal({ state }: Props) {
     } = state
 
     const [form] = Form.useForm()
-    const folderOptions = getFolderOptions(apiTree)
+    const folderOptions = useMemo(() => getFolderOptions(apiTree), [apiTree])
+    const prevOpenRef = useRef(false)
 
     useEffect(() => {
-        if (saveModalOpen) {
+        const wasOpen = prevOpenRef.current
+        prevOpenRef.current = saveModalOpen
+        if (saveModalOpen && !wasOpen) {
             const defaultName = currentApiName || (mode === 'ws' ? t('api:saveModal.defaultWs', { defaultValue: 'WebSocket 连接' }) : `${method} ${url || t('api:saveModal.newApiFallback', { defaultValue: '新接口' })}`)
             form.setFieldsValue({
                 name: defaultName,

@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Button, Input, Modal, Segmented, Select, Tooltip, message } from 'antd'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Button, Input, Modal, Segmented, Select, Tag, Tooltip, message } from 'antd'
 import {
     BookOpen,
+    CheckCircle2,
     FilePlus2,
     Folder,
     FolderOpen,
     Network,
     RefreshCw,
     RotateCcw,
+    Sparkles,
     Stethoscope,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -17,6 +19,7 @@ import type {
     AppSettings,
     WikiGraphData,
     WikiInfo,
+    WikiLintReport,
     WikiPageDetail,
     WikiTreeNode,
 } from '@/types'
@@ -30,9 +33,10 @@ import s from './WikiPage.module.less'
 interface Props {
     settings: AppSettings
     onUpdateSettings?: (newSettings: AppSettings) => Promise<void>
+    active?: boolean
 }
 
-export default function WikiPage({ settings, onUpdateSettings }: Props) {
+export default function WikiPage({ settings, onUpdateSettings, active = true }: Props) {
     const { t } = useTranslation(['wiki', 'common'])
     const { dispatchAgentPrompt } = useSession()
 
@@ -48,6 +52,14 @@ export default function WikiPage({ settings, onUpdateSettings }: Props) {
     const [newCategory, setNewCategory] = useState('runbooks')
     const [newSlug, setNewSlug] = useState('')
     const [newHeading, setNewHeading] = useState('')
+    const [lintOpen, setLintOpen] = useState(false)
+    const [lintLoading, setLintLoading] = useState(false)
+    const [lintReport, setLintReport] = useState<WikiLintReport | null>(null)
+
+    const pageSeqRef = useRef(0)
+    const activeRef = useRef(active)
+    activeRef.current = active
+    const dirtyRef = useRef<{ overview: boolean; graph: boolean; pagePath: string | null } | null>(null)
 
     const loadOverview = useCallback(async () => {
         try {
@@ -63,11 +75,14 @@ export default function WikiPage({ settings, onUpdateSettings }: Props) {
     }, [])
 
     const loadPage = useCallback(async (relPath: string) => {
+        const seq = ++pageSeqRef.current
         try {
             const detail = await API.wikiReadPage(relPath)
+            if (seq !== pageSeqRef.current) return
             setSelectedPath(detail.relPath)
             setPageDetail(detail)
         } catch (err) {
+            if (seq !== pageSeqRef.current) return
             message.error(typeof err === 'string' ? err : String(err))
         }
     }, [])
@@ -87,24 +102,43 @@ export default function WikiPage({ settings, onUpdateSettings }: Props) {
     }, [loadOverview, loadPage, settings.aiWikiDir])
 
     useEffect(() => {
-        if (viewMode === 'graph') {
+        if (viewMode === 'graph' && active) {
             void loadGraph()
         }
-    }, [viewMode, loadGraph])
+    }, [viewMode, active, loadGraph])
 
     useEffect(() => {
         const unsub = subscribe('wiki:changed', (payload: any) => {
+            const changedPath = String(payload?.relPath || '')
+            const shouldReloadPage = Boolean(selectedPath && (!changedPath || changedPath === selectedPath))
+            if (!activeRef.current) {
+                const prev = dirtyRef.current
+                dirtyRef.current = {
+                    overview: true,
+                    graph: Boolean(prev?.graph || viewMode === 'graph'),
+                    pagePath: shouldReloadPage ? selectedPath : prev?.pagePath ?? null,
+                }
+                return
+            }
             void loadOverview()
             if (viewMode === 'graph') {
                 void loadGraph()
             }
-            const changedPath = String(payload?.relPath || '')
-            if (selectedPath && (!changedPath || changedPath === selectedPath)) {
+            if (shouldReloadPage && selectedPath) {
                 void loadPage(selectedPath).catch(() => {})
             }
         })
         return () => unsub()
     }, [loadOverview, loadGraph, loadPage, selectedPath, viewMode])
+
+    useEffect(() => {
+        if (!active || !dirtyRef.current) return
+        const pending = dirtyRef.current
+        dirtyRef.current = null
+        if (pending.overview) void loadOverview()
+        if (pending.graph || viewMode === 'graph') void loadGraph()
+        if (pending.pagePath) void loadPage(pending.pagePath).catch(() => {})
+    }, [active, viewMode, loadOverview, loadGraph, loadPage])
 
     const resolveAndNavigateLink = useCallback(
         (target: string) => {
@@ -152,20 +186,28 @@ export default function WikiPage({ settings, onUpdateSettings }: Props) {
     )
 
     const handleSwitchVault = async () => {
-        const folder = await API.chooseLocalFolder()
-        if (!folder || !onUpdateSettings) return
-        await onUpdateSettings({ ...settings, aiWikiDir: folder })
-        setSelectedPath('index.md')
-        void loadOverview()
-        void loadPage('index.md')
+        try {
+            const folder = await API.chooseLocalFolder()
+            if (!folder || !onUpdateSettings) return
+            await onUpdateSettings({ ...settings, aiWikiDir: folder })
+            setSelectedPath('index.md')
+            void loadOverview()
+            void loadPage('index.md')
+        } catch (err) {
+            message.error(typeof err === 'string' ? err : String(err))
+        }
     }
 
     const handleResetVault = async () => {
         if (!onUpdateSettings) return
-        await onUpdateSettings({ ...settings, aiWikiDir: '' })
-        setSelectedPath('index.md')
-        void loadOverview()
-        void loadPage('index.md')
+        try {
+            await onUpdateSettings({ ...settings, aiWikiDir: '' })
+            setSelectedPath('index.md')
+            void loadOverview()
+            void loadPage('index.md')
+        } catch (err) {
+            message.error(typeof err === 'string' ? err : String(err))
+        }
     }
 
     const handleSavePage = async (relPath: string, content: string) => {
@@ -175,25 +217,36 @@ export default function WikiPage({ settings, onUpdateSettings }: Props) {
     }
 
     const handleDeletePage = async (relPath: string) => {
-        await API.wikiDeletePage(relPath)
-        await loadOverview()
-        void loadPage('index.md')
+        try {
+            await API.wikiDeletePage(relPath)
+            await loadOverview()
+            void loadPage('index.md')
+        } catch (err) {
+            message.error(typeof err === 'string' ? err : String(err))
+        }
     }
 
     const handleCreatePage = async () => {
         const slugClean = newSlug.trim().replace(/\.md$/i, '')
         const headingClean = newHeading.trim() || slugClean
-        if (!slugClean) return
-        const relPath = `wiki/${newCategory}/${slugClean}.md`
-        const today = new Date().toISOString().slice(0, 10)
-        const initial = `---\ntitle: ${headingClean}\ncategory: ${newCategory}\ntags: []\nsources: []\nupdated: ${today}\n---\n\n# ${headingClean}\n\n`
-        const created = await API.wikiSavePage(relPath, initial)
-        setPageDetail(created)
-        setSelectedPath(created.relPath)
-        setNewPageOpen(false)
-        setNewSlug('')
-        setNewHeading('')
-        await loadOverview()
+        if (!slugClean) {
+            message.warning(t('wiki:viewer.newPageNamePlaceholder'))
+            return
+        }
+        try {
+            const relPath = `wiki/${newCategory}/${slugClean}.md`
+            const today = new Date().toISOString().slice(0, 10)
+            const initial = `---\ntitle: ${headingClean}\ncategory: ${newCategory}\ntags: []\nsources: []\nupdated: ${today}\n---\n\n# ${headingClean}\n\n`
+            const created = await API.wikiSavePage(relPath, initial)
+            setPageDetail(created)
+            setSelectedPath(created.relPath)
+            setNewPageOpen(false)
+            setNewSlug('')
+            setNewHeading('')
+            await loadOverview()
+        } catch (err) {
+            message.error(typeof err === 'string' ? err : String(err))
+        }
     }
 
     const handleIngested = (relPath: string, title: string, autoCompile: boolean) => {
@@ -205,7 +258,23 @@ export default function WikiPage({ settings, onUpdateSettings }: Props) {
         }
     }
 
-    const handleRunLint = () => {
+    const handleRunLint = async () => {
+        if (lintLoading) return
+        setLintLoading(true)
+        setLintOpen(true)
+        try {
+            const report = await API.wikiLint()
+            setLintReport(report)
+        } catch (err) {
+            message.error(typeof err === 'string' ? err : String(err))
+            setLintOpen(false)
+        } finally {
+            setLintLoading(false)
+        }
+    }
+
+    const handleFixLintWithAgent = () => {
+        setLintOpen(false)
         const prompt = `请对当前 LLM Wiki 知识库执行一次全面健康巡检（Lint）：\n1. 调用 \`wiki_lint\` 检查断链、孤立页、未入 \`index.md\` 的词条、陈旧索引链接以及尚未编译的 \`raw/\` 原始资料；\n2. 调用 \`wiki_index\` 核对 \`SCHEMA.md\` 与当前目录；\n3. 逐项修复发现的断链、漏编资料与 \`index.md\` 遗漏，并在 \`log.md\` 记录本次 lint 巡检摘要。`
         dispatchAgentPrompt(prompt)
     }
@@ -278,7 +347,8 @@ export default function WikiPage({ settings, onUpdateSettings }: Props) {
                     <Button
                         size="small"
                         icon={<Stethoscope size={13} />}
-                        onClick={handleRunLint}
+                        loading={lintLoading}
+                        onClick={() => void handleRunLint()}
                     >
                         {t('wiki:actions.lint')}
                     </Button>
@@ -287,12 +357,16 @@ export default function WikiPage({ settings, onUpdateSettings }: Props) {
                             size="small"
                             icon={<RefreshCw size={13} />}
                             onClick={() =>
-                                void API.wikiRebuildIndex().then((res) => {
-                                    setInfo(res)
-                                    void loadOverview()
-                                    if (viewMode === 'graph') void loadGraph()
-                                    message.success(t('wiki:actions.rebuildSuccess'))
-                                })
+                                void API.wikiRebuildIndex()
+                                    .then((res) => {
+                                        setInfo(res)
+                                        void loadOverview()
+                                        if (viewMode === 'graph') void loadGraph()
+                                        message.success(t('wiki:actions.rebuildSuccess'))
+                                    })
+                                    .catch((err) => {
+                                        message.error(typeof err === 'string' ? err : String(err))
+                                    })
                             }
                         />
                     </Tooltip>
@@ -300,7 +374,11 @@ export default function WikiPage({ settings, onUpdateSettings }: Props) {
                         <Button
                             size="small"
                             icon={<FolderOpen size={13} />}
-                            onClick={() => void API.wikiOpenFolder()}
+                            onClick={() =>
+                                void API.wikiOpenFolder().catch((err) => {
+                                    message.error(typeof err === 'string' ? err : String(err))
+                                })
+                            }
                         />
                     </Tooltip>
                 </div>
@@ -310,6 +388,7 @@ export default function WikiPage({ settings, onUpdateSettings }: Props) {
                 {viewMode === 'graph' ? (
                     <WikiGraphView
                         graph={graph}
+                        active={active && viewMode === 'graph'}
                         onSelectNode={(rel) => {
                             setViewMode('docs')
                             void loadPage(rel)
@@ -392,6 +471,83 @@ export default function WikiPage({ settings, onUpdateSettings }: Props) {
                         />
                     </div>
                 </div>
+            </Modal>
+            <Modal
+                title={t('wiki:actions.lint')}
+                open={lintOpen}
+                onCancel={() => setLintOpen(false)}
+                width={540}
+                footer={[
+                    <Button key="close" onClick={() => setLintOpen(false)}>
+                        {t('common:close', '关闭')}
+                    </Button>,
+                    settings.aiEnabled ? (
+                        <Button
+                            key="ai-fix"
+                            type="primary"
+                            icon={<Sparkles size={13} />}
+                            onClick={handleFixLintWithAgent}
+                        >
+                            {t('wiki:lint.fixWithAi', '交由 AI Agent 修复')}
+                        </Button>
+                    ) : null,
+                ]}
+            >
+                {lintLoading || !lintReport ? (
+                    <div style={{ padding: '16px 0', color: 'var(--text-dim)', fontSize: 12.5 }}>
+                        {t('wiki:lint.scanning', '正在检查知识库...')}
+                    </div>
+                ) : lintReport.brokenLinks.length === 0 &&
+                  lintReport.orphanPages.length === 0 &&
+                  lintReport.unindexedPages.length === 0 &&
+                  lintReport.staleIndexLinks.length === 0 &&
+                  lintReport.uncompiledRaws.length === 0 ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 0', color: 'var(--success, #10b981)' }}>
+                        <CheckCircle2 size={16} />
+                        <span>{t('wiki:lint.healthy', '知识库健康，未发现断链、孤立页或未编译资料。')}</span>
+                    </div>
+                ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 380, overflowY: 'auto', fontSize: 12.5 }}>
+                        {lintReport.brokenLinks.length > 0 && (
+                            <div>
+                                <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                                    {t('wiki:lint.brokenLinks', '断链')} ({lintReport.brokenLinks.length})
+                                </div>
+                                {lintReport.brokenLinks.map((b, i) => (
+                                    <div key={`${b.sourcePath}-${b.targetRaw}-${i}`} style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 2 }}>
+                                        <a onClick={() => { setLintOpen(false); setViewMode('docs'); void loadPage(b.sourcePath) }}>
+                                            {b.sourcePath}
+                                        </a>
+                                        <Tag color="red">{b.targetRaw}</Tag>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                        {([
+                            ['orphanPages', t('wiki:lint.orphanPages', '孤立页')],
+                            ['unindexedPages', t('wiki:lint.unindexedPages', '未入 index.md 词条')],
+                            ['staleIndexLinks', t('wiki:lint.staleIndexLinks', 'index.md 陈旧链接')],
+                            ['uncompiledRaws', t('wiki:lint.uncompiledRaws', '未编译原始资料')],
+                        ] as const).map(([key, label]) => {
+                            const list = lintReport[key]
+                            if (list.length === 0) return null
+                            return (
+                                <div key={key}>
+                                    <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                                        {label} ({list.length})
+                                    </div>
+                                    {list.map((p) => (
+                                        <div key={p} style={{ marginBottom: 2 }}>
+                                            <a onClick={() => { setLintOpen(false); setViewMode('docs'); void loadPage(p) }}>
+                                                {p}
+                                            </a>
+                                        </div>
+                                    ))}
+                                </div>
+                            )
+                        })}
+                    </div>
+                )}
             </Modal>
         </div>
     )

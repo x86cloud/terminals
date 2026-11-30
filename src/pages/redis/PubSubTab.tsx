@@ -1,44 +1,91 @@
+import { useEffect, useRef, useState } from 'react'
 import { Input, Button, Tag } from 'antd'
 import { useTranslation } from 'react-i18next'
+import { subscribe } from '@/api'
 import { RedisPubsubMessage } from '@/types'
 import ps from '@/pages/redis/PubSubTab.module.less'
 
 export default function PubSubTab({
+    sessionId,
+    active = true,
+    visible = true,
     psChannel,
     setPsChannel,
     psPattern,
     setPsPattern,
+    psPayload,
+    setPsPayload,
     psSubs,
-    psMessages,
     doSubscribe,
     doPSubscribe,
     doPublish,
     doUnsub,
 }: {
+    sessionId: string
+    active?: boolean
+    visible?: boolean
     psChannel: string
     setPsChannel: (v: string) => void
     psPattern: string
     setPsPattern: (v: string) => void
+    psPayload: string
+    setPsPayload: (v: string) => void
     psSubs: string[]
-    psMessages: RedisPubsubMessage[]
     doSubscribe: () => Promise<void>
     doPSubscribe: () => Promise<void>
     doPublish: () => Promise<void>
     doUnsub: (ch: string) => Promise<void>
 }) {
     const { t } = useTranslation('redis')
+    const [psMessages, setPsMessages] = useState<RedisPubsubMessage[]>([])
+    const activeRef = useRef(active)
+    activeRef.current = active
+    const bufferRef = useRef<RedisPubsubMessage[]>([])
+
+    useEffect(() => {
+        setPsMessages([])
+        bufferRef.current = []
+        const off = subscribe('redis:pubsub:' + sessionId, (ev: any) => {
+            try {
+                const m = (typeof ev === 'string' ? JSON.parse(ev) : ev) as RedisPubsubMessage
+                if (!activeRef.current) {
+                    bufferRef.current = [m, ...bufferRef.current].slice(0, 200)
+                    return
+                }
+                setPsMessages((prev) => [m, ...prev].slice(0, 200))
+            } catch {
+            }
+        })
+        return off
+    }, [sessionId])
+
+    useEffect(() => {
+        if (active && bufferRef.current.length > 0) {
+            const buffered = bufferRef.current
+            bufferRef.current = []
+            setPsMessages((prev) => [...buffered, ...prev].slice(0, 200))
+        }
+    }, [active])
 
     return (
-        <div className={ps.panel}>
-            <div className={ps.row} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <div className={ps.panel} style={{ display: visible ? undefined : 'none' }}>
+            <div className={ps.row} style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                 <Input
                     size="small"
-                    style={{ maxWidth: 260 }}
+                    style={{ maxWidth: 220 }}
                     placeholder={t('pubsub.channelPlaceholder', '频道名称 (Channel)')}
                     value={psChannel}
                     onChange={(e) => setPsChannel(e.target.value)}
                 />
                 <Button size="small" type="primary" onClick={doSubscribe}>{t('pubsub.subscribe', '订阅')}</Button>
+                <Input
+                    size="small"
+                    style={{ maxWidth: 280 }}
+                    placeholder={t('pubsub.payloadPlaceholder', '消息内容 (Payload)')}
+                    value={psPayload}
+                    onChange={(e) => setPsPayload(e.target.value)}
+                    onPressEnter={doPublish}
+                />
                 <Button size="small" onClick={doPublish}>{t('pubsub.publish', '发布')}</Button>
             </div>
             <div className={ps.row} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>

@@ -3,7 +3,7 @@ import i18n from '@/i18n'
 export function isUserCancelled(err: unknown): boolean {
     if (!err) return false
     const msg = (typeof err === 'string' ? err : err instanceof Error ? err.message : String(err)).toLowerCase()
-    return msg.includes('cancelled') || msg.includes('canceled')
+    return msg.includes('cancelled') || msg.includes('canceled') || msg.includes('已取消')
 }
 
 export function errorMessage(err: unknown): string {

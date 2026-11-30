@@ -116,6 +116,9 @@ impl WorkspaceSandbox {
     /// existing ancestor directory resolves strictly inside `canon_root`.
     pub fn resolve_for_write(&self, raw: &str) -> Result<(String, PathBuf, bool), String> {
         let rel = Self::clean_relative(raw, false)?;
+        if rel.components().any(|c| c.as_os_str() == ".git") {
+            return Err("安全拦截：禁止写入 .git 目录".to_string());
+        }
         let rel_str = Self::rel_display(&rel);
         let target = self.canon_root.join(&rel);
 
@@ -224,7 +227,7 @@ impl AgentTool for LocalListTool {
 
     async fn execute(&self, _ctx: &ToolCtx, arguments: &str) -> ToolResult {
         let args: Value = serde_json::from_str(arguments).unwrap_or_else(|_| json!({}));
-        let raw_path = args.get("path").and_then(|v| v.as_str()).unwrap_or(".");
+        let raw_path = args.get("path").and_then(|v| v.as_str()).unwrap_or(".").to_string();
         let show_hidden = args
             .get("show_hidden")
             .and_then(|v| v.as_bool())
@@ -235,56 +238,59 @@ impl AgentTool for LocalListTool {
             .unwrap_or(200)
             .clamp(1, 500) as usize;
 
-        let (rel_dir, full_dir) = match self.sandbox.resolve_existing(raw_path, true) {
-            Ok(v) => v,
-            Err(e) => return ToolResult::err(e),
-        };
-        if !full_dir.is_dir() {
-            return ToolResult::err(format!("路径不是目录: {}", rel_dir));
-        }
-
-        let rd = match fs::read_dir(&full_dir) {
-            Ok(r) => r,
-            Err(e) => return ToolResult::err(format!("读取目录失败 [{}]: {}", rel_dir, e)),
-        };
-
-        let mut items: Vec<(bool, String, Value)> = Vec::new();
-        for entry in rd.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if !show_hidden && name.starts_with('.') {
-                continue;
+        let sandbox = self.sandbox.clone();
+        match tokio::task::spawn_blocking(move || {
+            let (rel_dir, full_dir) = sandbox.resolve_existing(&raw_path, true)?;
+            if !full_dir.is_dir() {
+                return Err(format!("路径不是目录: {}", rel_dir));
             }
-            let meta = match entry.metadata() {
-                Ok(m) => m,
-                Err(_) => continue,
-            };
-            let is_dir = meta.is_dir();
-            let kind = if is_dir { "dir" } else { "file" };
-            let size = if is_dir { 0 } else { meta.len() };
-            let mtime = format_mtime(&meta);
-            items.push((
-                is_dir,
-                name.to_lowercase(),
-                json!({
-                    "name": name,
-                    "kind": kind,
-                    "size": size,
-                    "modifiedAt": mtime,
-                }),
-            ));
+            let rd = fs::read_dir(&full_dir)
+                .map_err(|e| format!("读取目录失败 [{}]: {}", rel_dir, e))?;
+
+            let mut items: Vec<(bool, String, Value)> = Vec::new();
+            for entry in rd.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if !show_hidden && name.starts_with('.') {
+                    continue;
+                }
+                let meta = match entry.metadata() {
+                    Ok(m) => m,
+                    Err(_) => continue,
+                };
+                let is_dir = meta.is_dir();
+                let kind = if is_dir { "dir" } else { "file" };
+                let size = if is_dir { 0 } else { meta.len() };
+                let mtime = format_mtime(&meta);
+                items.push((
+                    is_dir,
+                    name.to_lowercase(),
+                    json!({
+                        "name": name,
+                        "kind": kind,
+                        "size": size,
+                        "modifiedAt": mtime,
+                    }),
+                ));
+            }
+
+            items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+            let total = items.len();
+            let truncated = total > max_entries;
+            let entries: Vec<Value> = items.into_iter().take(max_entries).map(|x| x.2).collect();
+
+            Ok(json!({
+                "path": rel_dir,
+                "total": total,
+                "truncated": truncated,
+                "entries": entries,
+            }))
+        })
+        .await
+        {
+            Ok(Ok(val)) => ToolResult::success(val),
+            Ok(Err(e)) => ToolResult::err(e),
+            Err(e) => ToolResult::err(format!("目录读取任务异常: {}", e)),
         }
-
-        items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-        let total = items.len();
-        let truncated = total > max_entries;
-        let entries: Vec<Value> = items.into_iter().take(max_entries).map(|x| x.2).collect();
-
-        ToolResult::success(json!({
-            "path": rel_dir,
-            "total": total,
-            "truncated": truncated,
-            "entries": entries,
-        }))
     }
 }
 
@@ -345,57 +351,83 @@ impl AgentTool for LocalReadTool {
             .and_then(|v| v.as_u64())
             .map(|n| n.max(1) as usize);
 
-        let (rel_path, full_path) = match self.sandbox.resolve_existing(raw_path, false) {
-            Ok(v) => v,
-            Err(e) => return ToolResult::err(e),
-        };
-        if full_path.is_dir() {
-            return ToolResult::err(format!("路径是目录而非文件: {}", rel_path));
-        }
+        let sandbox = self.sandbox.clone();
+        let raw_path_owned = raw_path.to_string();
+        match tokio::task::spawn_blocking(move || {
+            use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 
-        let bytes = match fs::read(&full_path) {
-            Ok(b) => b,
-            Err(e) => return ToolResult::err(format!("读取文件失败 [{}]: {}", rel_path, e)),
-        };
+            let (rel_path, full_path) = sandbox.resolve_existing(&raw_path_owned, false)?;
+            if full_path.is_dir() {
+                return Err(format!("路径是目录而非文件: {}", rel_path));
+            }
 
-        let probe_len = bytes.len().min(8192);
-        if bytes[..probe_len].contains(&0) {
-            return ToolResult::err(format!("检测到二进制文件，不支持文本读取: {}", rel_path));
-        }
+            let mut file = fs::File::open(&full_path)
+                .map_err(|e| format!("读取文件失败 [{}]: {}", rel_path, e))?;
+            let mut probe = [0u8; 8192];
+            let probe_n = file
+                .read(&mut probe)
+                .map_err(|e| format!("读取文件失败 [{}]: {}", rel_path, e))?;
+            if probe[..probe_n].contains(&0) {
+                return Err(format!("检测到二进制文件，不支持文本读取: {}", rel_path));
+            }
+            file.seek(SeekFrom::Start(0))
+                .map_err(|e| format!("重置文件游标失败 [{}]: {}", rel_path, e))?;
 
-        let text = String::from_utf8_lossy(&bytes);
-        let all_lines: Vec<&str> = text.lines().collect();
-        let total_lines = all_lines.len();
+            let from = start_line.unwrap_or(1);
+            let mut reader = BufReader::new(file);
+            let mut raw_buf = Vec::new();
+            let mut line_no = 0usize;
+            let mut out_lines = Vec::new();
+            let mut acc_bytes = 0usize;
+            let mut truncated = false;
+            let mut actual_end = from.saturating_sub(1);
 
-        let from = start_line.unwrap_or(1).min(total_lines.max(1));
-        let to = end_line.unwrap_or(total_lines).min(total_lines);
-
-        let mut out_lines = Vec::new();
-        let mut acc_bytes = 0usize;
-        let mut truncated = false;
-        let mut actual_end = from.saturating_sub(1);
-
-        if total_lines > 0 && from <= to {
-            for idx in from..=to {
-                let formatted = format!("{}: {}", idx, all_lines[idx - 1]);
+            loop {
+                raw_buf.clear();
+                let n = reader
+                    .read_until(b'\n', &mut raw_buf)
+                    .map_err(|e| format!("读取文件失败 [{}]: {}", rel_path, e))?;
+                if n == 0 {
+                    break;
+                }
+                line_no += 1;
+                if let Some(to) = end_line {
+                    if line_no > to {
+                        break;
+                    }
+                }
+                if line_no < from {
+                    continue;
+                }
+                while matches!(raw_buf.last(), Some(b'\n' | b'\r')) {
+                    raw_buf.pop();
+                }
+                let line_str = String::from_utf8_lossy(&raw_buf);
+                let formatted = format!("{}: {}", line_no, line_str);
                 if acc_bytes + formatted.len() + 1 > MAX_READ_BYTES {
                     truncated = true;
                     break;
                 }
                 acc_bytes += formatted.len() + 1;
-                actual_end = idx;
+                actual_end = line_no;
                 out_lines.push(formatted);
             }
-        }
 
-        ToolResult::success(json!({
-            "path": rel_path,
-            "totalLines": total_lines,
-            "startLine": if total_lines == 0 { 0 } else { from },
-            "endLine": actual_end,
-            "truncated": truncated,
-            "content": out_lines.join("\n"),
-        }))
+            Ok(json!({
+                "path": rel_path,
+                "totalLines": line_no,
+                "startLine": if line_no == 0 { 0 } else { from.min(line_no) },
+                "endLine": actual_end,
+                "truncated": truncated,
+                "content": out_lines.join("\n"),
+            }))
+        })
+        .await
+        {
+            Ok(Ok(val)) => ToolResult::success(val),
+            Ok(Err(e)) => ToolResult::err(e),
+            Err(e) => ToolResult::err(format!("文件读取任务异常: {}", e)),
+        }
     }
 }
 
@@ -465,103 +497,110 @@ impl AgentTool for LocalTreeTool {
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
 
-        let (rel_root, full_root) = match self.sandbox.resolve_existing(raw_path, true) {
-            Ok(v) => v,
-            Err(e) => return ToolResult::err(e),
-        };
-        if !full_root.is_dir() {
-            return ToolResult::err(format!("路径不是目录: {}", rel_root));
-        }
-
-        let mut lines = vec![format!("{}/", rel_root)];
-        let mut shown = 0usize;
-        let mut truncated = false;
-
-        fn walk(
-            dir: &Path,
-            prefix: &str,
-            depth: usize,
-            max_depth: usize,
-            max_entries: usize,
-            include_ignored: bool,
-            lines: &mut Vec<String>,
-            shown: &mut usize,
-            truncated: &mut bool,
-        ) {
-            if depth > max_depth || *truncated {
-                return;
+        let sandbox = self.sandbox.clone();
+        let raw_path_owned = raw_path.to_string();
+        match tokio::task::spawn_blocking(move || {
+            let (rel_root, full_root) = sandbox.resolve_existing(&raw_path_owned, true)?;
+            if !full_root.is_dir() {
+                return Err(format!("路径不是目录: {}", rel_root));
             }
-            let Ok(rd) = fs::read_dir(dir) else {
-                return;
-            };
-            let mut entries: Vec<(bool, String, PathBuf)> = Vec::new();
-            for entry in rd.flatten() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                let Ok(ft) = entry.file_type() else {
-                    continue;
-                };
-                if ft.is_symlink() {
-                    continue;
-                }
-                let is_dir = ft.is_dir();
-                if is_dir && !include_ignored && IGNORED_TREE_DIRS.contains(&name.as_str()) {
-                    continue;
-                }
-                entries.push((is_dir, name, entry.path()));
-            }
-            entries.sort_by(|a, b| {
-                b.0.cmp(&a.0)
-                    .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
-            });
 
-            let len = entries.len();
-            for (idx, (is_dir, name, path)) in entries.into_iter().enumerate() {
-                if *shown >= max_entries {
-                    *truncated = true;
+            let mut lines = vec![format!("{}/", rel_root)];
+            let mut shown = 0usize;
+            let mut truncated = false;
+
+            fn walk(
+                dir: &Path,
+                prefix: &str,
+                depth: usize,
+                max_depth: usize,
+                max_entries: usize,
+                include_ignored: bool,
+                lines: &mut Vec<String>,
+                shown: &mut usize,
+                truncated: &mut bool,
+            ) {
+                if depth > max_depth || *truncated {
                     return;
                 }
-                let is_last = idx + 1 == len;
-                let branch = if is_last { "└── " } else { "├── " };
-                let suffix = if is_dir { "/" } else { "" };
-                lines.push(format!("{}{}{}{}", prefix, branch, name, suffix));
-                *shown += 1;
+                let Ok(rd) = fs::read_dir(dir) else {
+                    return;
+                };
+                let mut entries: Vec<(bool, String, PathBuf)> = Vec::new();
+                for entry in rd.flatten() {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    let Ok(ft) = entry.file_type() else {
+                        continue;
+                    };
+                    if ft.is_symlink() {
+                        continue;
+                    }
+                    let is_dir = ft.is_dir();
+                    if is_dir && !include_ignored && IGNORED_TREE_DIRS.contains(&name.as_str()) {
+                        continue;
+                    }
+                    entries.push((is_dir, name, entry.path()));
+                }
+                entries.sort_by(|a, b| {
+                    b.0.cmp(&a.0)
+                        .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
+                });
 
-                if is_dir && depth < max_depth {
-                    let child_prefix =
-                        format!("{}{}", prefix, if is_last { "    " } else { "│   " });
-                    walk(
-                        &path,
-                        &child_prefix,
-                        depth + 1,
-                        max_depth,
-                        max_entries,
-                        include_ignored,
-                        lines,
-                        shown,
-                        truncated,
-                    );
+                let len = entries.len();
+                for (idx, (is_dir, name, path)) in entries.into_iter().enumerate() {
+                    if *shown >= max_entries {
+                        *truncated = true;
+                        return;
+                    }
+                    let is_last = idx + 1 == len;
+                    let branch = if is_last { "└── " } else { "├── " };
+                    let suffix = if is_dir { "/" } else { "" };
+                    lines.push(format!("{}{}{}{}", prefix, branch, name, suffix));
+                    *shown += 1;
+
+                    if is_dir && depth < max_depth {
+                        let child_prefix =
+                            format!("{}{}", prefix, if is_last { "    " } else { "│   " });
+                        walk(
+                            &path,
+                            &child_prefix,
+                            depth + 1,
+                            max_depth,
+                            max_entries,
+                            include_ignored,
+                            lines,
+                            shown,
+                            truncated,
+                        );
+                    }
                 }
             }
+
+            walk(
+                &full_root,
+                "",
+                1,
+                max_depth,
+                max_entries,
+                include_ignored,
+                &mut lines,
+                &mut shown,
+                &mut truncated,
+            );
+
+            Ok(json!({
+                "root": rel_root,
+                "shownEntries": shown,
+                "truncated": truncated,
+                "tree": lines.join("\n"),
+            }))
+        })
+        .await
+        {
+            Ok(Ok(val)) => ToolResult::success(val),
+            Ok(Err(e)) => ToolResult::err(e),
+            Err(e) => ToolResult::err(format!("目录树遍历异常: {}", e)),
         }
-
-        walk(
-            &full_root,
-            "",
-            1,
-            max_depth,
-            max_entries,
-            include_ignored,
-            &mut lines,
-            &mut shown,
-            &mut truncated,
-        );
-
-        ToolResult::success(json!({
-            "root": rel_root,
-            "shownEntries": shown,
-            "truncated": truncated,
-            "tree": lines.join("\n"),
-        }))
     }
 }
 
@@ -674,18 +713,29 @@ impl AgentTool for LocalWriteTool {
             return ToolResult::err(deny_err);
         }
 
-        let final_bytes: Vec<u8> = if mode == "append" && existed {
-            let mut existing = match fs::read(&full_path) {
-                Ok(b) => b,
-                Err(e) => return ToolResult::err(format!("读取原文件以追加失败: {}", e)),
-            };
-            existing.extend_from_slice(content.as_bytes());
-            existing
-        } else {
-            content.as_bytes().to_vec()
-        };
-
-        if let Err(e) = storage::write_file_atomic(&full_path, &final_bytes) {
+        let content_owned = content.to_string();
+        let mode_owned = mode.clone();
+        let full_path_owned = full_path.clone();
+        if let Err(e) = match tokio::task::spawn_blocking(move || -> Result<(), String> {
+            use std::io::Write;
+            if mode_owned == "append" && existed {
+                let mut f = fs::OpenOptions::new()
+                    .append(true)
+                    .open(&full_path_owned)
+                    .map_err(|e| format!("打开原文件以追加失败: {}", e))?;
+                f.write_all(content_owned.as_bytes())
+                    .map_err(|e| format!("追加写入失败: {}", e))?;
+                f.flush().map_err(|e| format!("刷新写入失败: {}", e))?;
+                Ok(())
+            } else {
+                storage::write_file_atomic(&full_path_owned, content_owned.as_bytes())
+            }
+        })
+        .await
+        {
+            Ok(res) => res,
+            Err(e) => Err(format!("写入任务异常: {}", e)),
+        } {
             return ToolResult::err(e);
         }
 

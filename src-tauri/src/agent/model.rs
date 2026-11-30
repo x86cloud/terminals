@@ -3,7 +3,23 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 use std::time::Duration;
+
+static LLM_HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+
+fn shared_llm_client() -> Result<&'static reqwest::Client, String> {
+    if let Some(c) = LLM_HTTP_CLIENT.get() {
+        return Ok(c);
+    }
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(20))
+        .pool_idle_timeout(Duration::from_secs(90))
+        .tcp_keepalive(Duration::from_secs(30))
+        .build()
+        .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
+    Ok(LLM_HTTP_CLIENT.get_or_init(|| client))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -212,11 +228,123 @@ fn build_chat_completions_url(base_url: &str) -> String {
 }
 
 fn normalize_chunk_delta<'a>(accumulated: &str, chunk: &'a str) -> &'a str {
-    if !accumulated.is_empty() && chunk.len() > accumulated.len() && chunk.starts_with(accumulated)
+    if !accumulated.is_empty()
+        && chunk.len() > accumulated.len()
+        && chunk.as_bytes().starts_with(accumulated.as_bytes())
     {
         &chunk[accumulated.len()..]
     } else {
         chunk
+    }
+}
+
+/// Returns the byte length of the longest trailing prefix of `s` that is a proper prefix of `tag`.
+fn trailing_partial_tag_len(s: &str, tag: &str) -> usize {
+    let max_check = (tag.len() - 1).min(s.len());
+    for len in (1..=max_check).rev() {
+        let start = s.len() - len;
+        if s.is_char_boundary(start) && tag.starts_with(&s[start..]) {
+            return len;
+        }
+    }
+    0
+}
+
+fn process_think_tags<FChunk, FReasoning>(
+    tag_buf: &mut String,
+    in_think_tag: &mut bool,
+    turn_content: &mut String,
+    turn_reasoning: &mut String,
+    stream_reasoning_acc: &mut String,
+    on_chunk: &mut FChunk,
+    on_reasoning: &mut FReasoning,
+    flush_all: bool,
+) where
+    FChunk: FnMut(&str),
+    FReasoning: FnMut(&str),
+{
+    loop {
+        if tag_buf.is_empty() {
+            break;
+        }
+        if *in_think_tag {
+            if let Some(end_pos) = tag_buf.find("</think>") {
+                let think_part = &tag_buf[..end_pos];
+                if !think_part.is_empty() {
+                    turn_reasoning.push_str(think_part);
+                    stream_reasoning_acc.push_str(think_part);
+                    on_reasoning(think_part);
+                }
+                *in_think_tag = false;
+                tag_buf.drain(..end_pos + "</think>".len());
+                continue;
+            }
+            let keep = if flush_all {
+                0
+            } else {
+                trailing_partial_tag_len(tag_buf, "</think>")
+            };
+            let emit_len = tag_buf.len() - keep;
+            if emit_len > 0 {
+                let part = &tag_buf[..emit_len];
+                turn_reasoning.push_str(part);
+                stream_reasoning_acc.push_str(part);
+                on_reasoning(part);
+                tag_buf.drain(..emit_len);
+            }
+            break;
+        } else {
+            if let Some(start_pos) = tag_buf.find("<think>") {
+                let before = &tag_buf[..start_pos];
+                if !before.is_empty() {
+                    turn_content.push_str(before);
+                    on_chunk(before);
+                }
+                *in_think_tag = true;
+                tag_buf.drain(..start_pos + "<think>".len());
+                continue;
+            }
+            let keep = if flush_all {
+                0
+            } else {
+                trailing_partial_tag_len(tag_buf, "<think>")
+            };
+            let emit_len = tag_buf.len() - keep;
+            if emit_len > 0 {
+                let part = &tag_buf[..emit_len];
+                turn_content.push_str(part);
+                on_chunk(part);
+                tag_buf.drain(..emit_len);
+            }
+            break;
+        }
+    }
+}
+
+fn decode_utf8_stream_chunk(raw_buf: &mut Vec<u8>, out: &mut String) {
+    loop {
+        match std::str::from_utf8(raw_buf) {
+            Ok(s) => {
+                out.push_str(s);
+                raw_buf.clear();
+                break;
+            }
+            Err(e) => {
+                let valid = e.valid_up_to();
+                if valid > 0 {
+                    if let Ok(s) = std::str::from_utf8(&raw_buf[..valid]) {
+                        out.push_str(s);
+                    }
+                }
+                if let Some(err_len) = e.error_len() {
+                    out.push('\u{FFFD}');
+                    raw_buf.drain(..valid + err_len);
+                } else {
+                    raw_buf.drain(..valid);
+                    break;
+                }
+            }
+        }
     }
 }
 
@@ -262,10 +390,7 @@ where
         }
     }
 
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(20))
-        .build()
-        .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
+    let client = shared_llm_client()?;
 
     let mut req = client
         .post(&endpoint)
@@ -277,7 +402,7 @@ where
     }
 
     let resp = tokio::select! {
-        _ = cancel.notify.notified() => {
+        _ = cancel.cancelled() => {
             return Err("用户手动停止了推导".to_string());
         }
         res = req.json(&body).send() => {
@@ -292,36 +417,59 @@ where
     }
 
     let mut stream = resp.bytes_stream();
+    let mut raw_byte_buf: Vec<u8> = Vec::new();
     let mut line_buf = String::new();
+    let mut line_cursor: usize = 0;
+    let mut tag_buf = String::new();
     let mut turn_content = String::new();
     let mut turn_reasoning = String::new();
     let mut stream_content_acc = String::new();
     let mut stream_reasoning_acc = String::new();
     let mut tool_calls_map: BTreeMap<usize, ToolCallItem> = BTreeMap::new();
+    let mut done_received = false;
+
+    const CHUNK_TIMEOUT: Duration = Duration::from_secs(90);
 
     loop {
         if cancel.is_cancelled() {
             return Err("用户手动停止了推导".to_string());
         }
         let item = tokio::select! {
-            _ = cancel.notify.notified() => {
+            _ = cancel.cancelled() => {
                 return Err("用户手动停止了推导".to_string());
             }
-            next = stream.next() => {
+            next = tokio::time::timeout(CHUNK_TIMEOUT, stream.next()) => {
                 match next {
-                    Some(v) => v,
-                    None => break,
+                    Ok(Some(v)) => Some(v),
+                    Ok(None) => None,
+                    Err(_) => return Err("大模型流式响应超时（90秒无新数据）".to_string()),
                 }
             }
         };
 
-        let bytes = item.map_err(|e| format!("读取大模型流式响应异常: {}", e))?;
-        let chunk_str = String::from_utf8_lossy(&bytes);
-        line_buf.push_str(&chunk_str);
+        match item {
+            Some(Ok(bytes)) => {
+                raw_byte_buf.extend_from_slice(&bytes);
+                decode_utf8_stream_chunk(&mut raw_byte_buf, &mut line_buf);
+            }
+            Some(Err(e)) => return Err(format!("读取大模型流式响应异常: {}", e)),
+            None => {
+                if !raw_byte_buf.is_empty() {
+                    let tail = String::from_utf8_lossy(&raw_byte_buf);
+                    line_buf.push_str(&tail);
+                    raw_byte_buf.clear();
+                }
+                if line_cursor < line_buf.len() && !line_buf.ends_with('\n') {
+                    line_buf.push('\n');
+                }
+                done_received = true;
+            }
+        }
 
-        while let Some(newline_idx) = line_buf.find('\n') {
-            let raw_line = line_buf[..newline_idx].trim().to_string();
-            line_buf.drain(..=newline_idx);
+        while let Some(rel_idx) = line_buf[line_cursor..].find('\n') {
+            let line_end = line_cursor + rel_idx;
+            let raw_line = line_buf[line_cursor..line_end].trim().to_string();
+            line_cursor = line_end + 1;
 
             if raw_line.is_empty() || !raw_line.starts_with("data:") {
                 continue;
@@ -329,6 +477,7 @@ where
 
             let data_str = raw_line["data:".len()..].trim();
             if data_str == "[DONE]" {
+                done_received = true;
                 break;
             }
 
@@ -356,7 +505,8 @@ where
                 .unwrap_or("");
 
             if !reasoning_raw.is_empty() {
-                let delta_r = normalize_chunk_delta(&stream_reasoning_acc, reasoning_raw).to_string();
+                let delta_r =
+                    normalize_chunk_delta(&stream_reasoning_acc, reasoning_raw).to_string();
                 stream_reasoning_acc.push_str(&delta_r);
                 if !delta_r.is_empty() {
                     turn_reasoning.push_str(&delta_r);
@@ -364,50 +514,27 @@ where
                 }
             }
 
-            // 2. Extract content & handle <think>...</think> tags
+            // 2. Extract content & handle <think>...</think> tags across chunk boundaries
             let content_raw = delta
                 .get("content")
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
 
             if !content_raw.is_empty() {
-                let mut text = normalize_chunk_delta(&stream_content_acc, content_raw).to_string();
+                let text = normalize_chunk_delta(&stream_content_acc, content_raw).to_string();
                 stream_content_acc.push_str(&text);
-
                 if !text.is_empty() {
-                    if let Some(pos) = text.find("<think>") {
-                        let before = &text[..pos];
-                        if !before.is_empty() {
-                            turn_content.push_str(before);
-                            on_chunk(before);
-                        }
-                        *in_think_tag = true;
-                        text = text[pos + "<think>".len()..].to_string();
-                    }
-
-                    if *in_think_tag {
-                        if let Some(end_pos) = text.find("</think>") {
-                            let think_part = &text[..end_pos];
-                            if !think_part.is_empty() {
-                                turn_reasoning.push_str(think_part);
-                                stream_reasoning_acc.push_str(think_part);
-                                on_reasoning(think_part);
-                            }
-                            *in_think_tag = false;
-                            let after = &text[end_pos + "</think>".len()..];
-                            if !after.is_empty() {
-                                turn_content.push_str(after);
-                                on_chunk(after);
-                            }
-                        } else if !text.is_empty() {
-                            turn_reasoning.push_str(&text);
-                            stream_reasoning_acc.push_str(&text);
-                            on_reasoning(&text);
-                        }
-                    } else if !text.is_empty() {
-                        turn_content.push_str(&text);
-                        on_chunk(&text);
-                    }
+                    tag_buf.push_str(&text);
+                    process_think_tags(
+                        &mut tag_buf,
+                        in_think_tag,
+                        &mut turn_content,
+                        &mut turn_reasoning,
+                        &mut stream_reasoning_acc,
+                        &mut on_chunk,
+                        &mut on_reasoning,
+                        false,
+                    );
                 }
             }
 
@@ -437,6 +564,31 @@ where
                 }
             }
         }
+
+        if line_cursor == line_buf.len() {
+            line_buf.clear();
+            line_cursor = 0;
+        } else if line_cursor > 4096 {
+            line_buf.drain(..line_cursor);
+            line_cursor = 0;
+        }
+
+        if done_received {
+            break;
+        }
+    }
+
+    if !tag_buf.is_empty() {
+        process_think_tags(
+            &mut tag_buf,
+            in_think_tag,
+            &mut turn_content,
+            &mut turn_reasoning,
+            &mut stream_reasoning_acc,
+            &mut on_chunk,
+            &mut on_reasoning,
+            true,
+        );
     }
 
     let mut collected_tool_calls = Vec::new();

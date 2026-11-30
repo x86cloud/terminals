@@ -150,7 +150,7 @@ export default function RedisCliDrawer({ session, currentDb, runRaw }: Props) {
                     <Terminal size={14} style={{ color: 'var(--accent)' }} />
                     <span>{t('cli.nativeTitle', 'Redis 原生命令行 (CLI)')}</span>
                     <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>
-                        [127.0.0.1:{session.port || 6379} / DB {currentDb}]
+                        [{session.host || '127.0.0.1'}:{session.port || 6379} / DB {currentDb}]
                     </span>
                     {!expanded && logs.length > 0 && (
                         <span style={{ fontSize: 11, color: 'var(--text-dim)', marginLeft: 8 }}>

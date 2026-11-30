@@ -37,9 +37,25 @@ interface Props {
     serverId: string
     currentNamespace: string
     initialSearchKw?: string
+    refreshSignal?: number
 }
 
-export default function PodsTab({ serverId, currentNamespace, initialSearchKw }: Props) {
+const DEFAULT_POD_TEMPLATE = (namespace: string) => `apiVersion: v1
+kind: Pod
+metadata:
+  name: sample-pod
+  namespace: ${namespace && namespace !== '_all' ? namespace : 'default'}
+  labels:
+    app: sample-pod
+spec:
+  containers:
+  - name: main
+    image: nginx:alpine
+    ports:
+    - containerPort: 80
+`
+
+export default function PodsTab({ serverId, currentNamespace, initialSearchKw, refreshSignal = 0 }: Props) {
     const { t } = useTranslation(['k8s', 'common', 'docker'])
     const { message } = App.useApp()
     const [pods, setPods] = useState<K8sPodInfo[]>([])
@@ -65,6 +81,8 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw }:
     const [logsContent, setLogsContent] = useState('')
     const [logsLoading, setLogsLoading] = useState(false)
     const logScrollRef = useRef<HTMLDivElement>(null)
+    const reqSeqRef = useRef(0)
+    const logSeqRef = useRef(0)
 
     // YAML 模态框 (查看/编辑/新建)
     const [yamlModalOpen, setYamlModalOpen] = useState(false)
@@ -89,36 +107,39 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw }:
     }
 
     const fetchPods = useCallback(async () => {
+        const seq = ++reqSeqRef.current
         setLoading(true)
         try {
             const list = await API.k8sListPods(serverId, currentNamespace)
+            if (seq !== reqSeqRef.current) return
             setPods(list || [])
         } catch (err: unknown) {
+            if (seq !== reqSeqRef.current) return
             message.error(t('pods.fetchFail', { defaultValue: '获取 Pod 列表失败: {{error}}', error: errorMessage(err) }))
         } finally {
-            setLoading(false)
+            if (seq === reqSeqRef.current) {
+                setLoading(false)
+            }
         }
-    }, [serverId, currentNamespace, t])
+    }, [serverId, currentNamespace, message, t])
 
     useEffect(() => {
-        let active = true
-        setLoading(true)
-        API.k8sListPods(serverId, currentNamespace)
-            .then((list) => {
-                if (active) setPods(list || [])
-            })
-            .catch((err: unknown) => {
-                if (active) message.error(t('pods.fetchFail', { defaultValue: '获取 Pod 列表失败: {{error}}', error: errorMessage(err) }))
-            })
-            .finally(() => {
-                if (active) setLoading(false)
-            })
-        return () => {
-            active = false
-        }
-    }, [serverId, currentNamespace, t])
+        void fetchPods()
+    }, [fetchPods])
 
-    const fetchLogs = async (pod: K8sPodInfo, container?: string) => {
+    useEffect(() => {
+        if (refreshSignal > 0) {
+            void fetchPods()
+        }
+    }, [refreshSignal, fetchPods])
+
+    const fetchLogs = async (
+        pod: K8sPodInfo,
+        container?: string,
+        nextTail: number = logsTail,
+        nextTimestamps: boolean = logsTimestamps
+    ) => {
+        const seq = ++logSeqRef.current
         setLogsLoading(true)
         try {
             const cName = container || pod.containers?.[0]?.name || ''
@@ -127,17 +148,29 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw }:
                 pod.namespace,
                 pod.name,
                 cName,
-                logsTail,
-                logsTimestamps
+                nextTail,
+                nextTimestamps
             )
+            if (seq !== logSeqRef.current) return
             setLogsContent(text || t('docker:containers.noLogs', { defaultValue: '（暂无容器日志输出）' }))
         } catch (err: any) {
+            if (seq !== logSeqRef.current) return
             message.error(t('pods.fetchLogsFail', { defaultValue: '获取日志失败: {{error}}', error: err.message || String(err) }))
             setLogsContent(`${t('common:error', { defaultValue: '错误' })}: ${err.message || String(err)}`)
         } finally {
-            setLogsLoading(false)
+            if (seq === logSeqRef.current) {
+                setLogsLoading(false)
+            }
         }
     }
+
+    useEffect(() => {
+        if (!logsDrawerOpen || logsLoading) return
+        const el = logScrollRef.current
+        if (el) {
+            el.scrollTop = el.scrollHeight
+        }
+    }, [logsDrawerOpen, logsLoading, logsContent])
 
     const openLogsDrawer = (pod: K8sPodInfo, containerName?: string) => {
         setActivePod(pod)
@@ -593,7 +626,7 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw }:
                             value={logsTail}
                             onChange={(tVal) => {
                                 setLogsTail(tVal)
-                                if (activePod) fetchLogs(activePod, selectedContainer)
+                                if (activePod) void fetchLogs(activePod, selectedContainer, tVal, logsTimestamps)
                             }}
                             style={{ width: 110 }}
                             options={[
@@ -610,7 +643,7 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw }:
                                 checked={logsTimestamps}
                                 onChange={(checked) => {
                                     setLogsTimestamps(checked)
-                                    if (activePod) fetchLogs(activePod, selectedContainer)
+                                    if (activePod) void fetchLogs(activePod, selectedContainer, logsTail, checked)
                                 }}
                             />
                             <span style={{ fontSize: 12 }}>{t('pods.timestamps', { defaultValue: '时间戳' })}</span>
@@ -662,9 +695,10 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw }:
                 }}
                 serverId={serverId}
                 kind="Pod"
-                namespace={yamlTarget?.namespace || 'default'}
+                namespace={yamlTarget?.namespace || (currentNamespace !== '_all' ? currentNamespace : 'default')}
                 name={yamlTarget?.name || ''}
                 mode={yamlMode}
+                initialYaml={yamlMode === 'create' ? DEFAULT_POD_TEMPLATE(currentNamespace) : undefined}
                 onSuccess={fetchPods}
             />
 

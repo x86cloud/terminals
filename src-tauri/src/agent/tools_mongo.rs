@@ -316,6 +316,10 @@ impl AgentTool for MongoQueryTool {
             return ToolResult::err(e);
         }
 
+        if ctx.cancel.is_cancelled() {
+            return ToolResult::err("MongoDB 操作已取消");
+        }
+
         let entry = match self.mongo.must_mongo(&self.server_id).await {
             Ok(e) => e,
             Err(e) => return ToolResult::err(e),
@@ -324,7 +328,7 @@ impl AgentTool for MongoQueryTool {
         let coll = db.collection::<Document>(&coll_name);
         let started = Instant::now();
 
-        let res: Result<Value, String> = async {
+        let op_fut = async {
             match op.as_str() {
                 "find" => {
                     let filter = parse_json_doc(filter_str.unwrap_or("{}"))?;
@@ -498,8 +502,15 @@ impl AgentTool for MongoQueryTool {
                 }
                 other => Err(format!("Unsupported operation: {}", other)),
             }
-        }
-        .await;
+        };
+
+        let res: Result<Value, String> = tokio::select! {
+            _ = ctx.cancel.cancelled() => Err("MongoDB 操作已取消".to_string()),
+            r = tokio::time::timeout(std::time::Duration::from_secs(30), op_fut) => match r {
+                Ok(inner) => inner,
+                Err(_) => Err("MongoDB operation timed out after 30s".to_string()),
+            },
+        };
 
         entry.track(started, res.is_err());
         let _ = normalize_bson_value;

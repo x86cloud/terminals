@@ -24,6 +24,7 @@ interface Props {
 type StreamStatus = 'idle' | 'connecting' | 'streaming' | 'closed' | 'error'
 
 const MAX_LOG_LINES = 10000
+const DISPLAY_WINDOW_LINES = 1500
 const ANSI_RE = /\x1b\[[0-9;]*[a-zA-Z]/g
 
 export default function ContainerLogsDrawer({
@@ -49,13 +50,33 @@ export default function ContainerLogsDrawer({
     const activeStreamIdRef = useRef<string | null>(null)
     const unsubsRef = useRef<Array<() => void>>([])
     const remainderRef = useRef<string>('')
+    const pendingLinesRef = useRef<string[]>([])
+    const rafRef = useRef<number | null>(null)
     const preRef = useRef<HTMLPreElement>(null)
     const autoScrollRef = useRef<boolean>(autoScroll)
     autoScrollRef.current = autoScroll
 
+    const flushPendingLines = useCallback(() => {
+        rafRef.current = null
+        const batch = pendingLinesRef.current
+        if (batch.length === 0) return
+        pendingLinesRef.current = []
+        setLines((prev) => {
+            const next = prev.concat(batch)
+            return next.length > MAX_LOG_LINES
+                ? next.slice(next.length - MAX_LOG_LINES)
+                : next
+        })
+    }, [])
+
     const stopActiveStream = useCallback(() => {
         unsubsRef.current.forEach((fn) => fn())
         unsubsRef.current = []
+        if (rafRef.current !== null) {
+            cancelAnimationFrame(rafRef.current)
+            rafRef.current = null
+        }
+        pendingLinesRef.current = []
         const prevId = activeStreamIdRef.current
         activeStreamIdRef.current = null
         remainderRef.current = ''
@@ -72,25 +93,24 @@ export default function ContainerLogsDrawer({
         remainderRef.current = parts.pop() || ''
         if (parts.length === 0) return
 
-        setLines((prev) => {
-            const next = prev.concat(parts)
-            return next.length > MAX_LOG_LINES
-                ? next.slice(next.length - MAX_LOG_LINES)
-                : next
-        })
-    }, [])
+        pendingLinesRef.current.push(...parts)
+        if (rafRef.current === null) {
+            rafRef.current = requestAnimationFrame(flushPendingLines)
+        }
+    }, [flushPendingLines])
 
     const flushRemainder = useCallback(() => {
         const rem = remainderRef.current
-        if (!rem) return
-        remainderRef.current = ''
-        setLines((prev) => {
-            const next = [...prev, rem]
-            return next.length > MAX_LOG_LINES
-                ? next.slice(next.length - MAX_LOG_LINES)
-                : next
-        })
-    }, [])
+        if (rem) {
+            remainderRef.current = ''
+            pendingLinesRef.current.push(rem)
+        }
+        if (rafRef.current !== null) {
+            cancelAnimationFrame(rafRef.current)
+            rafRef.current = null
+        }
+        flushPendingLines()
+    }, [flushPendingLines])
 
     const startStream = useCallback(async () => {
         stopActiveStream()
@@ -167,15 +187,21 @@ export default function ContainerLogsDrawer({
     }, [lines, searchKw])
 
     const displayText = useMemo(() => {
+        const windowed = filteredLines.length > DISPLAY_WINDOW_LINES
+            ? filteredLines.slice(filteredLines.length - DISPLAY_WINDOW_LINES)
+            : filteredLines
+        const truncatedNotice = filteredLines.length > DISPLAY_WINDOW_LINES
+            ? `... (${filteredLines.length - DISPLAY_WINDOW_LINES} earlier lines omitted in view; use search or download for full logs)\n`
+            : ''
         if (errorMsg) {
-            const prefix = filteredLines.length > 0 ? filteredLines.join('\n') + '\n\n' : ''
+            const prefix = windowed.length > 0 ? truncatedNotice + windowed.join('\n') + '\n\n' : ''
             return `${prefix}[Error] ${errorMsg}`
         }
-        if (filteredLines.length === 0) {
+        if (windowed.length === 0) {
             if (status === 'connecting') return t('containers.logsConnecting', { defaultValue: '正在连接日志流...' })
             return t('containers.noLogs', { defaultValue: '(暂无日志输出)' })
         }
-        return filteredLines.join('\n')
+        return truncatedNotice + windowed.join('\n')
     }, [filteredLines, errorMsg, status, t])
 
     useEffect(() => {

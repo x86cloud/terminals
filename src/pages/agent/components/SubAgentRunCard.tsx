@@ -7,12 +7,14 @@ import s from '../AgentPage.module.less'
 
 interface Props {
     item: Extract<TimelineItem, { kind: 'subagent_run' }>
+    active?: boolean
     onRespondApproval: (approvalId: string, decision: ApprovalDecision) => Promise<void>
     onRespondAskUser: (askId: string, answers: Record<string, any>) => Promise<void>
 }
 
 export default function SubAgentRunCard({
     item,
+    active = true,
     onRespondApproval,
     onRespondAskUser,
 }: Props) {
@@ -35,12 +37,14 @@ export default function SubAgentRunCard({
             }
             return
         }
+        if (!active) return
         const started = item.startedAt || Date.now()
+        setElapsedSec(Math.max(1, Math.round((Date.now() - started) / 1000)))
         const timer = window.setInterval(() => {
             setElapsedSec(Math.max(1, Math.round((Date.now() - started) / 1000)))
         }, 500)
         return () => window.clearInterval(timer)
-    }, [item.status, item.durationMs, item.startedAt])
+    }, [active, item.status, item.durationMs, item.startedAt])
 
     const displayName = item.name || item.agentId
     const secLabel =
@@ -84,6 +88,7 @@ export default function SubAgentRunCard({
                         <TimelineItemView
                             key={child.id}
                             item={child}
+                            active={active}
                             onRespondApproval={onRespondApproval}
                             onRespondAskUser={onRespondAskUser}
                         />

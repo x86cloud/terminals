@@ -46,10 +46,20 @@ impl ToolResult {
 
     pub fn to_observation_string(&self) -> String {
         let raw = if !self.ok {
-            format!(
-                "Error: {}",
-                self.error.as_deref().unwrap_or("工具执行失败")
-            )
+            let err_msg = self.error.as_deref().unwrap_or("工具执行失败");
+            if self.data.is_null() {
+                format!("Error: {}", err_msg)
+            } else if let Some(s) = self.data.as_str() {
+                if s.trim().is_empty() {
+                    format!("Error: {}", err_msg)
+                } else {
+                    format!("Error: {}\n{}", err_msg, s)
+                }
+            } else {
+                let data_str =
+                    serde_json::to_string(&self.data).unwrap_or_else(|_| format!("{}", self.data));
+                format!("Error: {}\n{}", err_msg, data_str)
+            }
         } else if let Some(s) = self.data.as_str() {
             s.to_string()
         } else if self.data.is_null() {

@@ -3,12 +3,14 @@ import { Input, InputNumber, Space, Switch, Collapse, Select } from 'antd'
 import { ShieldCheck, Workflow, Zap } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { BasicFields } from './BasicFields'
+import { SshTunnelFields } from './SshTunnelFields'
 import { ServerFormProps } from './types'
 
 export const PostgresForm: React.FC<ServerFormProps> = ({
     form,
     update,
     groups,
+    setError,
 }) => {
     const { t } = useTranslation(['server', 'common'])
 
@@ -105,36 +107,20 @@ export const PostgresForm: React.FC<ServerFormProps> = ({
                                     />
                                 </div>
                                 {form.postgresSSHEnabled && (
-                                    <>
-                                        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10 }}>
-                                            <div>
-                                                <div style={{ fontSize: 12, marginBottom: 4 }}>{t('server:mysql.bastionHost')}</div>
-                                                <Input
-                                                    placeholder="bastion.internal.net"
-                                                    value={form.postgresSSHHost || ''}
-                                                    onChange={(e) => update({ postgresSSHHost: e.target.value })}
-                                                />
-                                            </div>
-                                            <div>
-                                                <div style={{ fontSize: 12, marginBottom: 4 }}>{t('server:mysql.bastionPort')}</div>
-                                                <InputNumber
-                                                    min={1}
-                                                    max={65535}
-                                                    style={{ width: '100%' }}
-                                                    value={form.postgresSSHHostPort ?? 22}
-                                                    onChange={(v) => update({ postgresSSHHostPort: v ?? 22 })}
-                                                />
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <div style={{ fontSize: 12, marginBottom: 4 }}>{t('server:mysql.bastionUser')}</div>
-                                            <Input
-                                                placeholder="ec2-user / root"
-                                                value={form.postgresSSHUser || ''}
-                                                onChange={(e) => update({ postgresSSHUser: e.target.value })}
-                                            />
-                                        </div>
-                                    </>
+                                    <SshTunnelFields
+                                        form={form}
+                                        update={update}
+                                        setError={setError}
+                                        fields={{
+                                            host: 'postgresSSHHost',
+                                            port: 'postgresSSHHostPort',
+                                            user: 'postgresSSHUser',
+                                            authType: 'postgresSSHAuthType',
+                                            password: 'postgresSSHPassword',
+                                            keyPath: 'postgresSSHKeyPath',
+                                            passphrase: 'postgresSSHPassphrase',
+                                        }}
+                                    />
                                 )}
                             </Space>
                         ),

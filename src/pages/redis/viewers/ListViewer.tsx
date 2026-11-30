@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
 import { API } from '@/api'
 import { RedisSessionInfo, RedisValue } from '@/types'
-import { formatBytes } from '../redisTypes'
+import { formatBytes, quoteRedisArg } from '../redisTypes'
 import { copyText } from '@/utils'
 import s from './viewers.module.less'
 
@@ -117,8 +117,7 @@ export default function ListViewer({ session, selected, value, onReload, flash }
         setEditing(true)
         try {
             // LSET key index value
-            const escaped = editContent.replace(/"/g, '\\"')
-            const res = await API.redisRaw(session.id, `LSET "${selected}" ${editIndex} "${escaped}"`)
+            const res = await API.redisRaw(session.id, `LSET ${quoteRedisArg(selected)} ${editIndex} ${quoteRedisArg(editContent)}`)
             if (res && res.result && String(res.result).startsWith('ERR')) {
                 throw new Error(String(res.result))
             }
@@ -135,8 +134,7 @@ export default function ListViewer({ session, selected, value, onReload, flash }
     const handleDeleteItem = async (row: ListRow) => {
         try {
             // LREM key 1 value
-            const escaped = row.val.replace(/"/g, '\\"')
-            await API.redisRaw(session.id, `LREM "${selected}" 1 "${escaped}"`)
+            await API.redisRaw(session.id, `LREM ${quoteRedisArg(selected)} 1 ${quoteRedisArg(row.val)}`)
             message.success(t('viewers.list.itemDeleted'))
             onReload()
         } catch (e: any) {

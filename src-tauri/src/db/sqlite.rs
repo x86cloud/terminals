@@ -1,3 +1,4 @@
+use crate::db::utils::bytes_to_utf8_or_hex;
 use crate::storage;
 use crate::AppState;
 use rusqlite::types::ValueRef;
@@ -8,13 +9,8 @@ use std::fs;
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, State};
 
-struct SqliteConn {
-    conn: Connection,
-    path: String,
-}
-
 pub struct SqliteManager {
-    conns: Mutex<HashMap<String, Arc<Mutex<SqliteConn>>>>,
+    conns: Mutex<HashMap<String, (String, Arc<Mutex<Connection>>)>>,
 }
 
 impl Default for SqliteManager {
@@ -50,7 +46,7 @@ fn value_ref_to_json(v: ValueRef<'_>) -> Value {
         ValueRef::Integer(i) => json!(i),
         ValueRef::Real(f) => json!(f),
         ValueRef::Text(t) => Value::String(String::from_utf8_lossy(t).to_string()),
-        ValueRef::Blob(b) => Value::String(String::from_utf8_lossy(b).to_string()),
+        ValueRef::Blob(b) => Value::String(bytes_to_utf8_or_hex(b)),
     }
 }
 
@@ -60,7 +56,7 @@ fn value_ref_to_string(v: ValueRef<'_>) -> String {
         ValueRef::Integer(i) => i.to_string(),
         ValueRef::Real(f) => f.to_string(),
         ValueRef::Text(t) => String::from_utf8_lossy(t).to_string(),
-        ValueRef::Blob(b) => String::from_utf8_lossy(b).to_string(),
+        ValueRef::Blob(b) => bytes_to_utf8_or_hex(b),
     }
 }
 
@@ -102,21 +98,26 @@ impl SqliteManager {
         conn.query_row("PRAGMA schema_version;", [], |_| Ok(()))
             .map_err(|e| format!("连接 SQLite 失败（文件可能已损坏或非 SQLite 格式）: {}", e))?;
 
-        let sc = Arc::new(Mutex::new(SqliteConn {
-            conn,
-            path: trimmed_path.to_string(),
-        }));
+        let sc = Arc::new(Mutex::new(conn));
 
         let mut guard = self.conns.lock().map_err(|e| e.to_string())?;
-        guard.insert(id.to_string(), sc);
+        guard.insert(id.to_string(), (trimmed_path.to_string(), sc));
         Ok(())
     }
 
-    fn get(&self, id: &str) -> Result<Arc<Mutex<SqliteConn>>, String> {
+    fn get(&self, id: &str) -> Result<Arc<Mutex<Connection>>, String> {
         let guard = self.conns.lock().map_err(|e| e.to_string())?;
         guard
             .get(id)
-            .cloned()
+            .map(|(_, conn)| conn.clone())
+            .ok_or_else(|| "SQLite 连接不存在或已断开，请重新打开文件".to_string())
+    }
+
+    fn get_path(&self, id: &str) -> Result<String, String> {
+        let guard = self.conns.lock().map_err(|e| e.to_string())?;
+        guard
+            .get(id)
+            .map(|(path, _)| path.clone())
             .ok_or_else(|| "SQLite 连接不存在或已断开，请重新打开文件".to_string())
     }
 
@@ -137,16 +138,15 @@ impl SqliteManager {
             Ok(g) => g,
             Err(_) => return Vec::new(),
         };
-        let mut list = Vec::with_capacity(guard.len());
-        for (id, sc) in guard.iter() {
-            if let Ok(c) = sc.lock() {
-                list.push(json!({
+        guard
+            .iter()
+            .map(|(id, (path, _))| {
+                json!({
                     "id": id,
-                    "path": c.path,
-                }));
-            }
-        }
-        list
+                    "path": path,
+                })
+            })
+            .collect()
     }
 
     pub fn resolve_id(&self, id_or_path: &str) -> Result<String, String> {
@@ -156,14 +156,9 @@ impl SqliteManager {
             if guard.contains_key(trimmed) {
                 return Ok(trimmed.to_string());
             }
-            for (id, sc) in guard.iter() {
-                if id.eq_ignore_ascii_case(trimmed) {
+            for (id, (path, _)) in guard.iter() {
+                if id.eq_ignore_ascii_case(trimmed) || path.eq_ignore_ascii_case(trimmed) {
                     return Ok(id.clone());
-                }
-                if let Ok(c) = sc.lock() {
-                    if c.path.eq_ignore_ascii_case(trimmed) {
-                        return Ok(id.clone());
-                    }
                 }
             }
         }
@@ -182,10 +177,7 @@ impl SqliteManager {
         let sc = self.get(id)?;
         let guard = sc.lock().map_err(|e| e.to_string())?;
 
-        let mut stmt = guard
-            .conn
-            .prepare(sql_text)
-            .map_err(|e| e.to_string())?;
+        let mut stmt = guard.prepare(sql_text).map_err(|e| e.to_string())?;
 
         let cols: Vec<String> = stmt
             .column_names()
@@ -213,13 +205,10 @@ impl SqliteManager {
     }
 
     pub fn info(&self, id: &str) -> Result<Value, String> {
-        let sc = self.get(id)?;
-        let guard = sc.lock().map_err(|e| e.to_string())?;
-        let size = fs::metadata(&guard.path)
-            .map(|m| m.len() as i64)
-            .unwrap_or(0);
+        let path = self.get_path(id)?;
+        let size = fs::metadata(&path).map(|m| m.len() as i64).unwrap_or(0);
         Ok(json!({
-            "path": guard.path,
+            "path": path,
             "size": size,
         }))
     }
@@ -228,7 +217,6 @@ impl SqliteManager {
         let sc = self.get(id)?;
         let guard = sc.lock().map_err(|e| e.to_string())?;
         let mut stmt = guard
-            .conn
             .prepare(
                 "SELECT name, type FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name",
             )
@@ -251,7 +239,7 @@ impl SqliteManager {
         let sc = self.get(id)?;
         let guard = sc.lock().map_err(|e| e.to_string())?;
         let sql = format!("PRAGMA table_info({})", quote_sqlite_ident(table));
-        let mut stmt = guard.conn.prepare(&sql).map_err(|e| e.to_string())?;
+        let mut stmt = guard.prepare(&sql).map_err(|e| e.to_string())?;
         let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
         let mut list = Vec::new();
 
@@ -319,7 +307,7 @@ impl SqliteManager {
         let sc = self.get(id)?;
         let guard = sc.lock().map_err(|e| e.to_string())?;
         let sql = format!("PRAGMA index_list({})", quote_sqlite_ident(table));
-        let mut stmt = guard.conn.prepare(&sql).map_err(|e| e.to_string())?;
+        let mut stmt = guard.prepare(&sql).map_err(|e| e.to_string())?;
         let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
         let mut list = Vec::new();
 
@@ -350,7 +338,7 @@ impl SqliteManager {
             let sc = self.get(id)?;
             let is_query_pragma = {
                 let guard = sc.lock().map_err(|e| e.to_string())?;
-                let has_cols = match guard.conn.prepare(trimmed) {
+                let has_cols = match guard.prepare(trimmed) {
                     Ok(stmt) => stmt.column_count() > 0,
                     Err(_) => false,
                 };
@@ -379,12 +367,13 @@ impl SqliteManager {
 
         let sc = self.get(id)?;
         let guard = sc.lock().map_err(|e| e.to_string())?;
-        let affected = match guard.conn.execute(trimmed, []) {
+        let affected = match guard.execute(trimmed, []) {
             Ok(n) => n as i64,
-            Err(_) => {
-                guard.conn.execute_batch(trimmed).map_err(|e| e.to_string())?;
-                guard.conn.changes() as i64
+            Err(rusqlite::Error::MultipleStatement) => {
+                guard.execute_batch(trimmed).map_err(|e| e.to_string())?;
+                guard.changes() as i64
             }
+            Err(e) => return Err(e.to_string()),
         };
 
         Ok(json!({
@@ -396,59 +385,67 @@ impl SqliteManager {
     }
 
     pub fn schema(&self, id: &str) -> Result<Value, String> {
-        let tables = self.tables(id)?;
-        let mut out_tables = Vec::with_capacity(tables.len());
+        let sc = self.get(id)?;
+        let guard = sc.lock().map_err(|e| e.to_string())?;
+
+        let mut tbl_stmt = guard
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut tbl_rows = tbl_stmt.query([]).map_err(|e| e.to_string())?;
+        let mut table_names = Vec::new();
+        while let Some(row) = tbl_rows.next().map_err(|e| e.to_string())? {
+            let name = value_ref_to_string(row.get_ref(0).map_err(|e| e.to_string())?);
+            if !name.is_empty() {
+                table_names.push(name);
+            }
+        }
+        drop(tbl_rows);
+        drop(tbl_stmt);
+
+        let mut out_tables = Vec::with_capacity(table_names.len());
         let mut fks = Vec::new();
 
-        for t in tables {
-            let name = t
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            if name.is_empty() {
-                continue;
-            }
-            let cols = match self.describe(id, &name) {
-                Ok(c) => c,
-                Err(_) => continue,
-            };
-            let mut out_cols = Vec::with_capacity(cols.len());
-            for c in cols {
-                let cn = c.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                let ct = c.get("type").and_then(|v| v.as_str()).unwrap_or("");
-                let pk = c.get("pk").and_then(|v| v.as_i64()).unwrap_or(0);
-                let key = if pk > 0 { "PRI" } else { "" };
-                out_cols.push(json!({
-                    "name": cn,
-                    "type": ct,
-                    "key": key,
-                }));
+        for name in table_names {
+            let quoted = quote_sqlite_ident(&name);
+            let col_sql = format!("PRAGMA table_info({})", quoted);
+            let mut out_cols = Vec::new();
+            if let Ok(mut stmt) = guard.prepare(&col_sql) {
+                if let Ok(mut rows) = stmt.query([]) {
+                    while let Ok(Some(row)) = rows.next() {
+                        let cn = row.get_ref(1).map(value_ref_to_string).unwrap_or_default();
+                        let ct = row.get_ref(2).map(value_ref_to_string).unwrap_or_default();
+                        let pk = row.get_ref(5).map(value_ref_to_i64).unwrap_or(0);
+                        let key = if pk > 0 { "PRI" } else { "" };
+                        out_cols.push(json!({
+                            "name": cn,
+                            "type": ct,
+                            "key": key,
+                        }));
+                    }
+                }
             }
             out_tables.push(json!({
                 "name": name,
                 "columns": out_cols,
             }));
 
-            if let Ok(sc) = self.get(id) {
-                if let Ok(guard) = sc.lock() {
-                    let fk_sql = format!("PRAGMA foreign_key_list({})", quote_sqlite_ident(&name));
-                    if let Ok(mut stmt) = guard.conn.prepare(&fk_sql) {
-                        if let Ok(mut fk_rows) = stmt.query([]) {
-                            while let Ok(Some(row)) = fk_rows.next() {
-                                let id_col = row.get_ref(0).map(value_ref_to_i64).unwrap_or(0);
-                                let table_ref = row.get_ref(2).map(value_ref_to_string).unwrap_or_default();
-                                let from = row.get_ref(3).map(value_ref_to_string).unwrap_or_default();
-                                let to = row.get_ref(4).map(value_ref_to_string).unwrap_or_default();
-                                fks.push(json!({
-                                    "fromTable": name,
-                                    "fromColumn": from,
-                                    "toTable": table_ref,
-                                    "toColumn": to,
-                                    "name": format!("fk_{}_{}", name, id_col),
-                                }));
-                            }
-                        }
+            let fk_sql = format!("PRAGMA foreign_key_list({})", quoted);
+            if let Ok(mut stmt) = guard.prepare(&fk_sql) {
+                if let Ok(mut fk_rows) = stmt.query([]) {
+                    while let Ok(Some(row)) = fk_rows.next() {
+                        let id_col = row.get_ref(0).map(value_ref_to_i64).unwrap_or(0);
+                        let table_ref = row.get_ref(2).map(value_ref_to_string).unwrap_or_default();
+                        let from = row.get_ref(3).map(value_ref_to_string).unwrap_or_default();
+                        let to = row.get_ref(4).map(value_ref_to_string).unwrap_or_default();
+                        fks.push(json!({
+                            "fromTable": name,
+                            "fromColumn": from,
+                            "toTable": table_ref,
+                            "toColumn": to,
+                            "name": format!("fk_{}_{}", name, id_col),
+                        }));
                     }
                 }
             }
@@ -482,7 +479,13 @@ pub async fn sqlite_connect(
         "正在连接 SQLite 数据库 [ID={}, Path={}]",
         id, file_path
     ));
-    match state.sqlite.open(&id, &file_path) {
+    let sqlite = state.sqlite.clone();
+    let id_c = id.clone();
+    let path_c = file_path.clone();
+    let res = tokio::task::spawn_blocking(move || sqlite.open(&id_c, &path_c))
+        .await
+        .map_err(|e| e.to_string())?;
+    match res {
         Ok(()) => {
             storage::log_info(format!(
                 "SQLite 数据库连接成功 [ID={}, Path={}]",
@@ -503,21 +506,32 @@ pub async fn sqlite_connect(
 #[tauri::command]
 pub async fn sqlite_close(state: State<'_, AppState>, id: String) -> Result<(), String> {
     storage::log_info(format!("关闭 SQLite 数据库连接 [ID={}]", id));
-    state.sqlite.close(&id);
+    let sqlite = state.sqlite.clone();
+    tokio::task::spawn_blocking(move || sqlite.close(&id))
+        .await
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
 #[tauri::command]
 pub async fn sqlite_info(state: State<'_, AppState>, id: String) -> Result<Value, String> {
-    state.sqlite.info(&id)
+    let sqlite = state.sqlite.clone();
+    tokio::task::spawn_blocking(move || sqlite.info(&id))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
 pub async fn sqlite_tables(state: State<'_, AppState>, id: String) -> Result<Vec<Value>, String> {
-    state.sqlite.tables(&id).map_err(|e| {
-        storage::log_error(format!("获取 SQLite 表列表失败 [ID={}]: {}", id, e));
-        e
-    })
+    let sqlite = state.sqlite.clone();
+    let id_c = id.clone();
+    tokio::task::spawn_blocking(move || sqlite.tables(&id_c))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| {
+            storage::log_error(format!("获取 SQLite 表列表失败 [ID={}]: {}", id, e));
+            e
+        })
 }
 
 #[tauri::command]
@@ -526,13 +540,19 @@ pub async fn sqlite_describe(
     id: String,
     table: String,
 ) -> Result<Vec<Value>, String> {
-    state.sqlite.describe(&id, &table).map_err(|e| {
-        storage::log_error(format!(
-            "获取 SQLite 表结构失败 [ID={}, Table={}]: {}",
-            id, table, e
-        ));
-        e
-    })
+    let sqlite = state.sqlite.clone();
+    let id_c = id.clone();
+    let table_c = table.clone();
+    tokio::task::spawn_blocking(move || sqlite.describe(&id_c, &table_c))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| {
+            storage::log_error(format!(
+                "获取 SQLite 表结构失败 [ID={}, Table={}]: {}",
+                id, table, e
+            ));
+            e
+        })
 }
 
 #[tauri::command]
@@ -543,13 +563,19 @@ pub async fn sqlite_select(
     limit: i64,
     offset: i64,
 ) -> Result<Value, String> {
-    state.sqlite.select(&id, &table, limit, offset).map_err(|e| {
-        storage::log_error(format!(
-            "SQLite 查询数据失败 [ID={}, Table={}]: {}",
-            id, table, e
-        ));
-        e
-    })
+    let sqlite = state.sqlite.clone();
+    let id_c = id.clone();
+    let table_c = table.clone();
+    tokio::task::spawn_blocking(move || sqlite.select(&id_c, &table_c, limit, offset))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| {
+            storage::log_error(format!(
+                "SQLite 查询数据失败 [ID={}, Table={}]: {}",
+                id, table, e
+            ));
+            e
+        })
 }
 
 #[tauri::command]
@@ -558,13 +584,19 @@ pub async fn sqlite_count(
     id: String,
     table: String,
 ) -> Result<i64, String> {
-    state.sqlite.count(&id, &table).map_err(|e| {
-        storage::log_error(format!(
-            "SQLite 统计行数失败 [ID={}, Table={}]: {}",
-            id, table, e
-        ));
-        e
-    })
+    let sqlite = state.sqlite.clone();
+    let id_c = id.clone();
+    let table_c = table.clone();
+    tokio::task::spawn_blocking(move || sqlite.count(&id_c, &table_c))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| {
+            storage::log_error(format!(
+                "SQLite 统计行数失败 [ID={}, Table={}]: {}",
+                id, table, e
+            ));
+            e
+        })
 }
 
 #[tauri::command]
@@ -573,7 +605,10 @@ pub async fn sqlite_indexes(
     id: String,
     table: String,
 ) -> Result<Vec<Value>, String> {
-    state.sqlite.indexes(&id, &table)
+    let sqlite = state.sqlite.clone();
+    tokio::task::spawn_blocking(move || sqlite.indexes(&id, &table))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -583,14 +618,22 @@ pub async fn sqlite_run(
     sql_text: String,
 ) -> Result<Value, String> {
     storage::log_info(format!("SQLite 执行 SQL [ID={}, SQL={}]", id, sql_text));
-    state.sqlite.run(&id, &sql_text).map_err(|e| {
-        storage::log_error(format!("SQLite 执行 SQL 失败 [ID={}]: {}", id, e));
-        e
-    })
+    let sqlite = state.sqlite.clone();
+    let id_c = id.clone();
+    tokio::task::spawn_blocking(move || sqlite.run(&id_c, &sql_text))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| {
+            storage::log_error(format!("SQLite 执行 SQL 失败 [ID={}]: {}", id, e));
+            e
+        })
 }
 
 #[tauri::command]
 pub async fn sqlite_schema(state: State<'_, AppState>, id: String) -> Result<Value, String> {
-    state.sqlite.schema(&id)
+    let sqlite = state.sqlite.clone();
+    tokio::task::spawn_blocking(move || sqlite.schema(&id))
+        .await
+        .map_err(|e| e.to_string())?
 }
 

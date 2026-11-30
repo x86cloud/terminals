@@ -50,23 +50,29 @@ impl AgentTool for WikiIndexTool {
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
 
-        let (root, _) = match self.wiki.resolve_vault() {
-            Ok(v) => v,
-            Err(e) => return ToolResult::err(e),
-        };
-        let _ = self.wiki.db().sync_vault(&root, false);
+        let wiki = self.wiki.clone();
+        match tokio::task::spawn_blocking(move || {
+            let (root, _) = wiki.resolve_vault()?;
+            let _ = wiki.db().sync_vault(&root, false);
 
-        let index_content = fs::read_to_string(root.join("index.md")).unwrap_or_default();
-        let schema_content = if include_schema {
-            fs::read_to_string(root.join("SCHEMA.md")).unwrap_or_default()
-        } else {
-            String::new()
-        };
+            let index_content = fs::read_to_string(root.join("index.md")).unwrap_or_default();
+            let schema_content = if include_schema {
+                fs::read_to_string(root.join("SCHEMA.md")).unwrap_or_default()
+            } else {
+                String::new()
+            };
 
-        ToolResult::success(json!({
-            "index": index_content,
-            "schema": if include_schema { Some(schema_content) } else { None },
-        }))
+            Ok::<_, String>(json!({
+                "index": index_content,
+                "schema": if include_schema { Some(schema_content) } else { None },
+            }))
+        })
+        .await
+        {
+            Ok(Ok(val)) => ToolResult::success(val),
+            Ok(Err(e)) => ToolResult::err(e),
+            Err(e) => ToolResult::err(format!("Wiki 索引读取异常: {}", e)),
+        }
     }
 }
 
@@ -118,21 +124,25 @@ impl AgentTool for WikiSearchTool {
 
     async fn execute(&self, _ctx: &ToolCtx, arguments: &str) -> ToolResult {
         let args: Value = serde_json::from_str(arguments).unwrap_or_else(|_| json!({}));
-        let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
-        let scope = args.get("scope").and_then(|v| v.as_str()).unwrap_or("all");
+        let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let scope = args.get("scope").and_then(|v| v.as_str()).unwrap_or("all").to_string();
         let limit = args
             .get("limit")
             .and_then(|v| v.as_u64())
             .unwrap_or(10)
             .clamp(1, 50) as usize;
 
-        let (root, _) = match self.wiki.resolve_vault() {
-            Ok(v) => v,
-            Err(e) => return ToolResult::err(e),
-        };
-        match self.wiki.db().search(&root, query, scope, limit) {
-            Ok(hits) => ToolResult::success(json!({ "hits": hits })),
-            Err(e) => ToolResult::err(e),
+        let wiki = self.wiki.clone();
+        match tokio::task::spawn_blocking(move || {
+            let (root, _) = wiki.resolve_vault()?;
+            let hits = wiki.db().search(&root, &query, &scope, limit)?;
+            Ok::<_, String>(json!({ "hits": hits }))
+        })
+        .await
+        {
+            Ok(Ok(val)) => ToolResult::success(val),
+            Ok(Err(e)) => ToolResult::err(e),
+            Err(e) => ToolResult::err(format!("Wiki 搜索异常: {}", e)),
         }
     }
 }
@@ -184,7 +194,7 @@ impl AgentTool for WikiReadTool {
 
     async fn execute(&self, _ctx: &ToolCtx, arguments: &str) -> ToolResult {
         let args: Value = serde_json::from_str(arguments).unwrap_or_else(|_| json!({}));
-        let rel_req = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
+        let rel_req = args.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string();
         let start_line = args
             .get("start_line")
             .and_then(|v| v.as_u64())
@@ -194,59 +204,55 @@ impl AgentTool for WikiReadTool {
             .and_then(|v| v.as_u64())
             .map(|v| v.max(1) as usize);
 
-        let (root, _) = match self.wiki.resolve_vault() {
-            Ok(v) => v,
-            Err(e) => return ToolResult::err(e),
-        };
-        let _ = self.wiki.db().sync_vault(&root, false);
+        let wiki = self.wiki.clone();
+        match tokio::task::spawn_blocking(move || {
+            let (root, _) = wiki.resolve_vault()?;
+            let _ = wiki.db().sync_vault(&root, false);
 
-        let sandbox = match sandbox_for_vault(&root) {
-            Ok(s) => s,
-            Err(e) => return ToolResult::err(e),
-        };
-        let (clean_rel, abs) = match sandbox.resolve_existing(rel_req, false) {
-            Ok(v) => v,
-            Err(e) => return ToolResult::err(e),
-        };
-        let full_text = match read_text_file_safe(&abs) {
-            Ok(t) => t,
-            Err(e) => return ToolResult::err(e),
-        };
+            let sandbox = sandbox_for_vault(&root)?;
+            let (clean_rel, abs) = sandbox.resolve_existing(&rel_req, false)?;
+            let full_text = read_text_file_safe(&abs)?;
 
-        let all_lines: Vec<&str> = full_text.lines().collect();
-        let total_lines = all_lines.len();
-        let s_idx = start_line.map(|n| n.saturating_sub(1)).unwrap_or(0);
-        let e_idx = end_line
-            .map(|n| n.min(total_lines))
-            .unwrap_or(total_lines);
+            let all_lines: Vec<&str> = full_text.lines().collect();
+            let total_lines = all_lines.len();
+            let s_idx = start_line.map(|n| n.saturating_sub(1)).unwrap_or(0);
+            let e_idx = end_line
+                .map(|n| n.min(total_lines))
+                .unwrap_or(total_lines);
 
-        let mut snippet = String::new();
-        let mut truncated = false;
-        if s_idx < e_idx {
-            for (offset, line) in all_lines[s_idx..e_idx].iter().enumerate() {
-                let formatted = format!("{:>4} | {}\n", s_idx + offset + 1, line);
-                if snippet.len() + formatted.len() > MAX_TOOL_READ_BYTES {
-                    truncated = true;
-                    break;
+            let mut snippet = String::new();
+            let mut truncated = false;
+            if s_idx < e_idx {
+                for (offset, line) in all_lines[s_idx..e_idx].iter().enumerate() {
+                    let formatted = format!("{:>4} | {}\n", s_idx + offset + 1, line);
+                    if snippet.len() + formatted.len() > MAX_TOOL_READ_BYTES {
+                        truncated = true;
+                        break;
+                    }
+                    snippet.push_str(&formatted);
                 }
-                snippet.push_str(&formatted);
             }
+
+            let (outbound, backlinks) = wiki
+                .db()
+                .get_links_for_page(&root, &clean_rel)
+                .unwrap_or_default();
+
+            Ok::<_, String>(json!({
+                "path": clean_rel,
+                "totalLines": total_lines,
+                "truncated": truncated,
+                "content": snippet,
+                "outboundLinks": outbound,
+                "backlinks": backlinks,
+            }))
+        })
+        .await
+        {
+            Ok(Ok(val)) => ToolResult::success(val),
+            Ok(Err(e)) => ToolResult::err(e),
+            Err(e) => ToolResult::err(format!("Wiki 页面读取异常: {}", e)),
         }
-
-        let (outbound, backlinks) = self
-            .wiki
-            .db()
-            .get_links_for_page(&root, &clean_rel)
-            .unwrap_or_default();
-
-        ToolResult::success(json!({
-            "path": clean_rel,
-            "totalLines": total_lines,
-            "truncated": truncated,
-            "content": snippet,
-            "outboundLinks": outbound,
-            "backlinks": backlinks,
-        }))
     }
 }
 
@@ -329,60 +335,51 @@ impl AgentTool for WikiWriteTool {
             return ToolResult::err("写入内容超出 2MB 上限");
         }
 
-        let (root, _) = match self.wiki.resolve_vault() {
-            Ok(v) => v,
-            Err(e) => return ToolResult::err(e),
-        };
+        let content_owned = content.to_string();
+        let content_len = content_owned.len();
+        let mode_owned = mode.to_string();
+        let log_action_owned = log_action.to_string();
+        let log_summary_owned = log_summary.to_string();
+        let wiki = self.wiki.clone();
 
-        let result_path = {
-            let _guard = match self.wiki.lock_io() {
-                Ok(g) => g,
-                Err(e) => return ToolResult::err(e),
-            };
-            let sandbox = match sandbox_for_vault(&root) {
-                Ok(s) => s,
-                Err(e) => return ToolResult::err(e),
-            };
-            let (clean_rel, abs, existed) = match sandbox.resolve_for_write(&clean_req) {
-                Ok(v) => v,
-                Err(e) => return ToolResult::err(e),
-            };
+        let result_path = match tokio::task::spawn_blocking(move || {
+            let (root, _) = wiki.resolve_vault()?;
+            let _guard = wiki.lock_io()?;
+            let sandbox = sandbox_for_vault(&root)?;
+            let (clean_rel, abs, existed) = sandbox.resolve_for_write(&clean_req)?;
 
-            let final_content = if mode == "append" && existed {
+            let final_content = if mode_owned == "append" && existed {
                 let prev = fs::read_to_string(&abs).unwrap_or_default();
                 if prev.ends_with('\n') || prev.is_empty() {
-                    format!("{}{}", prev, content)
+                    format!("{}{}", prev, content_owned)
                 } else {
-                    format!("{}\n{}", prev, content)
+                    format!("{}\n{}", prev, content_owned)
                 }
             } else {
-                content.to_string()
+                content_owned
             };
 
             if final_content.len() > MAX_WIKI_FILE_BYTES {
-                return ToolResult::err("追加后文件体积超出 2MB 上限");
+                return Err("追加后文件体积超出 2MB 上限".to_string());
             }
-            if let Err(e) = storage::write_file_atomic(&abs, final_content.as_bytes()) {
-                return ToolResult::err(e);
-            }
-            if let Err(e) = self
-                .wiki
-                .db()
-                .upsert_single_page(&root, &clean_rel, &final_content)
-            {
-                return ToolResult::err(e);
-            }
+            storage::write_file_atomic(&abs, final_content.as_bytes())?;
+            wiki.db()
+                .upsert_single_page(&root, &clean_rel, &final_content)?;
 
-            if clean_rel.starts_with("wiki/") && !log_summary.is_empty() {
-                if let Err(e) = append_log_entry(&root, log_action, &clean_rel, log_summary) {
-                    return ToolResult::err(e);
-                }
+            if clean_rel.starts_with("wiki/") && !log_summary_owned.is_empty() {
+                append_log_entry(&root, &log_action_owned, &clean_rel, &log_summary_owned)?;
                 if let Ok(log_text) = fs::read_to_string(root.join("log.md")) {
-                    let _ = self.wiki.db().upsert_single_page(&root, "log.md", &log_text);
+                    let _ = wiki.db().upsert_single_page(&root, "log.md", &log_text);
                 }
             }
 
-            clean_rel
+            Ok::<_, String>(clean_rel)
+        })
+        .await
+        {
+            Ok(Ok(p)) => p,
+            Ok(Err(e)) => return ToolResult::err(e),
+            Err(e) => return ToolResult::err(format!("Wiki 写入异常: {}", e)),
         };
 
         if let Some(ref app) = ctx.app {
@@ -392,7 +389,7 @@ impl AgentTool for WikiWriteTool {
         ToolResult::success(json!({
             "path": result_path,
             "mode": mode,
-            "bytes": content.len(),
+            "bytes": content_len,
         }))
     }
 }
@@ -444,30 +441,28 @@ impl AgentTool for WikiIngestRawTool {
 
     async fn execute(&self, ctx: &ToolCtx, arguments: &str) -> ToolResult {
         let args: Value = serde_json::from_str(arguments).unwrap_or_else(|_| json!({}));
-        let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("");
-        let content = args.get("content").and_then(|v| v.as_str()).unwrap_or("");
+        let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let content = args.get("content").and_then(|v| v.as_str()).unwrap_or("").to_string();
         let source_label = args
             .get("source_label")
             .and_then(|v| v.as_str())
-            .unwrap_or("agent-session");
+            .unwrap_or("agent-session")
+            .to_string();
 
-        let (root, _) = match self.wiki.resolve_vault() {
-            Ok(v) => v,
-            Err(e) => return ToolResult::err(e),
-        };
-
-        let res = {
-            let _guard = match self.wiki.lock_io() {
-                Ok(g) => g,
-                Err(e) => return ToolResult::err(e),
-            };
-            let out = match ingest_text_to_raw(&root, title, content, source_label, None) {
-                Ok(r) => r,
-                Err(e) => return ToolResult::err(e),
-            };
+        let wiki = self.wiki.clone();
+        let res = match tokio::task::spawn_blocking(move || {
+            let (root, _) = wiki.resolve_vault()?;
+            let _guard = wiki.lock_io()?;
+            let out = ingest_text_to_raw(&root, &title, &content, &source_label, None)?;
             let full = fs::read_to_string(root.join(&out.rel_path)).unwrap_or_default();
-            let _ = self.wiki.db().upsert_single_page(&root, &out.rel_path, &full);
-            out
+            let _ = wiki.db().upsert_single_page(&root, &out.rel_path, &full);
+            Ok::<_, String>(out)
+        })
+        .await
+        {
+            Ok(Ok(r)) => r,
+            Ok(Err(e)) => return ToolResult::err(e),
+            Err(e) => return ToolResult::err(format!("Wiki 归档异常: {}", e)),
         };
 
         if let Some(ref app) = ctx.app {
@@ -504,13 +499,17 @@ impl AgentTool for WikiLintTool {
     }
 
     async fn execute(&self, _ctx: &ToolCtx, _arguments: &str) -> ToolResult {
-        let (root, _) = match self.wiki.resolve_vault() {
-            Ok(v) => v,
-            Err(e) => return ToolResult::err(e),
-        };
-        match self.wiki.db().lint_vault(&root) {
-            Ok(report) => ToolResult::success(json!(report)),
-            Err(e) => ToolResult::err(e),
+        let wiki = self.wiki.clone();
+        match tokio::task::spawn_blocking(move || {
+            let (root, _) = wiki.resolve_vault()?;
+            let report = wiki.db().lint_vault(&root)?;
+            Ok::<_, String>(json!(report))
+        })
+        .await
+        {
+            Ok(Ok(val)) => ToolResult::success(val),
+            Ok(Err(e)) => ToolResult::err(e),
+            Err(e) => ToolResult::err(format!("Wiki 巡检异常: {}", e)),
         }
     }
 }

@@ -21,6 +21,12 @@ export function initServerForm(initial: ServerConfig | null): ServerConfig {
     if (base.type === 'k8s') {
         if (!base.k8sAuthMode) base.k8sAuthMode = 'kubeconfig'
     }
+    if (base.type === 'mongo') {
+        if (!base.mongoUri && base.mongoURI) base.mongoUri = base.mongoURI
+        if (!base.mongoAuthMode) {
+            base.mongoAuthMode = base.mongoUri ? 'uri' : base.username ? 'scram' : 'none'
+        }
+    }
     if (!base.username && (base.type === 'ssh' || base.type === 'mysql')) base.username = 'root'
     if (!base.username && base.type === 'postgres') base.username = 'postgres'
     return base

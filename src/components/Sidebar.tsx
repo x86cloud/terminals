@@ -16,7 +16,6 @@ import {
 } from 'lucide-react'
 import ClientIcon from '@/components/ClientIcon'
 import ContextMenu, { closedMenu, MenuState, MenuItem } from '@/components/ContextMenu'
-import { ConfirmModal, ConfirmState } from '@/components/Modal'
 import { ServerConfig, ServerGroup, SessionInfo, RedisSessionInfo, MysqlSessionInfo, PostgresSessionInfo, MqttSessionInfo, MongoSessionInfo, SqliteSessionInfo, DockerSessionInfo, K8sSessionInfo, ConnType } from '@/types'
 import g from '@/styles/global.module.less'
 import s from '@/components/Sidebar.module.less'
@@ -117,10 +116,22 @@ export default function Sidebar({
     const dragSourceGroupRef = useRef<string | null>(null)
     const [dragId, setDragId] = useState<string | null>(null)
     const [dropGroup, setDropGroup] = useState<string | null>(null)
-    const emptyConfirm: ConfirmState = { open: false, title: '', message: '' }
-    const [confirm, setConfirm] = useState<ConfirmState>(emptyConfirm)
     const [editingGroup, setEditingGroup] = useState<{ id: string; name: string } | null>(null)
     const [moveMenu, setMoveMenu] = useState<{ serverId: string; x: number; y: number } | null>(null)
+
+    useEffect(() => {
+        if (!moveMenu) return
+        const onMouseDown = () => setMoveMenu(null)
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setMoveMenu(null)
+        }
+        document.addEventListener('mousedown', onMouseDown)
+        document.addEventListener('keydown', onKeyDown)
+        return () => {
+            document.removeEventListener('mousedown', onMouseDown)
+            document.removeEventListener('keydown', onKeyDown)
+        }
+    }, [moveMenu])
 
     // 过滤与排序展示各类型服务器列表
     const filtered = useMemo(() => {
@@ -254,8 +265,10 @@ export default function Sidebar({
                                 label: t('sidebar:moveToGroup'),
                                 icon: 'folder',
                                 onClick: () => {
-                                    const r = (e.target as HTMLElement).getBoundingClientRect()
-                                    setMoveMenu({ serverId: server.id, x: r.left, y: r.bottom + 4 })
+                                    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+                                    const x = Math.min(r.left, Math.max(8, window.innerWidth - 200))
+                                    const y = Math.min(r.bottom + 4, Math.max(8, window.innerHeight - 220))
+                                    setMoveMenu({ serverId: server.id, x, y })
                                 },
                             },
                             { key: 'd1', label: '', divider: true },
@@ -342,17 +355,19 @@ export default function Sidebar({
                                 ? `Redis ${server.host}:${server.port}`
                                 : isMysql
                                     ? `MySQL ${server.host}:${server.port}`
-                                    : kind === 'mqtt'
-                                        ? `MQTT ${server.host}:${server.port}`
-                                        : kind === 'mongo'
-                                            ? `MongoDB ${server.host}:${server.port}`
-                                            : kind === 'sqlite'
-                                                ? `SQLite ${((sess as any).title || server.name || server.sqlitePath || '').split(/[\\/]/).pop() || t('sidebar:file', '文件')}`
-                                                : kind === 'k8s'
-                                                    ? (sess as any).title || `K8s ${(sess as any).apiServer}`
-                                                    : kind === 'docker'
-                                                        ? (sess as any).title || `Docker ${(sess as any).serverId || sess.id}`
-                                                        : t('sidebar:session', { id: sess.id.slice(0, 6) })}
+                                    : isPostgres
+                                        ? `PostgreSQL ${server.host}:${server.port}`
+                                        : kind === 'mqtt'
+                                            ? `MQTT ${server.host}:${server.port}`
+                                            : kind === 'mongo'
+                                                ? `MongoDB ${server.host}:${server.port}`
+                                                : kind === 'sqlite'
+                                                    ? `SQLite ${((sess as any).title || server.name || server.sqlitePath || '').split(/[\\/]/).pop() || t('sidebar:file', '文件')}`
+                                                    : kind === 'k8s'
+                                                        ? (sess as any).title || `K8s ${(sess as any).apiServer}`
+                                                        : kind === 'docker'
+                                                            ? (sess as any).title || `Docker ${(sess as any).serverId || sess.id}`
+                                                            : t('sidebar:session', { id: sess.id.slice(0, 6) })}
                         </span>
                     </Button>
                 ))}
@@ -522,18 +537,7 @@ export default function Sidebar({
                                                 label: t('sidebar:deleteGroup'),
                                                 icon: 'trash',
                                                 danger: true,
-                                                onClick: () => {
-                                                    setConfirm({
-                                                        open: true,
-                                                        title: t('sidebar:deleteGroupTitle'),
-                                                        danger: true,
-                                                        message: t('sidebar:deleteGroupConfirm', { name: grp.name }),
-                                                        onConfirm: () => {
-                                                            setConfirm(emptyConfirm)
-                                                            onDeleteGroup(grp.id)
-                                                        },
-                                                    })
-                                                },
+                                                onClick: () => onDeleteGroup(grp.id),
                                             },
                                         ]
                                         setMenu({ open: true, x: e.clientX, y: e.clientY, items })
@@ -586,18 +590,7 @@ export default function Sidebar({
                                                 type="text"
                                                 danger
                                                 icon={<Trash2 size={12} />}
-                                                onClick={() => {
-                                                    setConfirm({
-                                                        open: true,
-                                                        title: t('sidebar:deleteGroupTitle'),
-                                                        danger: true,
-                                                        message: t('sidebar:deleteGroupConfirm', { name: grp.name }),
-                                                        onConfirm: () => {
-                                                            setConfirm(emptyConfirm)
-                                                            onDeleteGroup(grp.id)
-                                                        },
-                                                    })
-                                                }}
+                                                onClick={() => onDeleteGroup(grp.id)}
                                             />
                                         </Tooltip>
                                     </span>
@@ -718,7 +711,6 @@ export default function Sidebar({
                     {groups.length === 0 && <div className={s.moveEmpty}>{t('sidebar:noGroups')}</div>}
                 </div>
             )}
-            <ConfirmModal state={confirm} onCancel={() => setConfirm(emptyConfirm)} />
         </aside>
     )
 }

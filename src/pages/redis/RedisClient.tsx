@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { App } from 'antd'
 import { Database, Zap, ShieldCheck, Radio, Bell, ListOrdered, Activity } from 'lucide-react'
-import { API, subscribe } from '@/api'
+import { API } from '@/api'
 import type {
     RedisKeysResult,
     RedisKeyItem,
@@ -9,8 +9,6 @@ import type {
     RedisValue,
     RedisPipelineResult,
     RedisTransactionResult,
-    RedisPubsubMessage,
-    RedisKeyspaceMessage,
     RedisMonitorInfo,
     RedisSlowLogEntry,
     RedisQueueItem,
@@ -25,6 +23,7 @@ import {
     buildKeyTree,
     collectLeafKeys,
     formatValue,
+    quoteRedisArg,
 } from '@/pages/redis/redisTypes'
 import KeysTab from '@/pages/redis/KeysTab'
 import CreateKeyModal, { RedisKeyType } from '@/pages/redis/CreateKeyModal'
@@ -49,9 +48,10 @@ interface Props {
     session: RedisSessionInfo
     onClose: () => void
     onDbChange: (id: string, db: number, dbSize: number) => void
+    active?: boolean
 }
 
-export default function RedisClient({ session, onClose, onDbChange }: Props) {
+export default function RedisClient({ session, onClose, onDbChange, active = true }: Props) {
     const { t } = useTranslation(['redis', 'common'])
     const { message } = App.useApp()
     const [tab, setTab] = useState<Tab>('keys')
@@ -70,6 +70,8 @@ export default function RedisClient({ session, onClose, onDbChange }: Props) {
     const [dbInput, setDbInput] = useState(String(session.db))
     const cursorRef = useRef('0')
     const activeValReqIdRef = useRef(0)
+    const keysReqIdRef = useRef(0)
+    const dbReqIdRef = useRef(0)
 
     // ---- 树状分层视图 ----
     const [viewMode, setViewMode] = useState<'tree' | 'flat'>('tree')
@@ -123,13 +125,12 @@ export default function RedisClient({ session, onClose, onDbChange }: Props) {
     // ---- Pub/Sub ----
     const [psChannel, setPsChannel] = useState('')
     const [psPattern, setPsPattern] = useState('')
-    const [psMessages, setPsMessages] = useState<RedisPubsubMessage[]>([])
+    const [psPayload, setPsPayload] = useState('')
     const [psSubs, setPsSubs] = useState<string[]>([])
 
     // ---- 键事件 ----
     const [ksDb, setKsDb] = useState(session.db)
     const [ksEvent, setKsEvent] = useState('expired')
-    const [ksMessages, setKsMessages] = useState<RedisKeyspaceMessage[]>([])
 
     // ---- 队列 ----
     const [qName, setQName] = useState('')
@@ -176,35 +177,13 @@ export default function RedisClient({ session, onClose, onDbChange }: Props) {
         }
     }, [])
 
-    // 订阅后端事件
-    useEffect(() => {
-        const onPs = (ev: any) => {
-            try {
-                const m = (typeof ev === 'string' ? JSON.parse(ev) : ev) as RedisPubsubMessage
-                setPsMessages((prev) => [m, ...prev].slice(0, 200))
-            } catch {
-            }
-        }
-        const onKs = (ev: any) => {
-            try {
-                const m = (typeof ev === 'string' ? JSON.parse(ev) : ev) as RedisKeyspaceMessage
-                setKsMessages((prev) => [m, ...prev].slice(0, 200))
-            } catch {
-            }
-        }
-        const offPs = subscribe('redis:pubsub:' + session.id, onPs)
-        const offKs = subscribe('redis:keyspace:' + session.id, onKs)
-        return () => {
-            offPs()
-            offKs()
-        }
-    }, [session.id])
-
     const loadKeys = useCallback(
         async (reset = true) => {
             const cur = reset ? '0' : cursorRef.current
+            const reqId = ++keysReqIdRef.current
             try {
                 const res = await API.redisKeys(session.id, pattern, cur)
+                if (reqId !== keysReqIdRef.current) return
                 const rawKeys = Array.isArray(res?.keys) ? res.keys : []
                 const keys: RedisKeyItem[] = rawKeys
                     .map((item: any) => {
@@ -226,6 +205,7 @@ export default function RedisClient({ session, onClose, onDbChange }: Props) {
                     keys: reset ? keys : [...(Array.isArray(d?.keys) ? (d.keys as any) : []), ...keys],
                 }))
             } catch (e: any) {
+                if (reqId !== keysReqIdRef.current) return
                 flash(t('client.loadKeysFail', { defaultValue: '加载键失败: {{error}}', error: e?.message || e }))
             }
         },
@@ -254,6 +234,8 @@ export default function RedisClient({ session, onClose, onDbChange }: Props) {
 
     useEffect(() => {
         activeValReqIdRef.current++
+        keysReqIdRef.current++
+        dbReqIdRef.current++
         cursorRef.current = '0'
         setData({ cursor: '0', keys: [] })
         setSelected('')
@@ -267,9 +249,12 @@ export default function RedisClient({ session, onClose, onDbChange }: Props) {
     const switchDb = async (target?: number) => {
         const n = typeof target === 'number' ? target : (Number(dbInput) || 0)
         if (n === db) return
+        const reqId = ++dbReqIdRef.current
         try {
             await API.redisSelectDB(session.id, n)
+            if (reqId !== dbReqIdRef.current) return
             const size = await API.redisDBSize(session.id).catch(() => 0)
+            if (reqId !== dbReqIdRef.current) return
             setDb(n)
             setDbInput(String(n))
             setSelected('')
@@ -279,6 +264,7 @@ export default function RedisClient({ session, onClose, onDbChange }: Props) {
             await loadKeys(true)
             onDbChange(session.id, n, size)
         } catch (e: any) {
+            if (reqId !== dbReqIdRef.current) return
             flash(t('client.switchDbFail', { defaultValue: '切换数据库失败: {{error}}', error: e?.message || e }))
         }
     }
@@ -331,6 +317,14 @@ export default function RedisClient({ session, onClose, onDbChange }: Props) {
         })
     }
 
+    const handleKeyDeleted = useCallback((deletedKey: string) => {
+        if (selected === deletedKey) {
+            setSelected('')
+            setValue(null)
+        }
+        loadKeys(true)
+    }, [selected, loadKeys])
+
     const delFolder = useCallback((node: KeyTreeNode) => {
         const leafKeys = collectLeafKeys(node)
         if (leafKeys.length === 0) return
@@ -342,16 +336,21 @@ export default function RedisClient({ session, onClose, onDbChange }: Props) {
             onConfirm: async () => {
                 setConfirmState(emptyConfirm)
                 try {
-                    let deletedCount = 0
-                    for (const k of leafKeys) {
-                        await API.redisDelete(session.id, k)
-                        deletedCount++
+                    const BATCH_SIZE = 500
+                    for (let i = 0; i < leafKeys.length; i += BATCH_SIZE) {
+                        const chunk = leafKeys.slice(i, i + BATCH_SIZE)
+                        const args = chunk.map(quoteRedisArg).join(' ')
+                        const res = await API.redisPipeline(session.id, [`UNLINK ${args}`])
+                        const first = res?.results?.[0]
+                        if (res?.error || first?.error || (first?.result && String(first.result).startsWith('ERR'))) {
+                            await API.redisPipeline(session.id, [`DEL ${args}`])
+                        }
                     }
                     if (selected && leafKeys.includes(selected)) {
                         setSelected('')
                         setValue(null)
                     }
-                    flash(t('client.batchDeleteSuccess', { defaultValue: '已成功批量删除 {{count}} 个 Key', count: deletedCount }))
+                    flash(t('client.batchDeleteSuccess', { defaultValue: '已成功批量删除 {{count}} 个 Key', count: leafKeys.length }))
                     loadKeys(true)
                 } catch (e: any) {
                     flash(t('client.batchDeleteFail', { defaultValue: '批量删除失败: {{error}}', error: e?.message || e }))
@@ -421,7 +420,7 @@ export default function RedisClient({ session, onClose, onDbChange }: Props) {
     const doPublish = async () => {
         if (!psChannel.trim()) return
         try {
-            await API.redisPublish(session.id, psChannel.trim(), psPattern)
+            await API.redisPublish(session.id, psChannel.trim(), psPayload)
             flash(t('client.published', '已发布'))
         } catch (e: any) {
             flash(t('client.pubFail', { defaultValue: '发布失败: {{error}}', error: e?.message || e }))
@@ -579,6 +578,7 @@ export default function RedisClient({ session, onClose, onDbChange }: Props) {
                     switchDb={switchDb}
                     saveValue={saveValue}
                     delKey={delKey}
+                    onKeyDeleted={handleKeyDeleted}
                     delFolder={delFolder}
                     runRaw={runRaw}
                     flash={flash}
@@ -613,32 +613,34 @@ export default function RedisClient({ session, onClose, onDbChange }: Props) {
                 />
             )}
 
-            {tab === 'pubsub' && (
-                <PubSubTab
-                    psChannel={psChannel}
-                    setPsChannel={setPsChannel}
-                    psPattern={psPattern}
-                    setPsPattern={setPsPattern}
-                    psSubs={psSubs}
-                    psMessages={psMessages}
-                    doSubscribe={doSubscribe}
-                    doPSubscribe={doPSubscribe}
-                    doPublish={doPublish}
-                    doUnsub={doUnsub}
-                />
-            )}
+            <PubSubTab
+                sessionId={session.id}
+                active={active}
+                visible={tab === 'pubsub'}
+                psChannel={psChannel}
+                setPsChannel={setPsChannel}
+                psPattern={psPattern}
+                setPsPattern={setPsPattern}
+                psPayload={psPayload}
+                setPsPayload={setPsPayload}
+                psSubs={psSubs}
+                doSubscribe={doSubscribe}
+                doPSubscribe={doPSubscribe}
+                doPublish={doPublish}
+                doUnsub={doUnsub}
+            />
 
-            {tab === 'keyspace' && (
-                <KeyspaceTab
-                    ksDb={ksDb}
-                    setKsDb={setKsDb}
-                    ksEvent={ksEvent}
-                    setKsEvent={setKsEvent}
-                    ksMessages={ksMessages}
-                    slowLogs={slowLogs}
-                    startKeyspace={startKeyspace}
-                />
-            )}
+            <KeyspaceTab
+                sessionId={session.id}
+                active={active}
+                visible={tab === 'keyspace'}
+                ksDb={ksDb}
+                setKsDb={setKsDb}
+                ksEvent={ksEvent}
+                setKsEvent={setKsEvent}
+                slowLogs={slowLogs}
+                startKeyspace={startKeyspace}
+            />
 
             {tab === 'queue' && (
                 <QueueTab

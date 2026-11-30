@@ -1,5 +1,5 @@
-import { useState, useEffect, useMemo } from 'react'
-import { Select, Button, Segmented, Space, Badge, Tag, Tooltip, Input, Modal, App } from 'antd'
+import { useState, useEffect, useMemo, useRef } from 'react'
+import { Select, Button, Segmented, Space, Badge, Tag, Tooltip, Input, Modal, App, Pagination } from 'antd'
 import {
     Activity,
     Zap,
@@ -24,6 +24,7 @@ import my from './StatusPanel.module.less'
 
 interface Props {
     sessionId?: string
+    active?: boolean
     status: Record<string, any>
     variables: Record<string, any>
     processList: Record<string, any>[]
@@ -45,6 +46,7 @@ function formatUptime(seconds: number, t: (k: string, opt?: any) => string): str
 
 export default function StatusPanel({
     sessionId,
+    active = true,
     status,
     variables,
     processList,
@@ -55,17 +57,28 @@ export default function StatusPanel({
     const { t } = useTranslation(['db', 'common'])
     const { message } = App.useApp()
     const { activeTarget } = useSession()
-    const isActive = !sessionId || (activeTarget?.kind === 'mysql' && activeTarget.id === sessionId)
+    const isActive = active && (!sessionId || (activeTarget?.kind === 'mysql' && activeTarget.id === sessionId))
 
     const [subTab, setSubTab] = useState<'process' | 'slow' | 'variables'>('process')
     const [autoRefreshSec, setAutoRefreshSec] = useState<number>(0)
     const [procSearch, setProcSearch] = useState('')
     const [procFilter, setProcFilter] = useState<'all' | 'query' | 'sleep'>('all')
+    const [procPage, setProcPage] = useState(1)
+    const [procPageSize, setProcPageSize] = useState(50)
     const [slowSearch, setSlowSearch] = useState('')
     const [varSearch, setVarSearch] = useState('')
     const [varCategory, setVarCategory] = useState<'core' | 'conn' | 'innodb' | 'log' | 'charset' | 'all'>('core')
+    const [varPage, setVarPage] = useState(1)
+    const [varPageSize, setVarPageSize] = useState(50)
     const [copiedKey, setCopiedKey] = useState<string | null>(null)
     const [killingId, setKillingId] = useState<string | null>(null)
+    const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+    useEffect(() => {
+        return () => {
+            if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+        }
+    }, [])
 
     // 定时自动刷新
     useEffect(() => {
@@ -80,7 +93,8 @@ export default function StatusPanel({
         try {
             await navigator.clipboard.writeText(text)
             setCopiedKey(key)
-            setTimeout(() => setCopiedKey(null), 1500)
+            if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+            copyTimerRef.current = setTimeout(() => setCopiedKey(null), 1500)
         } catch {
             /* ignore */
         }
@@ -389,7 +403,9 @@ export default function StatusPanel({
                                                 </tr>
                                             </thead>
                                             <tbody>
-                                                {filteredProcessList.map((p) => {
+                                                {filteredProcessList
+                                                    .slice((procPage - 1) * procPageSize, procPage * procPageSize)
+                                                    .map((p) => {
                                                     const pid = String(p['Id'] || '')
                                                     const cmd = String(p['Command'] || '')
                                                     const time = Number(p['Time'] || 0)
@@ -464,6 +480,22 @@ export default function StatusPanel({
                                                 })}
                                             </tbody>
                                         </table>
+                                        {filteredProcessList.length > procPageSize && (
+                                            <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '8px 12px' }}>
+                                                <Pagination
+                                                    size="small"
+                                                    current={procPage}
+                                                    pageSize={procPageSize}
+                                                    total={filteredProcessList.length}
+                                                    showSizeChanger
+                                                    pageSizeOptions={['20', '50', '100', '200']}
+                                                    onChange={(p, ps) => {
+                                                        setProcPage(p)
+                                                        setProcPageSize(ps)
+                                                    }}
+                                                />
+                                            </div>
+                                        )}
                                     </div>
                                 )}
                             </div>
@@ -585,7 +617,9 @@ export default function StatusPanel({
                                                 </tr>
                                             </thead>
                                             <tbody>
-                                                {filteredVariables.map(([k, v]) => {
+                                                {filteredVariables
+                                                    .slice((varPage - 1) * varPageSize, varPage * varPageSize)
+                                                    .map(([k, v]) => {
                                                     const valStr = String(v ?? '')
                                                     return (
                                                         <tr key={k}>
@@ -610,6 +644,22 @@ export default function StatusPanel({
                                                 })}
                                             </tbody>
                                         </table>
+                                        {filteredVariables.length > varPageSize && (
+                                            <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '8px 12px' }}>
+                                                <Pagination
+                                                    size="small"
+                                                    current={varPage}
+                                                    pageSize={varPageSize}
+                                                    total={filteredVariables.length}
+                                                    showSizeChanger
+                                                    pageSizeOptions={['20', '50', '100', '200']}
+                                                    onChange={(p, ps) => {
+                                                        setVarPage(p)
+                                                        setVarPageSize(ps)
+                                                    }}
+                                                />
+                                            </div>
+                                        )}
                                     </div>
                                 )}
                             </div>

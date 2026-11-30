@@ -7,7 +7,7 @@ import ApiConfigTabs, { ConfigBody } from './ApiConfigTabs'
 import { HttpToolbar, HttpResponseArea } from './HttpRequest'
 import WsClient from './WsClient'
 
-export default function ApiClient({ onClose }: { onClose: () => void }) {
+export default function ApiClient({ onClose: _onClose, active = true }: { onClose?: () => void; active?: boolean }) {
     const state = useApi()
     const { error, mode, configTab } = state
 
@@ -18,7 +18,7 @@ export default function ApiClient({ onClose }: { onClose: () => void }) {
 
             <div className={a.apiMain}>
                 {/* 1. 顶部请求工具栏 (URL / 方法 / 保存 / 发送) */}
-                <HttpToolbar state={state} onClose={onClose} />
+                <HttpToolbar state={state} active={active} />
 
                 {/* 2. 请求配置参数区 (Params / 请求头 / 请求体 / 鉴权 / 选项) */}
                 <ApiConfigTabs state={state} />

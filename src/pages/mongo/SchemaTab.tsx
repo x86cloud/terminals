@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Select, Button, Tag, App } from 'antd'
 import { RotateCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -34,24 +34,32 @@ export default function SchemaTab({ session, db, collection }: Props) {
     const [checkBusy, setCheckBusy] = useState(false)
 
     const id = session.id
+    const inferReqIdRef = useRef(0)
+    const validatorReqIdRef = useRef(0)
 
     const infer = useCallback(async () => {
         if (!db || !collection) return
+        const reqId = ++inferReqIdRef.current
         setBusy(true)
         setError('')
         try {
-            setFields(await API.mongoInferSchema(id, db, collection, 200))
+            const res = await API.mongoInferSchema(id, db, collection, 200)
+            if (reqId !== inferReqIdRef.current) return
+            setFields(res)
         } catch (e) {
+            if (reqId !== inferReqIdRef.current) return
             setError(errorMessage(e))
         } finally {
-            setBusy(false)
+            if (reqId === inferReqIdRef.current) setBusy(false)
         }
     }, [id, db, collection])
 
     const loadValidator = useCallback(async () => {
         if (!db || !collection) return
+        const reqId = ++validatorReqIdRef.current
         try {
             const v: MongoValidatorInfo = await API.mongoGetValidator(id, db, collection)
+            if (reqId !== validatorReqIdRef.current) return
             setValidator(v.validator || '')
             setLevel(v.validationLevel || 'strict')
             setAction(v.validationAction || 'error')

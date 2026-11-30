@@ -3,6 +3,7 @@ import { Tag } from 'antd'
 import { API } from '@/api'
 import i18n from '@/i18n'
 import { buildMysqlWhereClause } from '@/components/ColumnFilterPopover'
+import { escapeSqlString, formatDefaultSqlLiteral } from './sqlHelpers'
 import {
     DbAdapter,
     DbSqlEditorAdapter,
@@ -124,13 +125,15 @@ export function createMysqlAdapter(
                 }
             }
 
-            const [idxList, constraintRows] = await Promise.all([
+            const safeDb = escapeSqlString(dbName)
+            const safeTable = escapeSqlString(tableName)
+            const [idxList, constraintRows, checkRows] = await Promise.all([
                 API.mysqlIndexes(serverId, dbName, tableName).catch(() => []),
                 (async () => {
                     try {
                         const sql = `SELECT CONSTRAINT_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME
                                      FROM information_schema.KEY_COLUMN_USAGE
-                                     WHERE TABLE_SCHEMA = '${dbName}' AND TABLE_NAME = '${tableName}'`
+                                     WHERE TABLE_SCHEMA = '${safeDb}' AND TABLE_NAME = '${safeTable}'`
                         const res = await API.mysqlRun(serverId, dbName, sql)
                         return res && res.rows ? res.rows : []
                     } catch (e) {
@@ -138,28 +141,51 @@ export function createMysqlAdapter(
                         return []
                     }
                 })(),
+                (async () => {
+                    try {
+                        const sql = `SELECT tc.CONSTRAINT_NAME, cc.CHECK_CLAUSE
+                                     FROM information_schema.TABLE_CONSTRAINTS tc
+                                     JOIN information_schema.CHECK_CONSTRAINTS cc
+                                       ON tc.CONSTRAINT_SCHEMA = cc.CONSTRAINT_SCHEMA
+                                      AND tc.CONSTRAINT_NAME = cc.CONSTRAINT_NAME
+                                     WHERE tc.TABLE_SCHEMA = '${safeDb}'
+                                       AND tc.TABLE_NAME = '${safeTable}'
+                                       AND tc.CONSTRAINT_TYPE = 'CHECK'`
+                        const res = await API.mysqlRun(serverId, dbName, sql)
+                        return res && res.rows ? res.rows : []
+                    } catch {
+                        return []
+                    }
+                })(),
             ])
 
             const fkColMap = new Set<string>()
-            const constraints: DbConstraintMeta[] = constraintRows.map((r: any) => {
-                const col = String(r.COLUMN_NAME || '')
-                const refTable = r.REFERENCED_TABLE_NAME ? String(r.REFERENCED_TABLE_NAME) : undefined
-                const refCol = r.REFERENCED_COLUMN_NAME ? String(r.REFERENCED_COLUMN_NAME) : undefined
-                if (refTable) {
-                    fkColMap.add(col)
-                }
-                return {
+            const constraints: DbConstraintMeta[] = [
+                ...constraintRows.map((r: any) => {
+                    const col = String(r.COLUMN_NAME || '')
+                    const refTable = r.REFERENCED_TABLE_NAME ? String(r.REFERENCED_TABLE_NAME) : undefined
+                    const refCol = r.REFERENCED_COLUMN_NAME ? String(r.REFERENCED_COLUMN_NAME) : undefined
+                    if (refTable) {
+                        fkColMap.add(col)
+                    }
+                    return {
+                        name: String(r.CONSTRAINT_NAME || ''),
+                        type: refTable
+                            ? 'FOREIGN KEY'
+                            : r.CONSTRAINT_NAME === 'PRIMARY'
+                                ? 'PRIMARY KEY'
+                                : 'UNIQUE / KEY',
+                        column: col,
+                        foreignTable: refTable,
+                        foreignColumn: refCol,
+                    }
+                }),
+                ...checkRows.map((r: any) => ({
                     name: String(r.CONSTRAINT_NAME || ''),
-                    type: refTable
-                        ? 'FOREIGN KEY'
-                        : r.CONSTRAINT_NAME === 'PRIMARY'
-                            ? 'PRIMARY KEY'
-                            : 'UNIQUE / KEY',
-                    column: col,
-                    foreignTable: refTable,
-                    foreignColumn: refCol,
-                }
-            })
+                    type: 'CHECK',
+                    def: r.CHECK_CLAUSE ? String(r.CHECK_CLAUSE) : undefined,
+                })),
+            ]
 
             const columns: DbColumnMeta[] = []
             const primaryKeys: Record<string, boolean> = {}
@@ -343,24 +369,11 @@ export function createMysqlAdapter(
             // 2. 查找新增列与修改列
             for (const col of currentCols) {
                 const nullSql = col.isNullable ? 'NULL' : 'NOT NULL'
-                let defSql = ''
-                if (col.defaultVal !== undefined && col.defaultVal.trim() !== '') {
-                    const dv = col.defaultVal.trim()
-                    const dvUpper = dv.toUpperCase()
-                    if (
-                        dvUpper === 'NULL' ||
-                        dvUpper === 'TRUE' ||
-                        dvUpper === 'FALSE' ||
-                        dvUpper.includes('()') ||
-                        dvUpper.startsWith('CURRENT_') ||
-                        /^-?\d+(\.\d+)?$/.test(dv)
-                    ) {
-                        defSql = ` DEFAULT ${dv}`
-                    } else {
-                        defSql = ` DEFAULT '${dv.replace(/'/g, "''")}'`
-                    }
-                }
-                const commentSql = col.comment ? ` COMMENT '${col.comment.replace(/'/g, "''")}'` : ''
+                const defSql =
+                    col.defaultVal !== undefined && col.defaultVal.trim() !== ''
+                        ? ` DEFAULT ${formatDefaultSqlLiteral(col.defaultVal)}`
+                        : ''
+                const commentSql = col.comment ? ` COMMENT '${escapeSqlString(col.comment)}'` : ''
 
                 if (col.isNew || !col.origName || !origMap.has(col.origName)) {
                     // 新增列
@@ -477,7 +490,7 @@ export function createMysqlSqlAdapter(serverId: string, dbName: string): DbSqlEd
         dialect: 'mysql',
         serverId,
         dbName,
-        defaultSql: `SELECT table_name, table_rows, data_length, create_time FROM information_schema.tables WHERE table_schema = '${dbName}' LIMIT 20;`,
+        defaultSql: `SELECT table_name, table_rows, data_length, create_time FROM information_schema.tables WHERE table_schema = '${escapeSqlString(dbName)}' LIMIT 20;`,
         placeholder: i18n.t('db:sql.defaultInputPlaceholder', { dialect: 'MySQL' }),
 
         async runSql(sql: string): Promise<DbQueryResult> {

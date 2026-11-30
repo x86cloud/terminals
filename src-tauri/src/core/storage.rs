@@ -3,6 +3,9 @@ use serde::Serialize;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, SyncSender};
+use std::sync::OnceLock;
+use uuid::Uuid;
 
 const APP_DIR_NAME: &str = "xTerminal";
 
@@ -74,25 +77,33 @@ pub fn ensure_dirs() -> Result<(), String> {
 }
 
 pub fn write_file_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("创建父目录失败: {}", e))?;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent).map_err(|e| format!("创建父目录失败: {}", e))?;
+
+    let file_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("file");
+    let tmp_path = parent.join(format!(".{}.{}.tmp", file_name, Uuid::new_v4()));
+
+    {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)
+            .map_err(|e| format!("创建临时文件失败: {}", e))?;
+        if let Err(e) = file.write_all(data).and_then(|_| file.sync_all()) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(format!("写入临时文件失败: {}", e));
+        }
     }
-    let tmp_path = path.with_extension(format!(
-        "{}.tmp",
-        path.extension()
-            .and_then(|s| s.to_str())
-            .unwrap_or("dat")
-    ));
-    fs::write(&tmp_path, data).map_err(|e| format!("写入临时文件失败: {}", e))?;
-    if path.exists() {
-        let _ = fs::remove_file(path);
-    }
-    fs::rename(&tmp_path, path).or_else(|_| {
-        fs::write(path, data)
-            .map(|_| {
-                let _ = fs::remove_file(&tmp_path);
-            })
-            .map_err(|e| format!("原子覆盖文件失败: {}", e))
+
+    fs::rename(&tmp_path, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp_path);
+        format!("原子覆盖文件失败: {}", e)
     })
 }
 
@@ -102,16 +113,36 @@ pub fn write_json_atomic<T: Serialize + ?Sized>(path: &Path, val: &T) -> Result<
     write_file_atomic(path, &bytes)
 }
 
+fn log_sender() -> &'static SyncSender<String> {
+    static SENDER: OnceLock<SyncSender<String>> = OnceLock::new();
+    SENDER.get_or_init(|| {
+        let (tx, rx) = mpsc::sync_channel::<String>(1024);
+        std::thread::Builder::new()
+            .name("xterminal-logger".to_string())
+            .spawn(move || {
+                while let Ok(line) = rx.recv() {
+                    let log_path = log_file_path();
+                    if let Some(parent) = log_path.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    if let Ok(mut file) = OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(&log_path)
+                    {
+                        let _ = file.write_all(line.as_bytes());
+                    }
+                }
+            })
+            .ok();
+        tx
+    })
+}
+
 pub fn log_line(level: &str, msg: &str) {
     let now = Local::now().format("%Y-%m-%d %H:%M:%S%.3f");
     let line = format!("[{}] [{}] {}\n", now, level, msg);
-    if let Ok(mut file) = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log_file_path())
-    {
-        let _ = file.write_all(line.as_bytes());
-    }
+    let _ = log_sender().try_send(line);
 }
 
 pub fn log_info(msg: impl AsRef<str>) {

@@ -1,29 +1,64 @@
+import { useEffect, useRef, useState } from 'react'
 import { Input, InputNumber, Button } from 'antd'
 import { useTranslation } from 'react-i18next'
+import { subscribe } from '@/api'
 import { RedisKeyspaceMessage, RedisSlowLogEntry } from '@/types'
 import ks from '@/pages/redis/KeyspaceTab.module.less'
 
 export default function KeyspaceTab({
+    sessionId,
+    active = true,
+    visible = true,
     ksDb,
     setKsDb,
     ksEvent,
     setKsEvent,
-    ksMessages,
     slowLogs,
     startKeyspace,
 }: {
+    sessionId: string
+    active?: boolean
+    visible?: boolean
     ksDb: number
     setKsDb: (v: number) => void
     ksEvent: string
     setKsEvent: (v: string) => void
-    ksMessages: RedisKeyspaceMessage[]
     slowLogs: RedisSlowLogEntry[]
     startKeyspace: () => Promise<void>
 }) {
     const { t } = useTranslation('redis')
+    const [ksMessages, setKsMessages] = useState<RedisKeyspaceMessage[]>([])
+    const activeRef = useRef(active)
+    activeRef.current = active
+    const bufferRef = useRef<RedisKeyspaceMessage[]>([])
+
+    useEffect(() => {
+        setKsMessages([])
+        bufferRef.current = []
+        const off = subscribe('redis:keyspace:' + sessionId, (ev: any) => {
+            try {
+                const m = (typeof ev === 'string' ? JSON.parse(ev) : ev) as RedisKeyspaceMessage
+                if (!activeRef.current) {
+                    bufferRef.current = [m, ...bufferRef.current].slice(0, 200)
+                    return
+                }
+                setKsMessages((prev) => [m, ...prev].slice(0, 200))
+            } catch {
+            }
+        })
+        return off
+    }, [sessionId])
+
+    useEffect(() => {
+        if (active && bufferRef.current.length > 0) {
+            const buffered = bufferRef.current
+            bufferRef.current = []
+            setKsMessages((prev) => [...buffered, ...prev].slice(0, 200))
+        }
+    }, [active])
 
     return (
-        <div className={ks.panel}>
+        <div className={ks.panel} style={{ display: visible ? undefined : 'none' }}>
             <div className={ks.row} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>DB:</span>
                 <InputNumber size="small" style={{ width: 60 }} min={0} value={ksDb} onChange={(v) => setKsDb(v ?? 0)} />

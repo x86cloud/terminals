@@ -18,6 +18,7 @@ pub struct DockerClient {
     pub endpoint_type: String,
     pub(crate) conn_token: u64,
     pub(crate) ssh_tunnel: Option<Arc<Mutex<SshTunnel>>>,
+    pub(crate) tls_bridge_abort: Option<tokio::task::AbortHandle>,
 }
 
 impl DockerClient {
@@ -41,6 +42,7 @@ impl DockerClient {
         }
 
         let mut ssh_tunnel_holder = None;
+        let mut tls_bridge_abort = None;
         let target_info: String;
 
         let cli = match ep_type.as_str() {
@@ -77,26 +79,22 @@ impl DockerClient {
                 }
             }
             "tcp" | "http" | "https" => {
-                let host = if cfg.host.trim().is_empty() {
-                    "127.0.0.1".to_string()
+                let (clean_host, port, use_tls) = parse_docker_tcp_target(&cfg, &ep_type);
+                if use_tls {
+                    target_info = format!("https://{}:{}", clean_host, port);
+                    let tls_cfg = build_docker_tls_config(&cfg).await?;
+                    let (local_addr, abort_handle) =
+                        spawn_docker_tls_bridge(clean_host, port, tls_cfg).await?;
+                    tls_bridge_abort = Some(abort_handle);
+                    let local_url = format!("http://{}", local_addr);
+                    Docker::connect_with_http(&local_url, 120, bollard::API_DEFAULT_VERSION)
+                        .map_err(|e| format!("连接 Docker HTTPS ({}) 失败: {}", target_info, e))?
                 } else {
-                    cfg.host.trim().to_string()
-                };
-                let port = if cfg.port > 0 {
-                    cfg.port
-                } else if cfg.docker_tls_enabled {
-                    2376
-                } else {
-                    2375
-                };
-                target_info = format!("{}:{}", host, port);
-                let url = if host.starts_with("http://") || host.starts_with("https://") {
-                    format!("{}:{}", host, port)
-                } else {
-                    format!("http://{}:{}", host, port)
-                };
-                Docker::connect_with_http(&url, 120, bollard::API_DEFAULT_VERSION)
-                    .map_err(|e| format!("连接 Docker HTTP ({}) 失败: {}", url, e))?
+                    target_info = format!("{}:{}", clean_host, port);
+                    let url = format!("http://{}:{}", clean_host, port);
+                    Docker::connect_with_http(&url, 120, bollard::API_DEFAULT_VERSION)
+                        .map_err(|e| format!("连接 Docker HTTP ({}) 失败: {}", url, e))?
+                }
             }
             "ssh" => {
                 let ssh_host = if cfg.docker_ssh_host.trim().is_empty() {
@@ -205,6 +203,7 @@ impl DockerClient {
             endpoint_type: ep_type,
             conn_token,
             ssh_tunnel: ssh_tunnel_holder,
+            tls_bridge_abort,
         };
 
         tokio::time::timeout(Duration::from_secs(10), client.cli.ping())
@@ -219,6 +218,9 @@ impl DockerClient {
         if let Some(t) = &self.ssh_tunnel {
             let mut guard = t.lock().await;
             guard.close();
+        }
+        if let Some(abort) = &self.tls_bridge_abort {
+            abort.abort();
         }
     }
 
@@ -550,5 +552,201 @@ impl DockerManager {
         }
         self.configs.write().await.clear();
     }
+}
+
+fn parse_docker_tcp_target(cfg: &ServerConfig, ep_type: &str) -> (String, u16, bool) {
+    let raw = cfg.host.trim();
+    let (has_https, without_scheme) = if let Some(rest) = raw.strip_prefix("https://") {
+        (true, rest)
+    } else if let Some(rest) = raw.strip_prefix("http://") {
+        (false, rest)
+    } else if let Some(rest) = raw.strip_prefix("tcp://") {
+        (false, rest)
+    } else {
+        (false, raw)
+    };
+    let host_port = without_scheme.split('/').next().unwrap_or("").trim();
+    let use_tls = cfg.docker_tls_enabled || ep_type == "https" || has_https;
+
+    let (parsed_host, parsed_port) = if host_port.starts_with('[') {
+        if let Some(end_bracket) = host_port.find(']') {
+            let h = &host_port[1..end_bracket];
+            let p = host_port[end_bracket + 1..]
+                .strip_prefix(':')
+                .and_then(|s| s.parse::<u16>().ok());
+            (h.to_string(), p)
+        } else {
+            (host_port.to_string(), None)
+        }
+    } else if let Some((h, p_str)) = host_port.rsplit_once(':') {
+        if let Ok(p) = p_str.parse::<u16>() {
+            (h.to_string(), Some(p))
+        } else {
+            (host_port.to_string(), None)
+        }
+    } else {
+        (host_port.to_string(), None)
+    };
+
+    let clean_host = if parsed_host.is_empty() {
+        "127.0.0.1".to_string()
+    } else {
+        parsed_host
+    };
+    let port = if cfg.port > 0 {
+        cfg.port as u16
+    } else if let Some(p) = parsed_port {
+        p
+    } else if use_tls {
+        2376
+    } else {
+        2375
+    };
+    (clean_host, port, use_tls)
+}
+
+async fn read_pem_input(val: &str, label: &str) -> Result<Vec<u8>, String> {
+    let trimmed = val.trim();
+    if trimmed.contains("-----BEGIN") {
+        return Ok(trimmed.as_bytes().to_vec());
+    }
+    tokio::fs::read(trimmed)
+        .await
+        .map_err(|e| format!("读取 Docker {} ({}) 失败: {}", label, trimmed, e))
+}
+
+#[derive(Debug)]
+struct DockerNoCertVerifier;
+
+impl rustls::client::danger::ServerCertVerifier for DockerNoCertVerifier {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &rustls::pki_types::CertificateDer<'_>,
+        _intermediates: &[rustls::pki_types::CertificateDer<'_>],
+        _server_name: &rustls::pki_types::ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &rustls::pki_types::CertificateDer<'_>,
+        _dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        _message: &[u8],
+        _cert: &rustls::pki_types::CertificateDer<'_>,
+        _dss: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        rustls::crypto::ring::default_provider()
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+async fn build_docker_tls_config(cfg: &ServerConfig) -> Result<Arc<rustls::ClientConfig>, String> {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let mut root_store = rustls::RootCertStore::empty();
+    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+
+    if !cfg.docker_tls_ca_cert.trim().is_empty() {
+        let ca_bytes = read_pem_input(&cfg.docker_tls_ca_cert, "CA 证书").await?;
+        let mut reader = std::io::BufReader::new(ca_bytes.as_slice());
+        for cert in rustls_pemfile::certs(&mut reader) {
+            let cert = cert.map_err(|e| format!("解析 Docker CA 证书失败: {}", e))?;
+            root_store
+                .add(cert)
+                .map_err(|e| format!("加载 Docker CA 证书失败: {}", e))?;
+        }
+    }
+
+    let builder = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| format!("初始化 TLS 协议版本失败: {}", e))?;
+
+    let client_auth_certs_key = if !cfg.docker_tls_client_cert.trim().is_empty()
+        && !cfg.docker_tls_client_key.trim().is_empty()
+    {
+        let cert_bytes = read_pem_input(&cfg.docker_tls_client_cert, "客户端证书").await?;
+        let key_bytes = read_pem_input(&cfg.docker_tls_client_key, "客户端私钥").await?;
+        let mut cert_reader = std::io::BufReader::new(cert_bytes.as_slice());
+        let certs: Vec<rustls::pki_types::CertificateDer<'static>> =
+            rustls_pemfile::certs(&mut cert_reader)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| format!("解析 Docker 客户端证书失败: {}", e))?;
+        let mut key_reader = std::io::BufReader::new(key_bytes.as_slice());
+        let key = rustls_pemfile::private_key(&mut key_reader)
+            .map_err(|e| format!("解析 Docker 客户端私钥失败: {}", e))?
+            .ok_or_else(|| "Docker 客户端私钥文件为空或格式不支持".to_string())?;
+        Some((certs, key))
+    } else {
+        None
+    };
+
+    let mut tls_cfg = if cfg.docker_tls_insecure {
+        let b = builder
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(DockerNoCertVerifier));
+        match client_auth_certs_key {
+            Some((certs, key)) => b
+                .with_client_auth_cert(certs, key)
+                .map_err(|e| format!("配置 Docker mTLS 证书失败: {}", e))?,
+            None => b.with_no_client_auth(),
+        }
+    } else {
+        let b = builder.with_root_certificates(root_store);
+        match client_auth_certs_key {
+            Some((certs, key)) => b
+                .with_client_auth_cert(certs, key)
+                .map_err(|e| format!("配置 Docker mTLS 证书失败: {}", e))?,
+            None => b.with_no_client_auth(),
+        }
+    };
+    tls_cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Ok(Arc::new(tls_cfg))
+}
+
+async fn spawn_docker_tls_bridge(
+    remote_host: String,
+    remote_port: u16,
+    tls_cfg: Arc<rustls::ClientConfig>,
+) -> Result<(std::net::SocketAddr, tokio::task::AbortHandle), String> {
+    let server_name = rustls::pki_types::ServerName::try_from(remote_host.clone())
+        .map_err(|e| format!("无效的 Docker TLS 主机名 ({}): {}", remote_host, e))?;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| format!("绑定本地 Docker TLS 代理端口失败: {}", e))?;
+    let local_addr = listener
+        .local_addr()
+        .map_err(|e| format!("获取本地 Docker TLS 代理地址失败: {}", e))?;
+    let connector = tokio_rustls::TlsConnector::from(tls_cfg);
+
+    let handle = tokio::spawn(async move {
+        while let Ok((mut inbound, _)) = listener.accept().await {
+            let conn = connector.clone();
+            let host = remote_host.clone();
+            let sname = server_name.clone();
+            tokio::spawn(async move {
+                if let Ok(tcp) = tokio::net::TcpStream::connect((host.as_str(), remote_port)).await {
+                    if let Ok(mut tls_stream) = conn.connect(sname, tcp).await {
+                        let _ = tokio::io::copy_bidirectional(&mut inbound, &mut tls_stream).await;
+                    }
+                }
+            });
+        }
+    });
+
+    Ok((local_addr, handle.abort_handle()))
 }
 

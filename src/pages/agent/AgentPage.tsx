@@ -16,12 +16,14 @@ interface Props {
     settings: AppSettings
     onOpenSettings?: () => void
     onAwaitingApprovalChange?: (waiting: boolean) => void
+    active?: boolean
 }
 
 export default function AgentPage({
     settings,
     onOpenSettings,
     onAwaitingApprovalChange,
+    active = true,
 }: Props) {
     const { t } = useTranslation('agent')
     const { consumePendingAgentPrompt } = useSession()
@@ -48,7 +50,7 @@ export default function AgentPage({
         renameConversation,
         deleteConversation,
         retryFromTurn,
-    } = useAgentStream(settings, onAwaitingApprovalChange)
+    } = useAgentStream(settings, onAwaitingApprovalChange, active)
 
     const [draft, setDraft] = useState<string | null>(null)
     const [panelOpen, setPanelOpen] = useState(true)
@@ -80,9 +82,13 @@ export default function AgentPage({
 
     const handlePickWorkspace = useCallback(async () => {
         if (streaming) return
-        const picked = await API.chooseLocalFolder()
-        if (!picked) return
-        await updateWorkspaceDir(picked)
+        try {
+            const picked = await API.chooseLocalFolder()
+            if (!picked) return
+            await updateWorkspaceDir(picked)
+        } catch (err) {
+            message.error(typeof err === 'string' ? err : err instanceof Error ? err.message : String(err))
+        }
     }, [streaming, updateWorkspaceDir])
 
     const handleClearWorkspace = useCallback(() => {
@@ -189,6 +195,7 @@ export default function AgentPage({
                             <MessageList
                                 turns={turns}
                                 streaming={streaming}
+                                active={active}
                                 onSelectStarter={handleSelectStarter}
                                 onRespondApproval={respondApproval}
                                 onRespondAskUser={respondAskUser}

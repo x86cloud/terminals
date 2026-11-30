@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { Button, Tooltip, Dropdown, App } from 'antd'
 import { FileText, Folder, Trash2, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -27,6 +27,8 @@ export default function KeyItemTree({
 }) {
     const { t: tr } = useTranslation('redis')
     const { message } = App.useApp()
+    const [nodeLimit, setNodeLimit] = useState(200)
+    const visibleNodes = nodes.length > nodeLimit ? nodes.slice(0, nodeLimit) : nodes
     const handleCopy = async (keyName: string) => {
         if (await copyText(keyName)) {
             message.success(tr('keys.copiedKey'))
@@ -35,7 +37,7 @@ export default function KeyItemTree({
 
     return (
         <>
-            {nodes.map((node) => {
+            {visibleNodes.map((node) => {
                 const isExpanded = expandedKeys.has(node.key)
                 const isSelected = node.isLeaf && node.fullKey === selected
                 const typeStyle = node.type ? TYPE_COLOR[node.type] : null
@@ -163,6 +165,13 @@ export default function KeyItemTree({
                     </React.Fragment>
                 )
             })}
+            {nodes.length > nodeLimit && (
+                <div style={{ padding: `4px 0 4px ${level * 14 + 20}px` }}>
+                    <Button size="small" type="link" onClick={() => setNodeLimit((n) => n + 200)}>
+                        {tr('keys.more', '更多')} ({nodes.length - nodeLimit})
+                    </Button>
+                </div>
+            )}
         </>
     )
 }

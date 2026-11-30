@@ -168,11 +168,17 @@ export default function UsersPanel({
     // Revoke a single grant rule
     const handleRevokeSingleGrant = (stmt: string, targetUser: string, targetHost: string) => {
         let revokeSql = stmt
-        if (stmt.startsWith('GRANT ')) {
+        if (/^GRANT\s+/i.test(stmt)) {
             revokeSql = stmt.replace(/^GRANT\s+/i, 'REVOKE ')
+            const hasGrantOption = /\s+WITH\s+GRANT\s+OPTION\b/i.test(revokeSql)
+            revokeSql = revokeSql.replace(/\s+WITH\s+GRANT\s+OPTION\b/i, '')
+            revokeSql = revokeSql.replace(/\s+IDENTIFIED\s+BY\s+(?:'[^']*'|"[^"]*"|\S+)/i, '')
             const lastToIndex = revokeSql.lastIndexOf(' TO ')
             if (lastToIndex !== -1) {
                 revokeSql = revokeSql.substring(0, lastToIndex) + ' FROM ' + revokeSql.substring(lastToIndex + 4)
+            }
+            if (hasGrantOption) {
+                revokeSql = revokeSql.replace(/^REVOKE\s+/i, 'REVOKE GRANT OPTION, ')
             }
         }
 

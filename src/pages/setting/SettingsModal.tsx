@@ -1,8 +1,8 @@
-import { useEffect, useState, useCallback, useRef } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import { Button } from 'antd'
 import { ArrowLeft, Palette, Bot, Info } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { AppSettings, AiModelItem } from '@/types'
+import { AppSettings } from '@/types'
 import { applyThemeMode, applyGlobalFont } from '@/utils/theme'
 import AppearanceTab from '@/pages/setting/AppearanceTab'
 import AiAgentTab from '@/pages/setting/AiAgentTab'
@@ -21,50 +21,6 @@ type SettingsTab = 'appearance' | 'aiAgent' | 'about'
 export default function SettingsModal({ open, settings, onClose, onSave }: Props) {
     const { t } = useTranslation('settings')
     const [activeTab, setActiveTab] = useState<SettingsTab>('appearance')
-    const [themeMode, setThemeMode] = useState<'light' | 'dark' | 'system'>('light')
-    const [globalFontFamily, setGlobalFontFamily] = useState('system')
-    const [closeAction, setCloseAction] = useState<'ask' | 'minimize' | 'quit'>('ask')
-    const [tabWindowCloseAction, setTabWindowCloseAction] = useState<'restore' | 'close'>('restore')
-    const [language, setLanguage] = useState<'system' | 'zh-CN' | 'en-US'>('system')
-
-    const [aiEnabled, setAiEnabled] = useState(false)
-    const [aiBaseUrl, setAiBaseUrl] = useState('https://api.deepseek.com')
-    const [aiApiKey, setAiApiKey] = useState('')
-    const [aiModel, setAiModel] = useState('deepseek-v4-flash')
-    const [aiModels, setAiModels] = useState<AiModelItem[]>([])
-    const [activeModelId, setActiveModelId] = useState<string>('')
-    const [aiTemperature, setAiTemperature] = useState(0.7)
-    const [aiModelContextTokens, setAiModelContextTokens] = useState(65536)
-    const [aiEnableMultimodal, setAiEnableMultimodal] = useState(false)
-    const [aiEnableThinking, setAiEnableThinking] = useState(false)
-    const [aiReasoningEffort, setAiReasoningEffort] = useState<'none' | 'low' | 'medium' | 'high'>('medium')
-    const [aiSubAgentModelId, setAiSubAgentModelId] = useState('')
-    const [aiSystemPrompt, setAiSystemPrompt] = useState('')
-
-    const prevOpenRef = useRef(false)
-    useEffect(() => {
-        if (open && !prevOpenRef.current && settings) {
-            setLanguage(settings.language || 'system')
-            setThemeMode(settings.themeMode || 'light')
-            setGlobalFontFamily(settings.globalFontFamily || 'system')
-            setCloseAction(settings.closeAction || 'ask')
-            setTabWindowCloseAction(settings.tabWindowCloseAction || 'restore')
-            setAiEnabled(!!settings.aiEnabled)
-            setAiBaseUrl(settings.aiBaseUrl || 'https://api.deepseek.com')
-            setAiApiKey(settings.aiApiKey || '')
-            setAiModel(settings.aiModel || 'deepseek-v4-flash')
-            setAiModels(settings.aiModels || [])
-            setActiveModelId(settings.activeModelId || '')
-            setAiTemperature(settings.aiTemperature ?? 0.7)
-            setAiModelContextTokens(settings.aiModelContextTokens || 65536)
-            setAiEnableMultimodal(!!settings.aiEnableMultimodal)
-            setAiEnableThinking(!!settings.aiEnableThinking)
-            setAiReasoningEffort(settings.aiReasoningEffort || 'medium')
-            setAiSubAgentModelId(settings.aiSubAgentModelId || '')
-            setAiSystemPrompt(settings.aiSystemPrompt || '')
-        }
-        prevOpenRef.current = open
-    }, [open, settings])
 
     useEffect(() => {
         if (!open) return
@@ -77,96 +33,44 @@ export default function SettingsModal({ open, settings, onClose, onSave }: Props
         return () => window.removeEventListener('keydown', handleKeyDown)
     }, [open, onClose])
 
-    const persistSettings = useCallback((partial: Partial<AppSettings>) => {
-        onSave({
-            ...settings,
-            language,
-            themeMode,
-            globalFontFamily,
-            closeAction,
-            tabWindowCloseAction,
-            aiEnabled,
-            aiBaseUrl,
-            aiApiKey,
-            aiModel,
-            aiModels,
-            activeModelId,
-            aiTemperature,
-            aiModelContextTokens,
-            aiEnableMultimodal,
-            aiEnableThinking,
-            aiReasoningEffort,
-            aiSubAgentModelId,
-            aiSystemPrompt,
-            ...partial,
-        })
-    }, [
-        settings,
-        language,
-        themeMode,
-        globalFontFamily,
-        closeAction,
-        tabWindowCloseAction,
-        aiEnabled,
-        aiBaseUrl,
-        aiApiKey,
-        aiModel,
-        aiModels,
-        activeModelId,
-        aiTemperature,
-        aiModelContextTokens,
-        aiEnableMultimodal,
-        aiEnableThinking,
-        aiReasoningEffort,
-        aiSubAgentModelId,
-        aiSystemPrompt,
-        onSave,
-    ])
+    const persistSettings = useCallback(
+        (partial: Partial<AppSettings>) => {
+            onSave({ ...settings, ...partial })
+        },
+        [settings, onSave]
+    )
 
     if (!open) return null
 
+    const language = settings.language || 'system'
+    const themeMode = settings.themeMode || 'light'
+    const globalFontFamily = settings.globalFontFamily || 'system'
+    const closeAction = settings.closeAction || 'ask'
+    const tabWindowCloseAction = settings.tabWindowCloseAction || 'restore'
+
     const handleLanguageChange = (lang: 'system' | 'zh-CN' | 'en-US') => {
-        setLanguage(lang)
         persistSettings({ language: lang })
     }
 
     const handleThemeChange = (mode: 'light' | 'dark' | 'system') => {
-        setThemeMode(mode)
         applyThemeMode(mode)
         persistSettings({ themeMode: mode })
     }
 
     const handleGlobalFontChange = (fontKey: string) => {
-        setGlobalFontFamily(fontKey)
         applyGlobalFont(fontKey)
         persistSettings({ globalFontFamily: fontKey })
     }
 
     const handleCloseActionChange = (action: 'ask' | 'minimize' | 'quit') => {
-        setCloseAction(action)
         persistSettings({ closeAction: action })
     }
 
     const handleTabWindowCloseActionChange = (action: 'restore' | 'close') => {
-        setTabWindowCloseAction(action)
         persistSettings({ tabWindowCloseAction: action })
     }
 
     const handleAiAgentChange = (fields: Partial<AppSettings>) => {
-        if (fields.aiEnabled !== undefined) setAiEnabled(fields.aiEnabled)
-        if (fields.aiBaseUrl !== undefined) setAiBaseUrl(fields.aiBaseUrl)
-        if (fields.aiApiKey !== undefined) setAiApiKey(fields.aiApiKey)
-        if (fields.aiModel !== undefined) setAiModel(fields.aiModel)
-        if (fields.aiModels !== undefined) setAiModels(fields.aiModels)
-        if (fields.activeModelId !== undefined) setActiveModelId(fields.activeModelId)
-        if (fields.aiTemperature !== undefined) setAiTemperature(fields.aiTemperature)
-        if (fields.aiModelContextTokens !== undefined) setAiModelContextTokens(fields.aiModelContextTokens)
-        if (fields.aiEnableMultimodal !== undefined) setAiEnableMultimodal(fields.aiEnableMultimodal)
-        if (fields.aiEnableThinking !== undefined) setAiEnableThinking(fields.aiEnableThinking)
-        if (fields.aiReasoningEffort !== undefined) setAiReasoningEffort(fields.aiReasoningEffort)
-        if (fields.aiSubAgentModelId !== undefined) setAiSubAgentModelId(fields.aiSubAgentModelId)
-        if (fields.aiSystemPrompt !== undefined) setAiSystemPrompt(fields.aiSystemPrompt)
-
         persistSettings(fields)
     }
 
@@ -235,26 +139,24 @@ export default function SettingsModal({ open, settings, onClose, onSave }: Props
 
                 {activeTab === 'aiAgent' && (
                     <AiAgentTab
-                        aiEnabled={aiEnabled}
-                        aiBaseUrl={aiBaseUrl}
-                        aiApiKey={aiApiKey}
-                        aiModel={aiModel}
-                        aiModels={aiModels}
-                        activeModelId={activeModelId}
-                        aiTemperature={aiTemperature}
-                        aiModelContextTokens={aiModelContextTokens}
-                        aiEnableMultimodal={aiEnableMultimodal}
-                        aiEnableThinking={aiEnableThinking}
-                        aiReasoningEffort={aiReasoningEffort}
-                        aiSubAgentModelId={aiSubAgentModelId}
-                        aiSystemPrompt={aiSystemPrompt}
+                        aiEnabled={!!settings.aiEnabled}
+                        aiBaseUrl={settings.aiBaseUrl || 'https://api.deepseek.com'}
+                        aiApiKey={settings.aiApiKey || ''}
+                        aiModel={settings.aiModel || 'deepseek-v4-flash'}
+                        aiModels={settings.aiModels || []}
+                        activeModelId={settings.activeModelId || ''}
+                        aiTemperature={settings.aiTemperature ?? 0.7}
+                        aiModelContextTokens={settings.aiModelContextTokens || 65536}
+                        aiEnableMultimodal={!!settings.aiEnableMultimodal}
+                        aiEnableThinking={!!settings.aiEnableThinking}
+                        aiReasoningEffort={settings.aiReasoningEffort || 'medium'}
+                        aiSubAgentModelId={settings.aiSubAgentModelId || ''}
+                        aiSystemPrompt={settings.aiSystemPrompt || ''}
                         onChange={handleAiAgentChange}
                     />
                 )}
 
-                {activeTab === 'about' && (
-                    <AboutTab />
-                )}
+                {activeTab === 'about' && <AboutTab />}
             </div>
         </div>
     )
