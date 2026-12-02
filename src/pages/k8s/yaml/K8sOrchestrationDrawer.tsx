@@ -96,7 +96,7 @@ export default function K8sOrchestrationDrawer({
         const trimmed = formYaml.trim()
         return Boolean(
             editingRecord ||
-                (trimmed && trimmed !== DEFAULT_ORCHESTRATION_TEMPLATE(defaultTargetNs).trim())
+            (trimmed && trimmed !== DEFAULT_ORCHESTRATION_TEMPLATE(defaultTargetNs).trim())
         )
     }, [editingRecord, formYaml, defaultTargetNs])
 
@@ -198,8 +198,8 @@ export default function K8sOrchestrationDrawer({
                     <span>
                         {editingRecord
                             ? t('k8s:yaml.drawerTitleEdit', {
-                                  name: formName || editingRecord.name,
-                              })
+                                name: formName || editingRecord.name,
+                            })
                             : t('k8s:yaml.drawerTitleNew')}
                     </span>
                     {editingRecord && (
@@ -214,7 +214,7 @@ export default function K8sOrchestrationDrawer({
                     )}
                 </div>
             }
-            width={860}
+            size={860}
             open={open}
             onClose={() => !saving && !aiGenerating && onClose()}
             extra={
@@ -263,8 +263,8 @@ export default function K8sOrchestrationDrawer({
                         {saving
                             ? t('k8s:yaml.validatingAndDeploying')
                             : editingRecord?.status === 'deployed'
-                              ? t('k8s:yaml.saveAndRedeploy')
-                              : t('k8s:yaml.saveAndDeploy')}
+                                ? t('k8s:yaml.saveAndRedeploy')
+                                : t('k8s:yaml.saveAndDeploy')}
                     </Button>
                 </div>
             }

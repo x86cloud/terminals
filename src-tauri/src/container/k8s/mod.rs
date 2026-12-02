@@ -1,5 +1,6 @@
 pub mod config;
 pub mod exec;
+pub mod files;
 pub mod lifecycle;
 pub mod manager;
 pub mod network;
@@ -10,6 +11,7 @@ pub mod yaml;
 
 pub use config::*;
 pub use exec::*;
+pub use files::*;
 pub use lifecycle::*;
 pub use manager::*;
 pub use network::*;

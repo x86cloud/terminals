@@ -6606,6 +6606,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bollard",
+ "bytes",
  "chrono",
  "dirs 5.0.1",
  "futures-util",

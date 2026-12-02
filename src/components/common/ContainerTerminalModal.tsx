@@ -13,6 +13,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
 import { API, subscribe } from '@/api'
+import ContainerFilePanel from '@/components/common/ContainerFilePanel'
 import { base64ToBytes, copyText } from '@/utils'
 import { useTheme } from '@/contexts/ThemeContext'
 import { getTerminalTheme } from '@/theme'
@@ -410,15 +411,37 @@ export default function ContainerTerminalModal({ open, onClose, target }: Props)
             destroyOnHidden
         >
             <div
-                ref={hostRef}
                 style={{
+                    display: 'flex',
                     width: '100%',
                     height: '100%',
-                    padding: '8px 12px',
-                    boxSizing: 'border-box',
-                    backgroundColor: 'inherit',
+                    minWidth: 0,
+                    overflow: 'hidden',
                 }}
-            />
+            >
+                <div
+                    ref={hostRef}
+                    style={{
+                        flex: 1,
+                        minWidth: 0,
+                        height: '100%',
+                        padding: '8px 12px',
+                        boxSizing: 'border-box',
+                        backgroundColor: 'inherit',
+                    }}
+                />
+                <div
+                    style={{
+                        flex: '0 0 400px',
+                        width: 400,
+                        height: '100%',
+                        borderLeft: '1px solid var(--border)',
+                        overflow: 'hidden',
+                    }}
+                >
+                    <ContainerFilePanel open={open} target={target} />
+                </div>
+            </div>
         </Modal>
     )
 }

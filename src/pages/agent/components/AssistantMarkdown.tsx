@@ -8,5 +8,12 @@ interface Props {
 
 export default function AssistantMarkdown({ content, streaming }: Props) {
     if (!content) return null
-    return <MarkdownViewer content={content} streaming={streaming} className={s.markdownProse} />
+    return (
+        <MarkdownViewer
+            content={content}
+            streaming={streaming}
+            variant="minimal"
+            className={s.markdownProse}
+        />
+    )
 }

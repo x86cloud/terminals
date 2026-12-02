@@ -123,19 +123,33 @@ impl DockerClient {
             .map(|n| (n.name, n.id))
             .collect();
 
-        // Default network
-        let default_net_name = format!("{}_default", project_name);
-        let mut default_labels = HashMap::new();
-        default_labels.insert(COMPOSE_PROJECT_LABEL.to_string(), project_name.to_string());
-        default_labels.insert(COMPOSE_NETWORK_LABEL.to_string(), "default".to_string());
-        default_labels.insert(COMPOSE_VERSION_LABEL.to_string(), version.to_string());
-        default_labels.insert(TERMINAL_COMPOSE_ID_LABEL.to_string(), req.id.clone());
+        // Only create `{project}_default` network if at least one service uses default compose networking
+        let needs_default_network = spec.services.values().any(|svc| {
+            svc.network_mode.trim().is_empty()
+                && svc
+                    .networks
+                    .as_ref()
+                    .map(|v| {
+                        v.is_null()
+                            || v.as_array().map(|a| a.is_empty()).unwrap_or(false)
+                            || v.as_object().map(|o| o.is_empty()).unwrap_or(false)
+                    })
+                    .unwrap_or(true)
+        });
+        if needs_default_network {
+            let default_net_name = format!("{}_default", project_name);
+            let mut default_labels = HashMap::new();
+            default_labels.insert(COMPOSE_PROJECT_LABEL.to_string(), project_name.to_string());
+            default_labels.insert(COMPOSE_NETWORK_LABEL.to_string(), "default".to_string());
+            default_labels.insert(COMPOSE_VERSION_LABEL.to_string(), version.to_string());
+            default_labels.insert(TERMINAL_COMPOSE_ID_LABEL.to_string(), req.id.clone());
 
-        let default_net_id = self
-            .ensure_network(&default_net_name, "bridge", false, default_labels, &mut existing_networks)
-            .await?;
-        network_map.insert("default".to_string(), default_net_id.clone());
-        newly_created_networks.push(default_net_id);
+            let default_net_id = self
+                .ensure_network(&default_net_name, "bridge", false, default_labels, &mut existing_networks)
+                .await?;
+            network_map.insert("default".to_string(), default_net_id.clone());
+            newly_created_networks.push(default_net_id);
+        }
 
         // Custom networks
         for (n_key, n_spec) in &spec.networks {

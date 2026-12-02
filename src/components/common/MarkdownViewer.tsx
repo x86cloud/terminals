@@ -9,6 +9,7 @@ import s from './MarkdownViewer.module.less'
 interface MarkdownViewerProps {
     content?: string
     streaming?: boolean
+    variant?: 'default' | 'minimal'
     className?: string
     onWikiLinkClick?: (target: string) => void
 }
@@ -170,6 +171,7 @@ const StableMarkdownBlock = React.memo(({ raw, enableWikiLinks }: { raw: string;
 export const MarkdownViewer: React.FC<MarkdownViewerProps> = React.memo(({
     content = '',
     streaming = false,
+    variant = 'default',
     className = '',
     onWikiLinkClick,
 }) => {
@@ -284,7 +286,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = React.memo(({
     return (
         <div
             ref={containerRef}
-            className={`${s.markdownWrapper} ${className}`}
+            className={`${s.markdownWrapper} ${variant === 'minimal' ? s.minimal : ''} ${className}`}
             onClick={handleClick}
         >
             {stableBlocks.map((block, idx) => (

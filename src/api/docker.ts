@@ -174,4 +174,64 @@ export const dockerApi = {
         invoke<void>('docker_exec_resize', { serverId, execId, cols, rows }),
     dockerExecClose: (execId: string): Promise<void> =>
         invoke<void>('docker_exec_close', { execId }),
+    dockerListContainerFiles: (
+        id: string,
+        containerId: string,
+        path: string
+    ): Promise<import('@/types').ContainerDirListing> =>
+        invoke<import('@/types').ContainerDirListing>('docker_list_container_files', {
+            id,
+            containerId,
+            path,
+        }),
+    dockerReadContainerFile: (id: string, containerId: string, path: string): Promise<string> =>
+        invoke<string>('docker_read_container_file', { id, containerId, path }),
+    dockerWriteContainerFile: (
+        id: string,
+        containerId: string,
+        path: string,
+        content: string
+    ): Promise<void> =>
+        invoke<void>('docker_write_container_file', { id, containerId, path, content }),
+    dockerUploadContainerFiles: (
+        id: string,
+        containerId: string,
+        remoteDir: string
+    ): Promise<number> =>
+        invoke<number>('docker_upload_container_files', { id, containerId, remoteDir }),
+    dockerUploadContainerData: (
+        id: string,
+        containerId: string,
+        remotePath: string,
+        dataBase64: string
+    ): Promise<void> =>
+        invoke<void>('docker_upload_container_data', {
+            id,
+            containerId,
+            remotePath,
+            dataBase64,
+        }),
+    dockerDownloadContainerFile: (
+        id: string,
+        containerId: string,
+        remotePath: string
+    ): Promise<string> =>
+        invoke<string>('docker_download_container_file', { id, containerId, remotePath }),
+    dockerMkdirContainer: (id: string, containerId: string, path: string): Promise<void> =>
+        invoke<void>('docker_mkdir_container', { id, containerId, path }),
+    dockerCreateContainerFile: (id: string, containerId: string, path: string): Promise<void> =>
+        invoke<void>('docker_create_container_file', { id, containerId, path }),
+    dockerRenameContainerPath: (
+        id: string,
+        containerId: string,
+        oldPath: string,
+        newPath: string
+    ): Promise<void> =>
+        invoke<void>('docker_rename_container_path', { id, containerId, oldPath, newPath }),
+    dockerRemoveContainerPaths: (
+        id: string,
+        containerId: string,
+        paths: string[]
+    ): Promise<void> =>
+        invoke<void>('docker_remove_container_paths', { id, containerId, paths }),
 }

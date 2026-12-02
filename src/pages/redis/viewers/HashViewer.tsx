@@ -375,7 +375,7 @@ export default function HashViewer({ session, selected, value, onReload, flash }
                 title={t('viewers.hash.inspectTitle', { field: inspectDrawer.field })}
                 open={inspectDrawer.open}
                 onClose={() => setInspectDrawer({ open: false, field: '', val: '' })}
-                width={620}
+                size={620}
                 extra={
                     <Space size={6}>
                         <Button

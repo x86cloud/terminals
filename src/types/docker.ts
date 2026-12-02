@@ -181,3 +181,19 @@ export interface DockerAiComposeResult {
     projectName: string
     yamlContent: string
 }
+
+export interface ContainerFileEntry {
+    name: string
+    path: string
+    isDir: boolean
+    isSymlink: boolean
+    linkTarget: string
+    size: number
+    mode: string
+    mtime: number
+}
+
+export interface ContainerDirListing {
+    path: string
+    entries: ContainerFileEntry[]
+}

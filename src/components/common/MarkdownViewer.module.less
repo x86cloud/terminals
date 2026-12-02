@@ -295,3 +295,89 @@
         opacity: 0;
     }
 }
+
+/* ---------------- LLM 对话克制极简阅读流模式 ---------------- */
+.markdownWrapper.minimal {
+    h1,
+    h2 {
+        border-bottom: none;
+        padding-bottom: 0;
+    }
+
+    h1 {
+        font-size: 1.18em;
+    }
+
+    h2 {
+        font-size: 1.12em;
+    }
+
+    h3 {
+        font-size: 1.05em;
+    }
+
+    :not(pre) > code {
+        border: none;
+        background: var(--bg-3, rgba(125, 125, 125, 0.1));
+        padding: 1px 5px;
+    }
+
+    blockquote {
+        background: transparent;
+        border-left: 2px solid color-mix(in srgb, var(--border, rgba(125, 125, 125, 0.3)) 85%, transparent);
+        border-radius: 0;
+        padding: 2px 10px;
+    }
+
+    .tableContainer {
+        border: none;
+        border-radius: 0;
+        margin: 6px 0;
+
+        table {
+            th,
+            td {
+                border: none;
+                border-bottom: 1px solid color-mix(in srgb, var(--border, rgba(125, 125, 125, 0.18)) 70%, transparent);
+                padding: 5px 8px;
+            }
+
+            th {
+                background: transparent;
+                color: var(--text-dim, #8b949e);
+            }
+
+            tr:nth-child(even) {
+                background: transparent;
+            }
+        }
+    }
+
+    .codeBlockContainer {
+        border: none;
+        margin: 6px 0;
+
+        .codeHeader {
+            position: absolute;
+            top: 6px;
+            right: 8px;
+            z-index: 2;
+            padding: 1px 4px;
+            gap: 6px;
+            background: rgba(24, 26, 31, 0.85);
+            backdrop-filter: blur(4px);
+            border-bottom: none;
+            border-radius: 4px;
+            opacity: 0.45;
+            transition: opacity 0.15s ease;
+        }
+
+        &:hover .codeHeader {
+            opacity: 1;
+        }
+
+        .codeContentWrap pre.codePre {
+            padding: 10px 12px !important;
+        }
+    }
+}

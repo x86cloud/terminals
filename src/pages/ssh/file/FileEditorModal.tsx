@@ -9,8 +9,10 @@ import m from '@/pages/ssh/file/FileEditorModal.module.less'
 
 interface Props {
     open: boolean
-    sessionId: string
+    sessionId?: string
     filePath: string
+    readContent?: (filePath: string) => Promise<string>
+    writeContent?: (filePath: string, content: string) => Promise<void>
     onClose: () => void
 }
 
@@ -22,7 +24,14 @@ function detectLang(fileName: string): LangKey {
     return 'plain'
 }
 
-export default function FileEditorModal({ open, sessionId, filePath, onClose }: Props) {
+export default function FileEditorModal({
+    open,
+    sessionId = '',
+    filePath,
+    readContent,
+    writeContent,
+    onClose,
+}: Props) {
     const { t } = useTranslation(['file', 'common'])
     const { message, modal } = App.useApp()
     const [content, setContent] = useState('')
@@ -32,6 +41,10 @@ export default function FileEditorModal({ open, sessionId, filePath, onClose }: 
 
     const onCloseRef = useRef(onClose)
     onCloseRef.current = onClose
+    const readContentRef = useRef(readContent)
+    readContentRef.current = readContent
+    const writeContentRef = useRef(writeContent)
+    writeContentRef.current = writeContent
     const tRef = useRef(t)
     tRef.current = t
     const messageRef = useRef(message)
@@ -41,7 +54,10 @@ export default function FileEditorModal({ open, sessionId, filePath, onClose }: 
         if (!open || !filePath) return
         let mounted = true
         setLoading(true)
-        API.readRemoteFile(sessionId, filePath)
+        const loader = readContentRef.current
+            ? readContentRef.current(filePath)
+            : API.readRemoteFile(sessionId, filePath)
+        loader
             .then((text) => {
                 if (!mounted) return
                 setContent(text || '')
@@ -85,7 +101,11 @@ export default function FileEditorModal({ open, sessionId, filePath, onClose }: 
         if (!open || !filePath || saving) return
         setSaving(true)
         try {
-            await API.writeRemoteFile(sessionId, filePath, content)
+            if (writeContentRef.current) {
+                await writeContentRef.current(filePath, content)
+            } else {
+                await API.writeRemoteFile(sessionId, filePath, content)
+            }
             setOriginalContent(content)
             message.success(t('file:editor.savedFile', { name: filePath.split('/').pop() }))
         } catch (err) {

@@ -288,7 +288,7 @@ export default function ComposeEditorDrawer({
             }
             open={open}
             onClose={() => !busy && onClose()}
-            width={780}
+            size={780}
             extra={
                 <AntSpace size={8}>
                     <AntButton onClick={onClose} disabled={busy}>

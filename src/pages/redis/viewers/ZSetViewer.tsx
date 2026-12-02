@@ -349,7 +349,7 @@ export default function ZSetViewer({ session, selected, value, onReload, flash }
                 title={t('viewers.zset.inspectTitle', { score: inspectDrawer.score })}
                 open={inspectDrawer.open}
                 onClose={() => setInspectDrawer({ open: false, member: '', score: 0 })}
-                width={600}
+                size={600}
                 extra={
                     <Space size={6}>
                         <Button size="small" icon={<Copy size={12} />} onClick={async () => { if (await copyText(inspectDrawer.member)) message.success(t('viewers.common.copiedMember')) }}>

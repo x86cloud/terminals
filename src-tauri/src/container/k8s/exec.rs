@@ -244,6 +244,170 @@ impl K8sClient {
 
         Ok((stdout_buf, stderr_buf, exit_code))
     }
+
+    pub async fn run_exec_with_stdin(
+        &self,
+        namespace: &str,
+        pod_name: &str,
+        container: &str,
+        cmd_args: &[&str],
+        stdin_bytes: &[u8],
+        timeout: Duration,
+    ) -> Result<(String, String, i32), String> {
+        let ns = if namespace.trim().is_empty() {
+            "default"
+        } else {
+            namespace.trim()
+        };
+        crate::container::k8s::utils::validate_k8s_segment(ns, "namespace")?;
+        crate::container::k8s::utils::validate_k8s_segment(pod_name, "pod_name")?;
+        if !container.trim().is_empty() {
+            crate::container::k8s::utils::validate_k8s_segment(container.trim(), "container")?;
+        }
+
+        let ws_base = if let Some(rest) = self.base_url.strip_prefix("https://") {
+            format!("wss://{}", rest)
+        } else if let Some(rest) = self.base_url.strip_prefix("http://") {
+            format!("ws://{}", rest)
+        } else {
+            format!("wss://{}", self.base_url)
+        };
+
+        let mut ws_url = url::Url::parse(&format!(
+            "{}/api/v1/namespaces/{}/pods/{}/exec",
+            ws_base, ns, pod_name
+        ))
+        .map_err(|e| format!("构造 Exec URL 失败: {}", e))?;
+
+        {
+            let mut qp = ws_url.query_pairs_mut();
+            qp.append_pair("stdin", "true");
+            qp.append_pair("stdout", "true");
+            qp.append_pair("stderr", "true");
+            qp.append_pair("tty", "false");
+            for arg in cmd_args {
+                qp.append_pair("command", arg);
+            }
+            if !container.trim().is_empty() {
+                qp.append_pair("container", container.trim());
+            }
+        }
+
+        let mut req = ws_url
+            .as_str()
+            .into_client_request()
+            .map_err(|e| format!("构造 WebSocket 请求失败: {}", e))?;
+
+        req.headers_mut().insert(
+            "Sec-WebSocket-Protocol",
+            HeaderValue::from_static("v4.channel.k8s.io"),
+        );
+        if !self.bearer_token.is_empty() {
+            if let Ok(hv) = HeaderValue::from_str(&format!("Bearer {}", self.bearer_token)) {
+                req.headers_mut().insert(AUTHORIZATION, hv);
+            }
+        }
+
+        let connector = self.ws_tls_connector.clone();
+        let (ws_stream, _) = tokio::time::timeout(
+            Duration::from_secs(15),
+            tokio_tungstenite::connect_async_tls_with_config(req, None, false, connector),
+        )
+        .await
+        .map_err(|_| "连接 Pod Exec WebSocket 超时".to_string())?
+        .map_err(|e| format!("连接 Pod 远程执行通道失败: {}", e))?;
+
+        let (mut ws_sink, mut ws_source) = ws_stream.split();
+        for chunk in stdin_bytes.chunks(32 * 1024) {
+            let mut frame = Vec::with_capacity(1 + chunk.len());
+            frame.push(0u8);
+            frame.extend_from_slice(chunk);
+            ws_sink
+                .send(WsMessage::Binary(frame.into()))
+                .await
+                .map_err(|e| format!("发送 Pod Exec 数据失败: {}", e))?;
+        }
+        let _ = ws_sink.flush().await;
+
+        const MAX_EXEC_OUTPUT: usize = 16 * 1024 * 1024;
+        let mut stdout_buf = String::new();
+        let mut stderr_buf = String::new();
+        let mut exit_code: i32 = 0;
+
+        let read_loop = async {
+            while let Some(msg) = ws_source.next().await {
+                match msg {
+                    Ok(WsMessage::Binary(data)) => {
+                        if data.len() > 1 {
+                            let channel = data[0];
+                            let payload = String::from_utf8_lossy(&data[1..]);
+                            match channel {
+                                1 => {
+                                    if stdout_buf.len() < MAX_EXEC_OUTPUT {
+                                        let rem = MAX_EXEC_OUTPUT - stdout_buf.len();
+                                        let slice = &payload.as_bytes()[..payload.len().min(rem)];
+                                        stdout_buf.push_str(&String::from_utf8_lossy(slice));
+                                    }
+                                }
+                                2 => {
+                                    if stderr_buf.len() < MAX_EXEC_OUTPUT {
+                                        let rem = MAX_EXEC_OUTPUT - stderr_buf.len();
+                                        let slice = &payload.as_bytes()[..payload.len().min(rem)];
+                                        stderr_buf.push_str(&String::from_utf8_lossy(slice));
+                                    }
+                                }
+                                3 => {
+                                    if let Ok(st) = serde_json::from_str::<serde_json::Value>(&payload) {
+                                        let status_str =
+                                            st.get("status").and_then(|v| v.as_str()).unwrap_or("");
+                                        if status_str.eq_ignore_ascii_case("Success") {
+                                            exit_code = 0;
+                                        } else {
+                                            exit_code = st
+                                                .get("details")
+                                                .and_then(|d| d.get("causes"))
+                                                .and_then(|c| c.as_array())
+                                                .and_then(|arr| {
+                                                    arr.iter().find(|item| {
+                                                        item.get("reason").and_then(|r| r.as_str())
+                                                            == Some("ExitCode")
+                                                    })
+                                                })
+                                                .and_then(|item| item.get("message").and_then(|m| m.as_str()))
+                                                .and_then(|s| s.parse::<i32>().ok())
+                                                .unwrap_or(1);
+                                            if let Some(msg_txt) = st.get("message").and_then(|v| v.as_str()) {
+                                                if !msg_txt.is_empty() && !stderr_buf.contains(msg_txt) {
+                                                    if !stderr_buf.is_empty() && !stderr_buf.ends_with('\n') {
+                                                        stderr_buf.push('\n');
+                                                    }
+                                                    stderr_buf.push_str(msg_txt);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    Ok(WsMessage::Close(_)) | Err(_) => break,
+                    _ => {}
+                }
+            }
+        };
+
+        if tokio::time::timeout(timeout, read_loop).await.is_err() {
+            if !stderr_buf.is_empty() && !stderr_buf.ends_with('\n') {
+                stderr_buf.push('\n');
+            }
+            stderr_buf.push_str(&format!("[Execution timed out after {}s]", timeout.as_secs()));
+            exit_code = 124;
+        }
+
+        let _ = ws_sink.close().await;
+        Ok((stdout_buf, stderr_buf, exit_code))
+    }
 }
 
 impl K8sManager {

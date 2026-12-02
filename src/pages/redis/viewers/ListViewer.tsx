@@ -369,7 +369,7 @@ export default function ListViewer({ session, selected, value, onReload, flash }
                 title={t('viewers.list.inspectTitle', { idx: inspectDrawer.index })}
                 open={inspectDrawer.open}
                 onClose={() => setInspectDrawer({ open: false, index: 0, val: '' })}
-                width={600}
+                size={600}
                 extra={
                     <Space size={6}>
                         <Button size="small" icon={<Copy size={12} />} onClick={async () => { if (await copyText(inspectDrawer.val)) message.success(t('viewers.common.copiedVal')) }}>

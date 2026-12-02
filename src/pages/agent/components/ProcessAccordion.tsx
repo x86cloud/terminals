@@ -56,36 +56,26 @@ export default function ProcessAccordion({
 
     return (
         <div className={s.processAccordion}>
-            <div
+            <button
+                type="button"
                 className={s.processHead}
                 onClick={() => setUserExpanded(!isOpen)}
-                role="button"
-                tabIndex={0}
             >
-                <div className={s.processHeadLeft}>
-                    <ChevronRight
-                        size={13}
-                        className={`${s.processChevron}${isOpen ? ' ' + s.open : ''}`}
-                    />
-                    {isRunning ? (
-                        <Loader2 size={13} className={s.spin} style={{ color: 'var(--accent)' }} />
-                    ) : hasError ? (
-                        <AlertCircle size={13} style={{ color: 'var(--danger)' }} />
-                    ) : (
-                        <CheckCircle2 size={13} style={{ color: 'var(--ok)' }} />
-                    )}
-                    <span className={s.processTitle}>{title}</span>
-                    <span className={s.processBadge}>{stepLabel}</span>
-                    {durationText && <span className={s.processDuration}>{durationText}</span>}
-                </div>
-                <div className={s.processHeadRight}>
-                    <span>
-                        {isOpen
-                            ? t('process.hideDetails', '收起详情')
-                            : t('process.viewDetails', '展开查看')}
-                    </span>
-                </div>
-            </div>
+                <ChevronRight
+                    size={12}
+                    className={`${s.processChevron}${isOpen ? ' ' + s.open : ''}`}
+                />
+                {isRunning ? (
+                    <Loader2 size={12} className={s.spin} style={{ color: 'var(--accent)' }} />
+                ) : hasError ? (
+                    <AlertCircle size={12} style={{ color: 'var(--danger)' }} />
+                ) : (
+                    <CheckCircle2 size={12} style={{ color: 'var(--ok)' }} />
+                )}
+                <span className={s.processTitle}>{title}</span>
+                <span className={s.processMeta}>· {stepLabel}</span>
+                {durationText && <span className={s.processDuration}>· {durationText}</span>}
+            </button>
 
             {isOpen && (
                 <div className={s.processBody}>

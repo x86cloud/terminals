@@ -310,7 +310,7 @@ export default function ColumnFilterPopover({
             onOpenChange={(v) => setOpen(v)}
             placement="bottomLeft"
             arrow={{ pointAtCenter: true }}
-            destroyTooltipOnHide
+            destroyOnHidden
         >
             <Tooltip title={tooltipTitle} mouseEnterDelay={0.4}>
                 <span

@@ -154,4 +154,138 @@ export const k8sApi = {
         invoke<K8sAiYamlResult>('k8s_ai_generate_yaml', { req }),
     k8sAiCancelYaml: (requestId: string): Promise<void> =>
         invoke<void>('k8s_ai_cancel_yaml', { requestId }),
+    k8sListContainerFiles: (
+        id: string,
+        namespace: string,
+        podName: string,
+        container: string,
+        path: string
+    ): Promise<import('@/types').ContainerDirListing> =>
+        invoke<import('@/types').ContainerDirListing>('k8s_list_container_files', {
+            id,
+            namespace,
+            podName,
+            container,
+            path,
+        }),
+    k8sReadContainerFile: (
+        id: string,
+        namespace: string,
+        podName: string,
+        container: string,
+        path: string
+    ): Promise<string> =>
+        invoke<string>('k8s_read_container_file', {
+            id,
+            namespace,
+            podName,
+            container,
+            path,
+        }),
+    k8sWriteContainerFile: (
+        id: string,
+        namespace: string,
+        podName: string,
+        container: string,
+        path: string,
+        content: string
+    ): Promise<void> =>
+        invoke<void>('k8s_write_container_file', {
+            id,
+            namespace,
+            podName,
+            container,
+            path,
+            content,
+        }),
+    k8sUploadContainerFiles: (
+        id: string,
+        namespace: string,
+        podName: string,
+        container: string,
+        remoteDir: string
+    ): Promise<number> =>
+        invoke<number>('k8s_upload_container_files', {
+            id,
+            namespace,
+            podName,
+            container,
+            remoteDir,
+        }),
+    k8sUploadContainerData: (
+        id: string,
+        namespace: string,
+        podName: string,
+        container: string,
+        remotePath: string,
+        dataBase64: string
+    ): Promise<void> =>
+        invoke<void>('k8s_upload_container_data', {
+            id,
+            namespace,
+            podName,
+            container,
+            remotePath,
+            dataBase64,
+        }),
+    k8sDownloadContainerFile: (
+        id: string,
+        namespace: string,
+        podName: string,
+        container: string,
+        remotePath: string
+    ): Promise<string> =>
+        invoke<string>('k8s_download_container_file', {
+            id,
+            namespace,
+            podName,
+            container,
+            remotePath,
+        }),
+    k8sMkdirContainer: (
+        id: string,
+        namespace: string,
+        podName: string,
+        container: string,
+        path: string
+    ): Promise<void> =>
+        invoke<void>('k8s_mkdir_container', { id, namespace, podName, container, path }),
+    k8sCreateContainerFile: (
+        id: string,
+        namespace: string,
+        podName: string,
+        container: string,
+        path: string
+    ): Promise<void> =>
+        invoke<void>('k8s_create_container_file', { id, namespace, podName, container, path }),
+    k8sRenameContainerPath: (
+        id: string,
+        namespace: string,
+        podName: string,
+        container: string,
+        oldPath: string,
+        newPath: string
+    ): Promise<void> =>
+        invoke<void>('k8s_rename_container_path', {
+            id,
+            namespace,
+            podName,
+            container,
+            oldPath,
+            newPath,
+        }),
+    k8sRemoveContainerPaths: (
+        id: string,
+        namespace: string,
+        podName: string,
+        container: string,
+        paths: string[]
+    ): Promise<void> =>
+        invoke<void>('k8s_remove_container_paths', {
+            id,
+            namespace,
+            podName,
+            container,
+            paths,
+        }),
 }

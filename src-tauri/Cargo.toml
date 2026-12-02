@@ -52,6 +52,7 @@ webpki-roots = "0.26"
 tokio-util = { version = "0.7", features = ["io", "rt"] }
 shlex = "1"
 tokio-postgres-rustls = "0.13"
+bytes = "1"
 
 [profile.release]
 codegen-units = 1

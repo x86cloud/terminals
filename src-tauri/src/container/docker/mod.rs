@@ -1,6 +1,7 @@
 pub mod compose;
 pub mod container;
 pub mod exec;
+pub mod files;
 pub mod image;
 pub mod lifecycle;
 pub mod manager;
@@ -12,6 +13,7 @@ pub mod volume;
 pub use compose::*;
 pub use container::*;
 pub use exec::*;
+pub use files::*;
 pub use image::*;
 pub use lifecycle::*;
 pub use manager::*;

@@ -52,7 +52,7 @@ interface KeysTabProps {
     onOpenCreateKey?: () => void
 }
 
-const KeysTab = React.memo(function KeysTab({
+function KeysTabInner({
     session,
     pattern,
     setPattern,
@@ -452,6 +452,7 @@ const KeysTab = React.memo(function KeysTab({
             />
         </div>
     )
-})
+}
 
+const KeysTab = React.memo(KeysTabInner)
 export default KeysTab

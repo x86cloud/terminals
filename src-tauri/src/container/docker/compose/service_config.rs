@@ -68,13 +68,22 @@ pub(super) fn build_service_container_config(
     let dns_list = parse_string_slice_or_string(&svc.dns);
     let shm_bytes = parse_shm_size(&svc.shm_size);
 
+    let net_mode = svc.network_mode.trim();
+    let has_explicit_network_mode = !net_mode.is_empty();
+    let skip_port_bindings = net_mode.eq_ignore_ascii_case("host")
+        || net_mode.eq_ignore_ascii_case("none")
+        || net_mode.starts_with("container:")
+        || net_mode.starts_with("service:");
+
     let mut host_cfg = json!({
-        "PortBindings": port_bindings,
         "Binds": binds,
         "Mounts": mounts,
         "RestartPolicy": restart_policy,
         "Privileged": svc.privileged,
     });
+    if !skip_port_bindings {
+        host_cfg["PortBindings"] = json!(port_bindings);
+    }
     if !svc.cap_add.is_empty() {
         host_cfg["CapAdd"] = json!(svc.cap_add);
     }
@@ -98,8 +107,8 @@ pub(super) fn build_service_container_config(
             });
         }
     }
-    if !svc.network_mode.is_empty() {
-        host_cfg["NetworkMode"] = json!(svc.network_mode);
+    if has_explicit_network_mode {
+        host_cfg["NetworkMode"] = json!(net_mode);
     }
     if let Some(sysctls_val) = &svc.sysctls {
         let mut sysctl_map: HashMap<String, String> = HashMap::new();
@@ -125,17 +134,24 @@ pub(super) fn build_service_container_config(
         }
     }
 
-    let mut target_networks =
-        resolve_service_networks(project_name, service_name, &svc.networks, network_map);
-    if target_networks.is_empty() {
-        if let Some(def_net) = network_map.get("default") {
-            target_networks.push(ServiceNetworkAttachment {
-                network_id: def_net.clone(),
-                aliases: vec![service_name.to_string(), container_name.to_string()],
-                ipv4_address: String::new(),
-            });
+    // When `network_mode` is set (e.g. host/none/bridge/container:...), Docker manages the network
+    // namespace exclusively and must NOT attach compose bridge networks in NetworkingConfig.
+    let target_networks = if has_explicit_network_mode {
+        Vec::new()
+    } else {
+        let mut nets =
+            resolve_service_networks(project_name, service_name, &svc.networks, network_map);
+        if nets.is_empty() {
+            if let Some(def_net) = network_map.get("default") {
+                nets.push(ServiceNetworkAttachment {
+                    network_id: def_net.clone(),
+                    aliases: vec![service_name.to_string(), container_name.to_string()],
+                    ipv4_address: String::new(),
+                });
+            }
         }
-    }
+        nets
+    };
 
     let mut cfg_json = json!({
         "Image": svc.image,
@@ -143,9 +159,11 @@ pub(super) fn build_service_container_config(
         "Labels": labels,
         "Tty": svc.tty,
         "OpenStdin": svc.stdin_open,
-        "ExposedPorts": exposed_ports,
         "HostConfig": host_cfg,
     });
+    if !skip_port_bindings && !exposed_ports.is_empty() {
+        cfg_json["ExposedPorts"] = json!(exposed_ports);
+    }
     if !cmd.is_empty() {
         cfg_json["Cmd"] = json!(cmd);
     }

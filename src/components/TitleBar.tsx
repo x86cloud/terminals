@@ -238,7 +238,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                             <Tooltip
                                 title={langDropdownOpen ? null : t('switchLanguage')}
                                 open={langDropdownOpen ? false : undefined}
-                                destroyTooltipOnHide
+                                destroyOnHidden
                             >
                                 <Button
                                     size="small"
