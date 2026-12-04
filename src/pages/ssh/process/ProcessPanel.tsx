@@ -7,6 +7,7 @@ import { API } from '@/api'
 import { SSHProcessInfo } from '@/types'
 import { errorMessage, formatBytes } from '@/utils'
 import { ConfirmModal, ConfirmState } from '@/components/Modal'
+import { useTableScrollY } from '@/pages/ssh/useTableScrollY'
 import p from '@/pages/ssh/process/ProcessPanel.module.less'
 
 interface Props {
@@ -84,6 +85,9 @@ export default function ProcessPanel({ sessionId, active, reconnectSeq = 0 }: Pr
                 pr.command.toLowerCase().includes(kw)
         )
     }, [procs, keyword])
+
+    const tableWrapRef = useRef<HTMLDivElement | null>(null)
+    const tableScrollY = useTableScrollY(tableWrapRef, filtered.length)
 
     const handleKill = (proc: SSHProcessInfo) => {
         setConfirm({
@@ -218,7 +222,7 @@ export default function ProcessPanel({ sessionId, active, reconnectSeq = 0 }: Pr
                 />
             )}
 
-            <div className={p.tableWrap}>
+            <div ref={tableWrapRef} className={p.tableWrap}>
                 <Table<SSHProcessInfo>
                     rowKey="pid"
                     size="small"
@@ -238,7 +242,7 @@ export default function ProcessPanel({ sessionId, active, reconnectSeq = 0 }: Pr
                             setPageSize(ps)
                         },
                     }}
-                    scroll={{ y: 'calc(100vh - 280px)' }}
+                    scroll={{ y: tableScrollY }}
                 />
             </div>
 

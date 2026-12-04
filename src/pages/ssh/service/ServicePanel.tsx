@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
 import { SSHServiceInfo } from '@/types'
 import { errorMessage } from '@/utils'
+import { useTableScrollY } from '@/pages/ssh/useTableScrollY'
 import s from '@/pages/ssh/service/ServicePanel.module.less'
 
 interface Props {
@@ -112,6 +113,9 @@ export default function ServicePanel({ sessionId, active, reconnectSeq = 0 }: Pr
 
         return list
     }, [services, filterTab, keyword])
+
+    const tableWrapRef = useRef<HTMLDivElement | null>(null)
+    const tableScrollY = useTableScrollY(tableWrapRef, filteredServices.length)
 
     const handleControl = async (svc: SSHServiceInfo, action: 'start' | 'stop' | 'restart') => {
         const actionText = action === 'start' ? t('ssh:service.start') : action === 'stop' ? t('ssh:service.stop') : t('ssh:service.restart')
@@ -285,7 +289,7 @@ export default function ServicePanel({ sessionId, active, reconnectSeq = 0 }: Pr
                 />
             )}
 
-            <div className={s.tableWrap}>
+            <div ref={tableWrapRef} className={s.tableWrap}>
                 <Table<SSHServiceInfo>
                     rowKey="name"
                     size="small"
@@ -305,7 +309,7 @@ export default function ServicePanel({ sessionId, active, reconnectSeq = 0 }: Pr
                             setPageSize(ps)
                         },
                     }}
-                    scroll={{ y: 'calc(100vh - 280px)' }}
+                    scroll={{ y: tableScrollY }}
                 />
             </div>
 

@@ -1,0 +1,124 @@
+@import (reference) '../../styles/variables.less';
+
+.fabWrap {
+    position: absolute;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    transition: right 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+
+    &.dragging {
+        transition: none !important;
+    }
+}
+
+.bubbleMenu {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    opacity: 0;
+    transform: translateY(8px) scale(0.92);
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+
+    &.open {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+        pointer-events: auto;
+    }
+}
+
+.bubbleBtn {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid @border;
+    background: @bg-elev-solid;
+    color: @text-dim;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+    transition: transform 0.15s ease, color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+    padding: 0;
+
+    &:hover {
+        transform: scale(1.08);
+        color: @accent;
+        border-color: color-mix(in srgb, @accent 55%, @border);
+        background: @bg-2-solid;
+    }
+}
+
+.mainBall {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 1px solid color-mix(in srgb, @accent 45%, @border);
+    background: color-mix(in srgb, @bg-elev-solid 92%, @accent 8%);
+    color: @accent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: grab;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    user-select: none;
+    -webkit-user-select: none;
+    transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+    padding: 0;
+
+    &:hover {
+        transform: scale(1.06);
+        box-shadow: 0 8px 24px color-mix(in srgb, @accent 28%, rgba(0, 0, 0, 0.3));
+        background: @bg-2-solid;
+    }
+
+    &:active {
+        cursor: grabbing;
+        transform: scale(0.98);
+    }
+}
+
+.modalHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-right: 28px;
+}
+
+.modalTitle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: @text;
+}
+
+.modalHost {
+    font-size: 12px;
+    font-weight: 400;
+    color: @text-dim;
+    font-family: @font-mono;
+}
+
+.tabLabel {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.modalBody {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}

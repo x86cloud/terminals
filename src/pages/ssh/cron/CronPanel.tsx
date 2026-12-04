@@ -8,6 +8,7 @@ import CronModal, { explainCron } from '@/pages/ssh/cron/CronModal'
 import { API } from '@/api'
 import { SSHCronItem } from '@/types'
 import { errorMessage } from '@/utils'
+import { useTableScrollY } from '@/pages/ssh/useTableScrollY'
 import c from '@/pages/ssh/cron/CronPanel.module.less'
 
 interface Props {
@@ -94,6 +95,9 @@ export default function CronPanel({ sessionId, active, reconnectSeq = 0 }: Props
                 it.comment.toLowerCase().includes(kw)
         )
     }, [items, keyword])
+
+    const tableWrapRef = useRef<HTMLDivElement | null>(null)
+    const tableScrollY = useTableScrollY(tableWrapRef, filteredItems.length)
 
     const handleSaveList = async (nextList: SSHCronItem[]) => {
         setBusy(true)
@@ -301,17 +305,16 @@ export default function CronPanel({ sessionId, active, reconnectSeq = 0 }: Props
                 />
             )}
 
-            <div className={c.tableWrap}>
-                <div className={c.tableInner}>
-                    <Table<SSHCronItem>
-                        rowKey="id"
-                        size="small"
-                        columns={columns}
-                        dataSource={filteredItems}
-                        loading={busy}
-                        pagination={{ pageSize: 50, showSizeChanger: true, pageSizeOptions: ['20', '50', '100', '200'] }}
-                    />
-                </div>
+            <div ref={tableWrapRef} className={c.tableWrap}>
+                <Table<SSHCronItem>
+                    rowKey="id"
+                    size="small"
+                    columns={columns}
+                    dataSource={filteredItems}
+                    loading={busy}
+                    pagination={{ pageSize: 50, showSizeChanger: true, pageSizeOptions: ['20', '50', '100', '200'] }}
+                    scroll={{ x: 'max-content', y: tableScrollY }}
+                />
             </div>
 
             {/* 新建/编辑 Modal */}

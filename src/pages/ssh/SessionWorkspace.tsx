@@ -1,12 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Segmented } from 'antd'
-import { Folder, BarChart2, Play, Plug, Clock, ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import TerminalView from '@/pages/ssh/terminal/TerminalView'
 import FilePanel from '@/pages/ssh/file/FilePanel'
-import DashboardPanel from '@/pages/ssh/dashboard/DashboardPanel'
-import ProcessPanel from '@/pages/ssh/process/ProcessPanel'
-import ServicePanel from '@/pages/ssh/service/ServicePanel'
-import CronPanel from '@/pages/ssh/cron/CronPanel'
+import OpsFloatingMenu from '@/pages/ssh/OpsFloatingMenu'
 import DisconnectOverlay, { SshConnectionUiState } from '@/pages/ssh/DisconnectOverlay'
 import { API, subscribe } from '@/api'
 import { useSession } from '@/contexts/SessionContext'
@@ -45,7 +41,6 @@ export default function SessionWorkspace({
         return 540
     })
     const [showPanel, setShowPanel] = useState<boolean>(false)
-    const [activeTab, setActiveTab] = useState<'files' | 'process' | 'service' | 'cron' | 'dashboard'>('files')
     const [isDragging, setIsDragging] = useState(false)
     const draggingRef = useRef(false)
     const panelWidthRef = useRef(panelWidth)
@@ -342,25 +337,8 @@ export default function SessionWorkspace({
                     {showPanel ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
                 </div>
 
-                <div className={w.panelHeader}>
-                    <div className={w.panelTabsScroll}>
-                        <Segmented
-                            size="small"
-                            value={activeTab}
-                            onChange={(val) => setActiveTab(val as any)}
-                            options={[
-                                { label: <span className={w.tabLabel}><Folder size={13} /> {t('tabs.files')}</span>, value: 'files' },
-                                { label: <span className={w.tabLabel}><BarChart2 size={13} /> {t('tabs.dashboard')}</span>, value: 'dashboard' },
-                                { label: <span className={w.tabLabel}><Play size={13} /> {t('tabs.process')}</span>, value: 'process' },
-                                { label: <span className={w.tabLabel}><Plug size={13} /> {t('tabs.service')}</span>, value: 'service' },
-                                { label: <span className={w.tabLabel}><Clock size={13} /> {t('tabs.cron')}</span>, value: 'cron' },
-                            ]}
-                        />
-                    </div>
-                </div>
-
                 <div className={w.panelContent}>
-                    <div className={w.fileTabContent} style={{ display: activeTab === 'files' ? 'flex' : 'none' }}>
+                    <div className={w.fileTabContent}>
                         <FilePanel
                             sessionId={session.id}
                             homeDir={session.homeDir}
@@ -369,28 +347,20 @@ export default function SessionWorkspace({
                             onPathChange={handlePath}
                         />
                     </div>
-                    <DashboardPanel
-                        sessionId={session.id}
-                        active={active && showPanel && activeTab === 'dashboard'}
-                        reconnectSeq={reconnectSeq}
-                    />
-                    <ProcessPanel
-                        sessionId={session.id}
-                        active={active && showPanel && activeTab === 'process'}
-                        reconnectSeq={reconnectSeq}
-                    />
-                    <ServicePanel
-                        sessionId={session.id}
-                        active={active && showPanel && activeTab === 'service'}
-                        reconnectSeq={reconnectSeq}
-                    />
-                    <CronPanel
-                        sessionId={session.id}
-                        active={active && showPanel && activeTab === 'cron'}
-                        reconnectSeq={reconnectSeq}
-                    />
                 </div>
             </div>
+
+            {connStatus === 'connected' && (
+                <OpsFloatingMenu
+                    sessionId={session.id}
+                    sessionTitle={session.title || `${session.host}:${session.port}`}
+                    active={active}
+                    reconnectSeq={reconnectSeq}
+                    showFilePanel={showPanel}
+                    filePanelWidth={panelWidth}
+                    workspaceRef={rootRef}
+                />
+            )}
 
             {connStatus !== 'connected' && (
                 <DisconnectOverlay
