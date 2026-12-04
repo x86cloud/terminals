@@ -618,8 +618,13 @@ export default function App() {
         [settings.themeMode, isDark, handleToggleTheme]
     )
 
+    const antdTheme = useMemo(
+        () => getAntdTheme(settings.themeMode, settings.globalFontFamily),
+        [settings.themeMode, settings.globalFontFamily]
+    )
+
     return (
-        <ConfigProvider locale={getAntdLocale(settings.language)} theme={getAntdTheme(settings.themeMode)}>
+        <ConfigProvider locale={getAntdLocale(settings.language)} theme={antdTheme}>
             <AntdApp>
                 <ThemeContext.Provider value={themeContextValue}>
                     <SessionProvider>

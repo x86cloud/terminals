@@ -14,18 +14,25 @@ export const DEFAULT_SETTINGS: AppSettings = {
 }
 
 const GLOBAL_FONT_MAP: Record<string, string> = {
-    system: '"Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif',
-    msyh: '"Microsoft YaHei UI", sans-serif',
+    system: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", sans-serif',
+    msyh: '"Microsoft YaHei UI", "Microsoft YaHei", sans-serif',
     segoe: '"Segoe UI", "Microsoft YaHei UI", sans-serif',
-    inter: '"Inter", system-ui, -apple-system, sans-serif',
-    harmony: '"HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif',
-    mono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Courier New", monospace',
+    inter: '"Inter", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif',
+    harmony: '"HarmonyOS Sans SC", "HarmonyOS Sans", "PingFang SC", "Microsoft YaHei UI", sans-serif',
+    mono: 'ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas, "Courier New", monospace',
+}
+
+export function resolveGlobalFontFamily(fontKey?: string): string {
+    const key = fontKey || 'system'
+    return GLOBAL_FONT_MAP[key] || GLOBAL_FONT_MAP.system
 }
 
 export function applyGlobalFont(fontKey?: string) {
-    const key = fontKey || 'system'
-    const fontStr = GLOBAL_FONT_MAP[key] || GLOBAL_FONT_MAP.system
+    const fontStr = resolveGlobalFontFamily(fontKey)
     document.documentElement.style.setProperty('--font-family', fontStr)
+    if (document.body) {
+        document.body.style.fontFamily = fontStr
+    }
 }
 
 export function applyThemeMode(mode: 'light' | 'dark' | 'system') {

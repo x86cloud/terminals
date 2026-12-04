@@ -1,7 +1,11 @@
 import { theme, type ThemeConfig } from 'antd'
 import type { ITheme } from '@xterm/xterm'
+import { resolveGlobalFontFamily } from '@/utils/theme'
 
-export function getAntdTheme(themeMode: 'dark' | 'light' | 'system' = 'dark'): ThemeConfig {
+export function getAntdTheme(
+    themeMode: 'dark' | 'light' | 'system' = 'dark',
+    globalFontFamily?: string
+): ThemeConfig {
     const prefersDark = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
     const isDark = themeMode === 'dark' || (themeMode === 'system' && prefersDark)
 
@@ -17,7 +21,7 @@ export function getAntdTheme(themeMode: 'dark' | 'light' | 'system' = 'dark'): T
             borderRadiusSM: 6,
             borderRadiusLG: 16,
             borderRadiusXS: 4,
-            fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Open Sans", "Helvetica Neue", sans-serif',
+            fontFamily: resolveGlobalFontFamily(globalFontFamily),
             colorBgBase: isDark ? '#0a0b0e' : '#ffffff',
             colorBgContainer: isDark ? '#1b1e23' : '#ffffff',
             colorBgElevated: isDark ? '#22262d' : '#ffffff',
