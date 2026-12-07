@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Checkbox, Input, Modal, Tabs, message } from 'antd'
+import { Button, Checkbox, Inline, Input, Modal, Tabs, Textarea, toast } from '@/components/ui'
 import { FileUp, Globe, StickyNote } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
@@ -34,30 +34,30 @@ export default function WikiIngestModal({ open, onClose, onIngested }: Props) {
             let res
             if (tab === 'file') {
                 if (!pickedFile.trim()) {
-                    message.warning(t('wiki:ingest.pickFile'))
+                    toast.warning(t('wiki:ingest.pickFile'))
                     return
                 }
                 res = await API.wikiIngestFile(pickedFile)
             } else if (tab === 'url') {
                 if (!url.trim()) {
-                    message.warning(t('wiki:ingest.urlRequired', '请输入网页地址'))
+                    toast.warning(t('wiki:ingest.urlRequired', '请输入网页地址'))
                     return
                 }
                 res = await API.wikiIngestUrl(url.trim())
             } else {
                 if (!title.trim()) {
-                    message.warning(t('wiki:ingest.titleRequired', '请输入资料标题'))
+                    toast.warning(t('wiki:ingest.titleRequired', '请输入资料标题'))
                     return
                 }
                 if (!content.trim()) {
-                    message.warning(t('wiki:ingest.contentRequired', '请输入正文内容'))
+                    toast.warning(t('wiki:ingest.contentRequired', '请输入正文内容'))
                     return
                 }
                 res = await API.wikiIngestText(title.trim(), content.trim(), 'manual')
             }
 
             if (!autoCompile) {
-                message.success(t('wiki:ingest.ingestedOnly', { path: res.relPath }))
+                toast.success(t('wiki:ingest.ingestedOnly', { path: res.relPath }))
             }
             setPickedFile('')
             setUrl('')
@@ -66,7 +66,7 @@ export default function WikiIngestModal({ open, onClose, onIngested }: Props) {
             onClose()
             onIngested(res.relPath, res.title, autoCompile)
         } catch (err) {
-            message.error(typeof err === 'string' ? err : String(err))
+            toast.error(typeof err === 'string' ? err : String(err))
         } finally {
             setSubmitting(false)
         }
@@ -76,12 +76,18 @@ export default function WikiIngestModal({ open, onClose, onIngested }: Props) {
         <Modal
             title={t('wiki:ingest.title')}
             open={open}
-            onCancel={onClose}
-            onOk={() => void handleSubmit()}
-            okText={t('wiki:ingest.submit')}
-            cancelText={t('common:cancel')}
-            confirmLoading={submitting}
+            onOpenChange={(v) => { if (!v) onClose() }}
             width={560}
+            footer={
+                <Inline gap={8} justify="flex-end">
+                    <Button variant="secondary" onClick={onClose}>
+                        {t('common:cancel')}
+                    </Button>
+                    <Button variant="primary" loading={submitting} onClick={() => void handleSubmit()}>
+                        {t('wiki:ingest.submit')}
+                    </Button>
+                </Inline>
+            }
         >
             <Tabs
                 activeKey={tab}
@@ -153,7 +159,7 @@ export default function WikiIngestModal({ open, onClose, onIngested }: Props) {
                                     <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 4 }}>
                                         {t('wiki:ingest.textContent')}
                                     </div>
-                                    <Input.TextArea
+                                    <Textarea
                                         rows={6}
                                         value={content}
                                         onChange={(e) => setContent(e.target.value)}
@@ -169,7 +175,7 @@ export default function WikiIngestModal({ open, onClose, onIngested }: Props) {
             <div style={{ marginTop: 14 }}>
                 <Checkbox
                     checked={autoCompile}
-                    onChange={(e) => setAutoCompile(e.target.checked)}
+                    onCheckedChange={setAutoCompile}
                 >
                     <span style={{ fontSize: 12.5 }}>{t('wiki:ingest.autoCompile')}</span>
                 </Checkbox>

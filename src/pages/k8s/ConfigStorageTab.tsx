@@ -1,16 +1,16 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import {
-    Table,
-    Space,
+    DataTable,
+    Inline,
     Tag,
     Button,
     Input,
     Segmented,
-    App,
+    toast,
     Tooltip,
     Popconfirm,
-} from 'antd'
-import type { ColumnsType } from 'antd/es/table'
+    type DataTableColumn,
+} from '@/components/ui'
 import {
     FileCode,
     Lock,
@@ -79,7 +79,6 @@ spec:
 
 export default function ConfigStorageTab({ serverId, currentNamespace, initialSearchKw, initialSubTab, refreshSignal = 0 }: Props) {
     const { t } = useTranslation(['k8s', 'common'])
-    const { message } = App.useApp()
     const [subTab, setSubTab] = useState<'configmap' | 'secret' | 'pvc'>(initialSubTab || 'configmap')
     const [configMaps, setConfigMaps] = useState<K8sConfigMapInfo[]>([])
     const [secrets, setSecrets] = useState<K8sSecretInfo[]>([])
@@ -134,13 +133,13 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
             }
         } catch (err: any) {
             if (seq !== reqSeqRef.current) return
-            message.error(t('k8s:storage.fetchFail', { error: err.message || String(err) }))
+            toast.error(t('k8s:storage.fetchFail', { error: err.message || String(err) }))
         } finally {
             if (seq === reqSeqRef.current) {
                 setLoading(false)
             }
         }
-    }, [serverId, currentNamespace, subTab, message, t])
+    }, [serverId, currentNamespace, subTab, t])
 
     useEffect(() => {
         void fetchData()
@@ -157,7 +156,7 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
             await API.k8sDeleteConfigMap(serverId, record.namespace, record.name)
             fetchData()
         } catch (err: any) {
-            message.error(t('k8s:storage.deleteConfigMapFail', { error: err.message || String(err) }))
+            toast.error(t('k8s:storage.deleteConfigMapFail', { error: err.message || String(err) }))
         }
     }
 
@@ -166,7 +165,7 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
             await API.k8sDeleteSecret(serverId, record.namespace, record.name)
             fetchData()
         } catch (err: any) {
-            message.error(t('k8s:storage.deleteSecretFail', { error: err.message || String(err) }))
+            toast.error(t('k8s:storage.deleteSecretFail', { error: err.message || String(err) }))
         }
     }
 
@@ -175,7 +174,7 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
             await API.k8sDeletePVC(serverId, record.namespace, record.name)
             fetchData()
         } catch (err: any) {
-            message.error(t('k8s:storage.deletePvcFail', { error: err.message || String(err) }))
+            toast.error(t('k8s:storage.deletePvcFail', { error: err.message || String(err) }))
         }
     }
 
@@ -211,28 +210,28 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
         return pvc.name.toLowerCase().includes(kw) || pvc.namespace.toLowerCase().includes(kw) || (pvc.storageClass && pvc.storageClass.toLowerCase().includes(kw))
     })
 
-    const cmColumns: ColumnsType<K8sConfigMapInfo> = [
+    const cmColumns: DataTableColumn<K8sConfigMapInfo>[] = [
         {
             title: t('k8s:storage.colConfigName'),
             dataIndex: 'name',
             key: 'name',
-            render: (name: string, record) => (
-                <Space size={8}>
+            render: (name: string) => (
+                <Inline gap={8}>
                     <FileCode size={14} color="var(--accent)" />
                     <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--text)' }}>{name}</span>
-                    <Tooltip title={t('k8s:storage.copyConfigName')}>
+                    <Tooltip content={t('k8s:storage.copyConfigName')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Copy size={11} />}
                             onClick={async () => {
                                 if (await copyText(name)) {
-                                    message.success(t('k8s:storage.copiedConfigName'))
+                                    toast.success(t('k8s:storage.copiedConfigName'))
                                 }
                             }}
                         />
                     </Tooltip>
-                </Space>
+                </Inline>
             ),
         },
         {
@@ -240,14 +239,14 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
             dataIndex: 'namespace',
             key: 'namespace',
             width: 140,
-            render: (ns: string) => <Tag color="blue">{ns}</Tag>,
+            render: (ns: string) => <Tag tone="blue">{ns}</Tag>,
         },
         {
             title: t('k8s:storage.colKeyCount'),
             dataIndex: 'dataCount',
             key: 'dataCount',
             width: 150,
-            render: (count: number) => <Tag color="geekblue">{t('k8s:storage.keyCount', { count })}</Tag>,
+            render: (count: number) => <Tag tone="blue">{t('k8s:storage.keyCount', { count })}</Tag>,
         },
         {
             title: t('k8s:storage.colKeys'),
@@ -255,14 +254,14 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
             render: (_, record) => {
                 const keys = Object.keys(record.data || {})
                 return (
-                    <Space size={4} wrap>
+                    <Inline gap={4} wrap>
                         {keys.slice(0, 5).map((k) => (
-                            <Tag key={k} color="default" style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                            <Tag key={k} tone="default" style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
                                 {k}
                             </Tag>
                         ))}
                         {keys.length > 5 && <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>+{keys.length - 5} ...</span>}
-                    </Space>
+                    </Inline>
                 )
             },
         },
@@ -281,9 +280,9 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
             width: 170,
             align: 'right',
             render: (_, record) => (
-                <Space size={6}>
+                <Inline gap={6} justify="flex-end">
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<Code size={12} />}
                         onClick={() => openEditYaml('ConfigMap', record.namespace, record.name)}
                     >
@@ -292,42 +291,42 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
                     <Popconfirm
                         title={t('k8s:storage.deleteConfigConfirm', { name: record.name })}
                         description={t('k8s:storage.deleteConfigDesc', { namespace: record.namespace })}
-                        okText={t('common:confirm')}
+                        confirmText={t('common:confirm')}
                         cancelText={t('common:cancel')}
-                        okButtonProps={{ danger: true }}
+                        danger
                         onConfirm={() => handleDeleteConfigMap(record)}
                     >
-                        <Button size="small" danger icon={<Trash2 size={12} />}>
+                        <Button size="sm" variant="danger-ghost" icon={<Trash2 size={12} />}>
                             {t('common:delete')}
                         </Button>
                     </Popconfirm>
-                </Space>
+                </Inline>
             ),
         },
     ]
 
-    const secretColumns: ColumnsType<K8sSecretInfo> = [
+    const secretColumns: DataTableColumn<K8sSecretInfo>[] = [
         {
             title: t('k8s:storage.colSecretName'),
             dataIndex: 'name',
             key: 'name',
-            render: (name: string, record) => (
-                <Space size={8}>
+            render: (name: string) => (
+                <Inline gap={8}>
                     <Lock size={14} color="#eab308" />
                     <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--text)' }}>{name}</span>
-                    <Tooltip title={t('k8s:storage.copySecretName')}>
+                    <Tooltip content={t('k8s:storage.copySecretName')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Copy size={11} />}
                             onClick={async () => {
                                 if (await copyText(name)) {
-                                    message.success(t('k8s:storage.copiedSecretName'))
+                                    toast.success(t('k8s:storage.copiedSecretName'))
                                 }
                             }}
                         />
                     </Tooltip>
-                </Space>
+                </Inline>
             ),
         },
         {
@@ -335,7 +334,7 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
             dataIndex: 'namespace',
             key: 'namespace',
             width: 140,
-            render: (ns: string) => <Tag color="blue">{ns}</Tag>,
+            render: (ns: string) => <Tag tone="blue">{ns}</Tag>,
         },
         {
             title: t('k8s:storage.colSecretType'),
@@ -353,7 +352,7 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
             dataIndex: 'dataCount',
             key: 'dataCount',
             width: 120,
-            render: (count: number) => <Tag color="gold">{t('k8s:storage.keyCount', { count })}</Tag>,
+            render: (count: number) => <Tag tone="gold">{t('k8s:storage.keyCount', { count })}</Tag>,
         },
         {
             title: t('k8s:storage.colCreatedAt'),
@@ -370,9 +369,9 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
             width: 170,
             align: 'right',
             render: (_, record) => (
-                <Space size={6}>
+                <Inline gap={6} justify="flex-end">
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<Code size={12} />}
                         onClick={() => openEditYaml('Secret', record.namespace, record.name)}
                     >
@@ -381,42 +380,42 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
                     <Popconfirm
                         title={t('k8s:storage.deleteSecretConfirm', { name: record.name })}
                         description={t('k8s:storage.deleteSecretDesc', { namespace: record.namespace })}
-                        okText={t('common:confirm')}
+                        confirmText={t('common:confirm')}
                         cancelText={t('common:cancel')}
-                        okButtonProps={{ danger: true }}
+                        danger
                         onConfirm={() => handleDeleteSecret(record)}
                     >
-                        <Button size="small" danger icon={<Trash2 size={12} />}>
+                        <Button size="sm" variant="danger-ghost" icon={<Trash2 size={12} />}>
                             {t('common:delete')}
                         </Button>
                     </Popconfirm>
-                </Space>
+                </Inline>
             ),
         },
     ]
 
-    const pvcColumns: ColumnsType<K8sPVCInfo> = [
+    const pvcColumns: DataTableColumn<K8sPVCInfo>[] = [
         {
             title: t('k8s:storage.colPvcName'),
             dataIndex: 'name',
             key: 'name',
-            render: (name: string, record) => (
-                <Space size={8}>
+            render: (name: string) => (
+                <Inline gap={8}>
                     <HardDrive size={14} color="var(--accent)" />
                     <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--text)' }}>{name}</span>
-                    <Tooltip title={t('k8s:storage.copyPvcName')}>
+                    <Tooltip content={t('k8s:storage.copyPvcName')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Copy size={11} />}
                             onClick={async () => {
                                 if (await copyText(name)) {
-                                    message.success(t('k8s:storage.copiedPvcName'))
+                                    toast.success(t('k8s:storage.copiedPvcName'))
                                 }
                             }}
                         />
                     </Tooltip>
-                </Space>
+                </Inline>
             ),
         },
         {
@@ -424,7 +423,7 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
             dataIndex: 'namespace',
             key: 'namespace',
             width: 140,
-            render: (ns: string) => <Tag color="blue">{ns}</Tag>,
+            render: (ns: string) => <Tag tone="blue">{ns}</Tag>,
         },
         {
             title: t('k8s:storage.colStatus'),
@@ -477,9 +476,9 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
             width: 170,
             align: 'right',
             render: (_, record) => (
-                <Space size={6}>
+                <Inline gap={6} justify="flex-end">
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<Code size={12} />}
                         onClick={() => openEditYaml('PersistentVolumeClaim', record.namespace, record.name)}
                     >
@@ -488,16 +487,16 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
                     <Popconfirm
                         title={t('k8s:storage.deletePvcConfirm', { name: record.name })}
                         description={t('k8s:storage.deletePvcDesc', { namespace: record.namespace })}
-                        okText={t('common:confirm')}
+                        confirmText={t('common:confirm')}
                         cancelText={t('common:cancel')}
-                        okButtonProps={{ danger: true }}
+                        danger
                         onConfirm={() => handleDeletePVC(record)}
                     >
-                        <Button size="small" danger icon={<Trash2 size={12} />}>
+                        <Button size="sm" variant="danger-ghost" icon={<Trash2 size={12} />}>
                             {t('common:delete')}
                         </Button>
                     </Popconfirm>
-                </Space>
+                </Inline>
             ),
         },
     ]
@@ -508,44 +507,49 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
         return 'PersistentVolumeClaim'
     }
 
+    const paginationConfig = (totalCount: number) => ({
+        current: page,
+        pageSize: pageSize,
+        total: totalCount,
+        showSizeChanger: true,
+        pageSizeOptions: ['10', '20', '50', '100'],
+        showTotal: (total: number) => {
+            const from = total === 0 ? 0 : (page - 1) * pageSize + 1
+            const to = Math.min(page * pageSize, total)
+            return t('common:paginationTotal', { defaultValue: `第 ${from}-${to} 条 / 共 ${total} 条`, from, to, total })
+        },
+        onChange: (p: number, ps: number) => {
+            setPage(p)
+            setPageSize(ps)
+        },
+    })
+
     return (
         <div>
             {/* 顶部工具栏 */}
             <div className={s.toolbar}>
                 <div className={s.toolbarLeft}>
                     <Segmented
-                        size="small"
+                        size="sm"
                         value={subTab}
-                        onChange={(v) => {
-                            setSubTab(v as any)
+                        onValueChange={(v) => {
+                            setSubTab(v as 'configmap' | 'secret' | 'pvc')
                             setPage(1)
                         }}
                         options={[
                             {
-                                label: (
-                                    <Space size={6}>
-                                        <FileCode size={13} />
-                                        <span>{t('k8s:storage.cmTab', { count: configMaps.length })}</span>
-                                    </Space>
-                                ),
+                                icon: <FileCode size={13} />,
+                                label: t('k8s:storage.cmTab', { count: configMaps.length }),
                                 value: 'configmap',
                             },
                             {
-                                label: (
-                                    <Space size={6}>
-                                        <Lock size={13} />
-                                        <span>{t('k8s:storage.secretTab', { count: secrets.length })}</span>
-                                    </Space>
-                                ),
+                                icon: <Lock size={13} />,
+                                label: t('k8s:storage.secretTab', { count: secrets.length }),
                                 value: 'secret',
                             },
                             {
-                                label: (
-                                    <Space size={6}>
-                                        <HardDrive size={13} />
-                                        <span>{t('k8s:storage.pvcTab', { count: pvcs.length })}</span>
-                                    </Space>
-                                ),
+                                icon: <HardDrive size={13} />,
+                                label: t('k8s:storage.pvcTab', { count: pvcs.length }),
                                 value: 'pvc',
                             },
                         ]}
@@ -560,23 +564,23 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
                             setPage(1)
                         }}
                         style={{ width: 280 }}
-                        size="small"
+                        size="sm"
                         allowClear
                     />
                 </div>
 
                 <div className={s.toolbarRight}>
                     <Button
-                        type="primary"
+                        variant="primary"
                         icon={<Plus size={13} />}
-                        size="small"
+                        size="sm"
                         onClick={() => openCreateYaml(getResourceKindName())}
                     >
                         {`${t('common:create')} ${subTab === 'configmap' ? 'ConfigMap' : subTab === 'secret' ? 'Secret' : 'PVC'}`}
                     </Button>
                     <Button
                         icon={<RefreshCw size={13} className={loading ? 'animate-spin' : ''} />}
-                        size="small"
+                        size="sm"
                         onClick={fetchData}
                     >
                         {t('common:refresh')}
@@ -586,64 +590,31 @@ export default function ConfigStorageTab({ serverId, currentNamespace, initialSe
 
             {/* 表格 */}
             {subTab === 'configmap' ? (
-                <Table
+                <DataTable
                     columns={cmColumns}
                     dataSource={filteredConfigMaps}
                     rowKey={(r) => `${r.namespace}/${r.name}`}
                     loading={loading}
-                    size="small"
-                    pagination={{
-                        current: page,
-                        pageSize: pageSize,
-                        total: filteredConfigMaps.length,
-                        showSizeChanger: true,
-                        pageSizeOptions: ['10', '20', '50', '100'],
-                        showTotal: (total, range) => t('common:paginationTotal', { defaultValue: `第 ${range[0]}-${range[1]} 条 / 共 ${total} 条`, from: range[0], to: range[1], total }),
-                        onChange: (p, ps) => {
-                            setPage(p)
-                            setPageSize(ps)
-                        },
-                    }}
+                    size="sm"
+                    pagination={paginationConfig(filteredConfigMaps.length)}
                 />
             ) : subTab === 'secret' ? (
-                <Table
+                <DataTable
                     columns={secretColumns}
                     dataSource={filteredSecrets}
                     rowKey={(r) => `${r.namespace}/${r.name}`}
                     loading={loading}
-                    size="small"
-                    pagination={{
-                        current: page,
-                        pageSize: pageSize,
-                        total: filteredSecrets.length,
-                        showSizeChanger: true,
-                        pageSizeOptions: ['10', '20', '50', '100'],
-                        showTotal: (total, range) => t('common:paginationTotal', { defaultValue: `第 ${range[0]}-${range[1]} 条 / 共 ${total} 条`, from: range[0], to: range[1], total }),
-                        onChange: (p, ps) => {
-                            setPage(p)
-                            setPageSize(ps)
-                        },
-                    }}
+                    size="sm"
+                    pagination={paginationConfig(filteredSecrets.length)}
                 />
             ) : (
-                <Table
+                <DataTable
                     columns={pvcColumns}
                     dataSource={filteredPvcs}
                     rowKey={(r) => `${r.namespace}/${r.name}`}
                     loading={loading}
-                    size="small"
-                    pagination={{
-                        current: page,
-                        pageSize: pageSize,
-                        total: filteredPvcs.length,
-                        showSizeChanger: true,
-                        pageSizeOptions: ['10', '20', '50', '100'],
-                        showTotal: (total, range) => t('common:paginationTotal', { defaultValue: `第 ${range[0]}-${range[1]} 条 / 共 ${total} 条`, from: range[0], to: range[1], total }),
-                        onChange: (p, ps) => {
-                            setPage(p)
-                            setPageSize(ps)
-                        },
-                    }}
+                    size="sm"
+                    pagination={paginationConfig(filteredPvcs.length)}
                 />
             )}
 

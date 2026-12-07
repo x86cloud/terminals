@@ -1,4 +1,4 @@
-import { Button, Input, Tag } from 'antd'
+import { Button, Tag, Textarea, type TagTone } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import a from '@/pages/api/WsClient.module.less'
 import sh from '@/pages/api/apiShared.module.less'
@@ -9,7 +9,7 @@ export default function WsClient({ state }: { state: ApiState }) {
     const { configTab, wsStatus, wsMessages, wsClear, url, wsInput, setWsInput, wsSendMsg } = state
     if (configTab !== 'messages') return null
 
-    const statusColor = wsStatus === 'open' ? 'success' : wsStatus === 'connecting' ? 'processing' : wsStatus === 'error' ? 'error' : 'default'
+    const statusTone: TagTone = wsStatus === 'open' ? 'success' : wsStatus === 'connecting' ? 'info' : wsStatus === 'error' ? 'error' : 'default'
     const statusText = wsStatus === 'open'
         ? t('api:ws.connected', { defaultValue: '已连接' })
         : wsStatus === 'connecting'
@@ -21,10 +21,10 @@ export default function WsClient({ state }: { state: ApiState }) {
     return (
         <div className={a.wsPanel}>
             <div className={a.wsBar}>
-                <Tag color={statusColor}>{statusText}</Tag>
+                <Tag tone={statusTone}>{statusText}</Tag>
                 <span className={a.wsUrl} title={url}>{url}</span>
                 <span className={a.toolbarRight}>
-                    <Button size="small" onClick={wsClear}>{t('api:ws.clearMessages', { defaultValue: '清空消息' })}</Button>
+                    <Button size="sm" onClick={wsClear}>{t('api:ws.clearMessages', { defaultValue: '清空消息' })}</Button>
                 </span>
             </div>
             <div className={a.wsMsgList}>
@@ -32,10 +32,10 @@ export default function WsClient({ state }: { state: ApiState }) {
                 {wsMessages.map((m, i) => (
                     <div key={i} className={`${a.wsMsg} ${a['w_' + m.dir]}`}>
                         <div className={a.wsMsgHead}>
-                            <Tag color={m.dir === 'in' ? 'green' : m.dir === 'out' ? 'blue' : 'default'}>
+                            <Tag tone={m.dir === 'in' ? 'green' : m.dir === 'out' ? 'blue' : 'default'}>
                                 {m.dir === 'in' ? t('api:ws.dirIn', { defaultValue: '收' }) : m.dir === 'out' ? t('api:ws.dirOut', { defaultValue: '发' }) : t('api:ws.dirSys', { defaultValue: '系统' })}
                             </Tag>
-                            {m.type === 'binary' && <Tag color="purple">{t('api:ws.binary', { defaultValue: '二进制' })}</Tag>}
+                            {m.type === 'binary' && <Tag tone="purple">{t('api:ws.binary', { defaultValue: '二进制' })}</Tag>}
                             <span className={a.wsTime}>{new Date(m.ts).toLocaleTimeString()}</span>
                         </div>
                         <pre className={a.wsPayload} title={m.payload}>{m.payload}</pre>
@@ -43,13 +43,13 @@ export default function WsClient({ state }: { state: ApiState }) {
                 ))}
             </div>
             <div className={a.wsComposer}>
-                <Input.TextArea
+                <Textarea
                     style={{ flex: 1 }}
                     rows={3}
                     placeholder={wsStatus === 'open' ? t('api:ws.inputPlaceholder', { defaultValue: '输入要发送的消息，Ctrl+Enter 发送' }) : t('api:ws.notConnectedPlaceholder', { defaultValue: '请先建立连接' })}
                     value={wsInput}
                     disabled={wsStatus !== 'open'}
-                    onChange={(e) => setWsInput(e.target.value)}
+                    onValueChange={setWsInput}
                     onKeyDown={(e) => {
                         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                             e.preventDefault()
@@ -58,7 +58,7 @@ export default function WsClient({ state }: { state: ApiState }) {
                     }}
                 />
                 <Button
-                    type="primary"
+                    variant="primary"
                     disabled={wsStatus !== 'open' || !wsInput.trim()}
                     onClick={wsSendMsg}
                 >

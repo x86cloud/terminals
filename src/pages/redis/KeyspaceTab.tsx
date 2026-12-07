@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Input, InputNumber, Button } from 'antd'
+import { Input, InputNumber, Button } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { subscribe } from '@/api'
 import { RedisKeyspaceMessage, RedisSlowLogEntry } from '@/types'
@@ -61,10 +61,10 @@ export default function KeyspaceTab({
         <div className={ks.panel} style={{ display: visible ? undefined : 'none' }}>
             <div className={ks.row} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>DB:</span>
-                <InputNumber size="small" style={{ width: 60 }} min={0} value={ksDb} onChange={(v) => setKsDb(v ?? 0)} />
+                <InputNumber size="sm" style={{ width: 60 }} min={0} value={ksDb} onValueChange={(v) => setKsDb(v ?? 0)} />
                 <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{t('keyspace.events', '事件:')}</span>
-                <Input size="small" style={{ maxWidth: 220 }} placeholder="expired / set / del ..." value={ksEvent} onChange={(e) => setKsEvent(e.target.value)} />
-                <Button size="small" type="primary" onClick={startKeyspace}>{t('keyspace.startWatch', '开始监听')}</Button>
+                <Input size="sm" style={{ maxWidth: 220 }} placeholder="expired / set / del ..." value={ksEvent} onChange={(e) => setKsEvent(e.target.value)} />
+                <Button size="sm" variant="primary" onClick={startKeyspace}>{t('keyspace.startWatch', '开始监听')}</Button>
             </div>
             <div className={ks.msgList}>
                 {ksMessages.length === 0 && <div className={ks.redisEmpty}>{t('keyspace.noEvents', '暂无键事件（需 Redis 开启 notify-keyspace-events）')}</div>}

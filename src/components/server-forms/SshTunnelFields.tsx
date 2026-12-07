@@ -1,5 +1,5 @@
 import React from 'react'
-import { Button, Input, InputNumber, Radio, Space } from 'antd'
+import { Button, Input, PasswordInput, InputNumber, RadioGroup, Stack, Inline } from '@/components/ui'
 import { Key } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
@@ -35,7 +35,7 @@ export const SshTunnelFields: React.FC<SshTunnelFieldsProps> = ({
         (form[fields.keyPath] ? 'key' : 'password'))
 
     return (
-        <Space orientation="vertical" size={10} style={{ width: '100%' }}>
+        <Stack gap={10} style={{ width: '100%' }}>
             <div style={{ display: 'grid', gridTemplateColumns: '3fr 1fr', gap: 10 }}>
                 <div>
                     <div style={{ fontSize: 12, marginBottom: 4, fontWeight: 500 }}>
@@ -56,7 +56,7 @@ export const SshTunnelFields: React.FC<SshTunnelFieldsProps> = ({
                         max={65535}
                         style={{ width: '100%' }}
                         value={(form[fields.port] as number) ?? 22}
-                        onChange={(v) => update({ [fields.port]: v ?? 22 })}
+                        onValueChange={(v) => update({ [fields.port]: v ?? 22 })}
                     />
                 </div>
             </div>
@@ -88,7 +88,7 @@ export const SshTunnelFields: React.FC<SshTunnelFieldsProps> = ({
                             max={65535}
                             style={{ width: '100%' }}
                             value={(form[fields.proxyLocalPort] as number) ?? 13306}
-                            onChange={(v) => update({ [fields.proxyLocalPort!]: v ?? 13306 })}
+                            onValueChange={(v) => update({ [fields.proxyLocalPort!]: v ?? 13306 })}
                         />
                     </div>
                 )}
@@ -98,15 +98,16 @@ export const SshTunnelFields: React.FC<SshTunnelFieldsProps> = ({
                 <div style={{ fontSize: 12, marginBottom: 4, fontWeight: 500 }}>
                     {t('server:authType')}
                 </div>
-                <Radio.Group
-                    size="small"
-                    buttonStyle="solid"
+                <RadioGroup
+                    size="sm"
+                    variant="button"
                     value={authType}
-                    onChange={(e) => update({ [fields.authType]: e.target.value })}
-                >
-                    <Radio.Button value="password">{t('server:authPassword')}</Radio.Button>
-                    <Radio.Button value="key">{t('server:authKey')}</Radio.Button>
-                </Radio.Group>
+                    onValueChange={(val) => update({ [fields.authType]: val })}
+                    options={[
+                        { label: t('server:authPassword'), value: 'password' },
+                        { label: t('server:authKey'), value: 'key' },
+                    ]}
+                />
             </div>
 
             {authType === 'password' ? (
@@ -114,7 +115,7 @@ export const SshTunnelFields: React.FC<SshTunnelFieldsProps> = ({
                     <div style={{ fontSize: 12, marginBottom: 4, fontWeight: 500 }}>
                         {t('server:password')}
                     </div>
-                    <Input.Password
+                    <PasswordInput
                         placeholder={t('server:passwordPlaceholder')}
                         value={(form[fields.password] as string) || ''}
                         onChange={(e) => update({ [fields.password]: e.target.value })}
@@ -126,8 +127,9 @@ export const SshTunnelFields: React.FC<SshTunnelFieldsProps> = ({
                         <div style={{ fontSize: 12, marginBottom: 4, fontWeight: 500 }}>
                             {t('server:privateKey')}
                         </div>
-                        <Space.Compact style={{ width: '100%' }}>
+                        <Inline gap={6} style={{ width: '100%' }}>
                             <Input
+                                style={{ flex: 1 }}
                                 placeholder={t('server:privateKeyPlaceholder')}
                                 value={(form[fields.keyPath] as string) || ''}
                                 onChange={(e) => update({ [fields.keyPath]: e.target.value })}
@@ -146,13 +148,13 @@ export const SshTunnelFields: React.FC<SshTunnelFieldsProps> = ({
                             >
                                 {t('server:browse')}
                             </Button>
-                        </Space.Compact>
+                        </Inline>
                     </div>
                     <div>
                         <div style={{ fontSize: 12, marginBottom: 4, fontWeight: 500 }}>
                             {t('server:passphrase')}
                         </div>
-                        <Input.Password
+                        <PasswordInput
                             placeholder={t('server:passphrasePlaceholder')}
                             value={(form[fields.passphrase] as string) || ''}
                             onChange={(e) => update({ [fields.passphrase]: e.target.value })}
@@ -160,6 +162,6 @@ export const SshTunnelFields: React.FC<SshTunnelFieldsProps> = ({
                     </div>
                 </>
             )}
-        </Space>
+        </Stack>
     )
 }

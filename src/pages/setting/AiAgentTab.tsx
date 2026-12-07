@@ -1,13 +1,10 @@
 import { useState } from 'react'
-import { Card, Input, Switch, Select, Space, Typography, Tag, Button, Popconfirm, App } from 'antd'
+import { Card, Textarea, Switch, Select, Stack, Inline, Tag, Button, Popconfirm, toast } from '@/components/ui'
 import { Bot, Server, Sparkles, Plus, Edit2, Trash2, Check, Power, RotateCcw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AppSettings, AiModelItem } from '@/types'
 import { ModelEditModal } from './components/ModelEditModal'
 import s from './AiAgentTab.module.less'
-
-const { Text } = Typography
-const { TextArea } = Input
 
 interface Props {
     aiEnabled: boolean
@@ -43,7 +40,6 @@ export default function AiAgentTab({
     onChange,
 }: Props) {
     const { t } = useTranslation(['settings', 'common'])
-    const { message } = App.useApp()
     const [editModalOpen, setEditModalOpen] = useState<boolean>(false)
     const [editingModel, setEditingModel] = useState<AiModelItem | null>(null)
 
@@ -86,7 +82,7 @@ export default function AiAgentTab({
             aiTemperature: item.temperature ?? aiTemperature,
             aiEnableMultimodal: !!item.enableMultimodal,
         })
-        message.success(
+        toast.success(
             t('aiAgent.modelSwitched', {
                 name: item.name || item.model,
                 defaultValue: `已切换当前生效模型为 ${item.name || item.model}`,
@@ -96,7 +92,7 @@ export default function AiAgentTab({
 
     const handleDeleteModel = (id: string) => {
         if (currentModels.length <= 1) {
-            message.warning(t('aiAgent.keepOneModelWarn', '至少需要保留一个模型配置'))
+            toast.warning(t('aiAgent.keepOneModelWarn', '至少需要保留一个模型配置'))
             return
         }
         const nextModels = currentModels.filter((m) => m.id !== id)
@@ -126,7 +122,7 @@ export default function AiAgentTab({
         }
 
         onChange(updates)
-        message.success(t('aiAgent.modelDeleted', '已删除模型'))
+        toast.success(t('aiAgent.modelDeleted', '已删除模型'))
     }
 
     const handleSaveModelItem = (item: AiModelItem) => {
@@ -160,7 +156,7 @@ export default function AiAgentTab({
                   }
                 : {}),
         })
-        message.success(
+        toast.success(
             existingIndex >= 0
                 ? t('aiAgent.modelUpdated', { defaultValue: '模型配置已更新' })
                 : t('aiAgent.modelAdded', { defaultValue: '已添加新模型' })
@@ -176,12 +172,12 @@ export default function AiAgentTab({
     }
 
     return (
-        <Space orientation="vertical" size={16} style={{ width: '100%' }}>
+        <Stack gap={16} style={{ width: '100%' }}>
             <div>
                 <div className={s.sectionTitle}>
                     <Bot size={18} />
                     <span>{t('aiAgent.title', 'AI 智能体配置')}</span>
-                    <Tag color="blue" style={{ marginLeft: 4, fontSize: 11 }}>
+                    <Tag tone="blue" style={{ marginLeft: 4, fontSize: 11 }}>
                         ReAct
                     </Tag>
                 </div>
@@ -206,7 +202,7 @@ export default function AiAgentTab({
                             color={aiEnabled ? 'var(--accent, #1677ff)' : 'var(--text-dim, #8c8c8c)'}
                         />
                         <span>{t('aiAgent.enableAgentTitle', '启用 AI 智能体 (全局开关)')}</span>
-                        <Tag color={aiEnabled ? 'success' : 'default'} style={{ margin: 0 }}>
+                        <Tag tone={aiEnabled ? 'success' : 'default'} style={{ margin: 0 }}>
                             {aiEnabled
                                 ? t('aiAgent.statusEnabled', '已启用')
                                 : t('aiAgent.statusDisabled', '已关闭')}
@@ -221,26 +217,25 @@ export default function AiAgentTab({
                 </div>
                 <Switch
                     checked={aiEnabled}
-                    onChange={(checked) => onChange({ aiEnabled: checked })}
+                    onCheckedChange={(checked) => onChange({ aiEnabled: checked })}
                 />
             </div>
 
             {/* 下方配置区域（当全局开关关闭时置灰禁用） */}
             <div className={!aiEnabled ? s.disabledSection : undefined}>
-                <Space orientation="vertical" size={16} style={{ width: '100%' }}>
+                <Stack gap={16} style={{ width: '100%' }}>
                     {/* 卡片 1：多模型服务配置与管理 */}
                     <Card
-                        size="small"
                         title={
-                            <Space size={8}>
+                            <Inline gap={8}>
                                 <Server size={15} />
                                 <span>{t('aiAgent.modelConfig', '大模型接入管理')}</span>
-                            </Space>
+                            </Inline>
                         }
                         extra={
                             <Button
-                                type="primary"
-                                size="small"
+                                variant="primary"
+                                size="sm"
                                 icon={<Plus size={13} />}
                                 onClick={handleAddModel}
                                 disabled={!aiEnabled}
@@ -267,21 +262,21 @@ export default function AiAgentTab({
                                                 <span className={s.modelName}>
                                                     {item.name || item.model}
                                                 </span>
-                                                <Tag color="blue">{item.model}</Tag>
-                                                <Tag color="cyan">
+                                                <Tag tone="blue">{item.model}</Tag>
+                                                <Tag tone="cyan">
                                                     {Math.round(
                                                         (item.contextTokens || 65536) / 1024
                                                     )}
                                                     K {t('aiAgent.contextTokens', '上下文')}
                                                 </Tag>
                                                 {item.enableMultimodal && (
-                                                    <Tag color="purple">
+                                                    <Tag tone="purple">
                                                         {t('aiAgent.enableMultimodal', '多模态')}
                                                     </Tag>
                                                 )}
                                                 {isActive ? (
                                                     <Tag
-                                                        color="success"
+                                                        tone="success"
                                                         icon={
                                                             <Check
                                                                 size={12}
@@ -307,15 +302,15 @@ export default function AiAgentTab({
                                         >
                                             {!isActive && (
                                                 <Button
-                                                    size="small"
-                                                    type="text"
+                                                    size="sm"
+                                                    variant="ghost"
                                                     onClick={() => handleSelectActiveModel(item)}
                                                 >
                                                     {t('aiAgent.setAsActive', '设为当前')}
                                                 </Button>
                                             )}
                                             <Button
-                                                size="small"
+                                                size="sm"
                                                 icon={<Edit2 size={13} />}
                                                 onClick={() => handleEditModel(item)}
                                             >
@@ -335,14 +330,14 @@ export default function AiAgentTab({
                                                               )
                                                             : undefined
                                                     }
-                                                    okText={t('common:ok', '确定')}
+                                                    confirmText={t('common:ok', '确定')}
                                                     cancelText={t('common:cancel', '取消')}
-                                                    okButtonProps={{ danger: true }}
+                                                    danger
                                                     onConfirm={() => handleDeleteModel(item.id)}
                                                 >
                                                     <Button
-                                                        size="small"
-                                                        danger
+                                                        size="sm"
+                                                        variant="danger-ghost"
                                                         icon={<Trash2 size={13} />}
                                                     />
                                                 </Popconfirm>
@@ -356,16 +351,15 @@ export default function AiAgentTab({
 
                     {/* 卡片 2：ReAct 思考推理与高级特性 */}
                     <Card
-                        size="small"
                         title={
-                            <Space size={8}>
+                            <Inline gap={8}>
                                 <Sparkles size={15} />
                                 <span>{t('aiAgent.advancedCardTitle', '高级特性与思考推理')}</span>
-                            </Space>
+                            </Inline>
                         }
                         style={{ borderRadius: 8 }}
                     >
-                        <Space orientation="vertical" size={14} style={{ width: '100%' }}>
+                        <Stack gap={14} style={{ width: '100%' }}>
                             <div
                                 style={{
                                     display: 'flex',
@@ -380,17 +374,17 @@ export default function AiAgentTab({
                                             '启用模型思考过程 (Thinking / Reasoning)'
                                         )}
                                     </div>
-                                    <Text type="secondary" style={{ fontSize: 12 }}>
+                                    <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>
                                         {t(
                                             'aiAgent.thinkingDesc',
                                             '在 ReAct 循环推演中展示模型的逐步推导与内心独白'
                                         )}
-                                    </Text>
+                                    </div>
                                 </div>
                                 <Switch
                                     checked={aiEnableThinking}
                                     disabled={!aiEnabled}
-                                    onChange={(checked) =>
+                                    onCheckedChange={(checked) =>
                                         onChange({ aiEnableThinking: checked })
                                     }
                                 />
@@ -407,15 +401,15 @@ export default function AiAgentTab({
                                     <div style={{ fontWeight: 500, fontSize: 13 }}>
                                         {t('aiAgent.reasoningTitle', '推理深度 (Reasoning Effort)')}
                                     </div>
-                                    <Text type="secondary" style={{ fontSize: 12 }}>
+                                    <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>
                                         {t('aiAgent.reasoningDesc', '控制推理模型的推演思考层级')}
-                                    </Text>
+                                    </div>
                                 </div>
                                 <Select
                                     style={{ width: 220 }}
                                     value={aiReasoningEffort}
                                     disabled={!aiEnabled}
-                                    onChange={(val) => onChange({ aiReasoningEffort: val })}
+                                    onValueChange={(val) => onChange({ aiReasoningEffort: val })}
                                     options={[
                                         {
                                             label: t('aiAgent.effortNone', {
@@ -457,18 +451,18 @@ export default function AiAgentTab({
                                     <div style={{ fontWeight: 500, fontSize: 13 }}>
                                         {t('aiAgent.subAgentModelTitle', '子 Agent 模型 (Sub-Agent Model)')}
                                     </div>
-                                    <Text type="secondary" style={{ fontSize: 12 }}>
+                                    <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>
                                         {t(
                                             'aiAgent.subAgentModelDesc',
                                             '可选为底层子 Agent 指定更轻量/快速的模型，留空则跟随主 Agent 当前所选模型'
                                         )}
-                                    </Text>
+                                    </div>
                                 </div>
                                 <Select
                                     style={{ width: 220, flexShrink: 0 }}
                                     value={aiSubAgentModelId || ''}
                                     disabled={!aiEnabled}
-                                    onChange={(val) => onChange({ aiSubAgentModelId: val })}
+                                    onValueChange={(val) => onChange({ aiSubAgentModelId: val })}
                                     options={[
                                         {
                                             label: t(
@@ -484,14 +478,13 @@ export default function AiAgentTab({
                                     ]}
                                 />
                             </div>
-                        </Space>
+                        </Stack>
                     </Card>
 
                     {/* 卡片 3：默认系统提示词 */}
                     <Card
-                        size="small"
                         title={
-                            <Space size={8}>
+                            <Inline gap={8}>
                                 <Bot size={15} />
                                 <span>
                                     {t(
@@ -499,12 +492,12 @@ export default function AiAgentTab({
                                         '默认系统角色提示词 (System Prompt)'
                                     )}
                                 </span>
-                            </Space>
+                            </Inline>
                         }
                         extra={
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 icon={<RotateCcw size={12} />}
                                 disabled={!aiEnabled}
                                 onClick={handleResetPrompt}
@@ -514,15 +507,15 @@ export default function AiAgentTab({
                         }
                         style={{ borderRadius: 8 }}
                     >
-                        <TextArea
-                            autoSize={{ minRows: 5, maxRows: 8 }}
+                        <Textarea
+                            rows={5}
                             value={aiSystemPrompt}
                             disabled={!aiEnabled}
-                            onChange={(e) => onChange({ aiSystemPrompt: e.target.value })}
+                            onValueChange={(val) => onChange({ aiSystemPrompt: val })}
                             placeholder={t('aiAgent.promptPlaceholder', '请输入系统提示词...')}
                         />
                     </Card>
-                </Space>
+                </Stack>
             </div>
 
             <ModelEditModal
@@ -534,7 +527,7 @@ export default function AiAgentTab({
                     setEditingModel(null)
                 }}
             />
-        </Space>
+        </Stack>
     )
 }
 

@@ -1,6 +1,8 @@
-import React, { useState, useMemo, useCallback } from 'react'
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { Pagination, Dropdown, MenuProps, Modal, App } from 'antd'
+import { Pagination, Modal, Button, Inline, type DropdownItem, toast } from '@/components/ui'
+import dropdownStyles from '@/components/ui/Dropdown.module.less'
 import { Copy, Code, Slash, CopyPlus, Trash2, Loader2, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react'
 import { copyText } from '@/utils'
 import ResizableTable, { ColDef, calcColWidthFromName } from '@/components/ResizableTable'
@@ -191,7 +193,10 @@ export default function DbDataGridView({
     onCommitNewCell, onSaveNewCellInline, onDeleteRow, onPageChange,
 }: DbDataGridViewProps) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
+
+    const [deleteConfirm, setDeleteConfirm] = useState<{ rowIdx: number; pkSummary: string } | null>(null)
+    const [deletingRow, setDeletingRow] = useState(false)
+    const contextMenuRef = useRef<HTMLDivElement | null>(null)
 
     const [contextMenu, setContextMenu] = useState<{
         open: boolean
@@ -201,6 +206,23 @@ export default function DbDataGridView({
         colKey?: string
         isNewRow?: boolean
     } | null>(null)
+
+    useEffect(() => {
+        if (!contextMenu?.open) return
+        const onDocDown = (e: MouseEvent) => {
+            if (contextMenuRef.current?.contains(e.target as Node)) return
+            setContextMenu(null)
+        }
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setContextMenu(null)
+        }
+        document.addEventListener('mousedown', onDocDown)
+        window.addEventListener('keydown', onKey)
+        return () => {
+            document.removeEventListener('mousedown', onDocDown)
+            window.removeEventListener('keydown', onKey)
+        }
+    }, [contextMenu?.open])
 
     const handleCellContextMenu = useCallback(
         (e: React.MouseEvent, rowIdx: number, colKey?: string, isNewRow = false) => {
@@ -216,7 +238,7 @@ export default function DbDataGridView({
     const handleStartNewEdit = useCallback((rowIdx: number, col: string) => setEditingNewCell({ rowIdx, col }), [setEditingNewCell])
     const handleCancelNewEdit = useCallback(() => setEditingNewCell(null), [setEditingNewCell])
 
-    const getContextMenuItems = (): MenuProps['items'] => {
+    const getContextMenuItems = (): DropdownItem[] => {
         if (!contextMenu) return []
         const { rowIdx, colKey, isNewRow } = contextMenu
         const targetRow = isNewRow ? newRows[rowIdx] : rows[rowIdx]
@@ -224,7 +246,7 @@ export default function DbDataGridView({
 
         // F1-14: Never merge rowDrafts[rowIdx] onto newRows[rowIdx]
         const fullRow: Record<string, any> = isNewRow ? { ...targetRow } : { ...targetRow, ...(rowDrafts[rowIdx] || {}) }
-        const items: NonNullable<MenuProps['items']> = []
+        const items: DropdownItem[] = []
 
         if (colKey) {
             const currentVal = fullRow[colKey]
@@ -234,7 +256,7 @@ export default function DbDataGridView({
                 icon: <Copy size={13} />,
                 label: t('db:dataTab.copyCell', { col: colKey }),
                 onClick: async () => {
-                    if (await copyText(valStr)) message.success(t('db:dataTab.copyCellSuccess'))
+                    if (await copyText(valStr)) toast.success(t('db:dataTab.copyCellSuccess'))
                 },
             })
         }
@@ -245,7 +267,7 @@ export default function DbDataGridView({
             label: t('db:dataTab.copyInsert'),
             onClick: async () => {
                 const sql = buildInsertSql({ dialect: adapter.dialect, table: tableName, columns, rowData: fullRow })
-                if (await copyText(sql)) message.success(t('db:dataTab.copyInsertSuccess'))
+                if (await copyText(sql)) toast.success(t('db:dataTab.copyInsertSuccess'))
             },
         })
 
@@ -256,7 +278,7 @@ export default function DbDataGridView({
                 label: t('db:dataTab.copyUpdate'),
                 onClick: async () => {
                     const sql = buildUpdateSql({ dialect: adapter.dialect, table: tableName, columns, rowData: fullRow, pkList })
-                    if (await copyText(sql)) message.success(t('db:dataTab.copyUpdateSuccess'))
+                    if (await copyText(sql)) toast.success(t('db:dataTab.copyUpdateSuccess'))
                 },
             })
         }
@@ -266,11 +288,11 @@ export default function DbDataGridView({
             icon: <Code size={13} />,
             label: t('db:dataTab.copyJson'),
             onClick: async () => {
-                if (await copyText(JSON.stringify(fullRow, null, 2))) message.success(t('db:dataTab.copyJsonSuccess'))
+                if (await copyText(JSON.stringify(fullRow, null, 2))) toast.success(t('db:dataTab.copyJsonSuccess'))
             },
         })
 
-        items.push({ type: 'divider' })
+        items.push({ key: 'div-1', divider: true })
 
         items.push({
             key: 'clone-row',
@@ -282,7 +304,7 @@ export default function DbDataGridView({
                     cloned[pk] = undefined
                 })
                 setNewRows((prev) => [cloned, ...prev])
-                message.success(t('db:dataTab.cloneRowSuccess'))
+                toast.success(t('db:dataTab.cloneRowSuccess'))
             },
         })
 
@@ -294,12 +316,12 @@ export default function DbDataGridView({
                 onClick: () => {
                     if (isNewRow) onCommitNewCell(rowIdx, colKey, '', true)
                     else onCommitCell(rowIdx, colKey, '', true)
-                    message.info(t('db:dataTab.setNullSuccess', { col: colKey }))
+                    toast.info(t('db:dataTab.setNullSuccess', { col: colKey }))
                 },
             })
         }
 
-        items.push({ type: 'divider' })
+        items.push({ key: 'div-2', divider: true })
 
         if (isNewRow) {
             items.push({
@@ -318,18 +340,11 @@ export default function DbDataGridView({
                 label: pkList.length === 0 ? t('db:dataTab.deleteRowNoPk') : t('db:dataTab.deleteRow'),
                 onClick: () => {
                     if (pkList.length === 0) {
-                        message.warning(t('db:dataTab.noPkForDeletePhysical'))
+                        toast.warning(t('db:dataTab.noPkForDeletePhysical'))
                         return
                     }
                     const pkSummary = pkList.map((pk) => `${pk} = ${targetRow[pk]}`).join(', ')
-                    Modal.confirm({
-                        title: t('db:dataTab.deleteRowConfirmTitle'),
-                        content: t('db:dataTab.deleteRowConfirmContent', { pk: pkSummary }),
-                        okText: t('common:confirmDelete', '确定删除'),
-                        cancelText: t('common:cancel', '取消'),
-                        okButtonProps: { danger: true },
-                        onOk: async () => onDeleteRow(rowIdx),
-                    })
+                    setDeleteConfirm({ rowIdx, pkSummary })
                 },
             })
         }
@@ -451,26 +466,86 @@ export default function DbDataGridView({
                 </span>
 
                 <Pagination
-                    size="small"
                     current={page}
                     pageSize={pageSize}
                     total={totalRows}
-                    disabled={loading}
                     showSizeChanger
-                    pageSizeOptions={['20', '50', '100', '200', '500']}
+                    pageSizeOptions={[20, 50, 100, 200, 500]}
                     onChange={onPageChange}
                 />
             </div>
 
-            {contextMenu && (
-                <Dropdown
-                    menu={{ items: getContextMenuItems() }}
-                    open={contextMenu.open}
-                    onOpenChange={(v) => !v && setContextMenu(null)}
-                >
-                    <span style={{ position: 'fixed', left: contextMenu.x, top: contextMenu.y, width: 1, height: 1, pointerEvents: 'none' }} />
-                </Dropdown>
-            )}
+            {contextMenu?.open &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                    <div
+                        ref={contextMenuRef}
+                        role="menu"
+                        className={dropdownStyles.menu}
+                        style={{
+                            top: Math.min(contextMenu.y, window.innerHeight - 260),
+                            left: Math.min(contextMenu.x, window.innerWidth - 220),
+                        }}
+                    >
+                        {getContextMenuItems().map((item) =>
+                            item.divider ? (
+                                <div key={item.key} className={dropdownStyles.divider} />
+                            ) : (
+                                <button
+                                    key={item.key}
+                                    type="button"
+                                    role="menuitem"
+                                    disabled={item.disabled}
+                                    className={`${dropdownStyles.item} ${item.danger ? dropdownStyles.danger : ''}`}
+                                    onClick={() => {
+                                        setContextMenu(null)
+                                        item.onClick?.()
+                                    }}
+                                >
+                                    {item.icon && <span className={dropdownStyles.itemIcon}>{item.icon}</span>}
+                                    <span>{item.label}</span>
+                                </button>
+                            ),
+                        )}
+                    </div>,
+                    document.body,
+                )}
+
+            <Modal
+                open={!!deleteConfirm}
+                onOpenChange={(next) => {
+                    if (!next && !deletingRow) setDeleteConfirm(null)
+                }}
+                title={t('db:dataTab.deleteRowConfirmTitle')}
+                width={420}
+                footer={
+                    <Inline gap={8} justify="end">
+                        <Button onClick={() => setDeleteConfirm(null)} disabled={deletingRow}>
+                            {t('common:cancel', '取消')}
+                        </Button>
+                        <Button
+                            variant="danger"
+                            loading={deletingRow}
+                            onClick={async () => {
+                                if (!deleteConfirm) return
+                                setDeletingRow(true)
+                                try {
+                                    await onDeleteRow(deleteConfirm.rowIdx)
+                                    setDeleteConfirm(null)
+                                } finally {
+                                    setDeletingRow(false)
+                                }
+                            }}
+                        >
+                            {t('common:confirmDelete', '确定删除')}
+                        </Button>
+                    </Inline>
+                }
+            >
+                <div style={{ fontSize: 13, lineHeight: 1.6 }}>
+                    {deleteConfirm ? t('db:dataTab.deleteRowConfirmContent', { pk: deleteConfirm.pkSummary }) : null}
+                </div>
+            </Modal>
         </>
     )
 }

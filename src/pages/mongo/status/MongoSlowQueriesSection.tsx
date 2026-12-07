@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, App, Button, InputNumber, Modal, Radio, Select, Space, Table, Tag, Tooltip } from 'antd'
+import { Alert, Button, DataTable, Inline, InputNumber, Modal, RadioGroup, Select, Tag, Tooltip, toast, type TagTone } from '@/components/ui'
 import { Copy, RotateCw, Sliders } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { copyText } from '@/utils'
@@ -59,7 +59,6 @@ export default function MongoSlowQueriesSection({
     onSaveProfiler,
 }: Props) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const [cmdDetailModal, setCmdDetailModal] = useState<{ open: boolean; title: string; json: string } | null>(null)
 
     return (
@@ -69,20 +68,20 @@ export default function MongoSlowQueriesSection({
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <span>{t('mongo.status.slowQueries.title', '慢查询分析 (system.profile)')}</span>
                         <Select
-                            size="small"
+                            size="sm"
                             style={{ width: 140 }}
                             value={profilerDb}
-                            onChange={setProfilerDb}
+                            onValueChange={setProfilerDb}
                             options={[
                                 { label: t('mongo.status.slowQueries.adminDb', 'admin 库'), value: 'admin' },
                                 ...databases.filter((d) => d !== 'admin').map((d) => ({ label: d, value: d })),
                             ]}
                         />
                         {profilerStatus?.was === 0 && (
-                            <Tag color="default">{t('mongo.status.slowQueries.profilerOff', 'Profiler 未开启 (Level 0)')}</Tag>
+                            <Tag tone="default">{t('mongo.status.slowQueries.profilerOff', 'Profiler 未开启 (Level 0)')}</Tag>
                         )}
                         {profilerStatus?.was === 1 && (
-                            <Tag color="green">
+                            <Tag tone="green">
                                 {t('mongo.status.slowQueries.profilerSlow', {
                                     slowms: profilerStatus.slowms ?? 100,
                                     defaultValue: `Profiler 仅慢操作 (Level 1, 阈值: ${profilerStatus.slowms ?? 100}ms)`,
@@ -90,30 +89,29 @@ export default function MongoSlowQueriesSection({
                             </Tag>
                         )}
                         {profilerStatus?.was === 2 && (
-                            <Tag color="warning">{t('mongo.status.slowQueries.profilerAll', 'Profiler 全量操作 (Level 2)')}</Tag>
+                            <Tag tone="warning">{t('mongo.status.slowQueries.profilerAll', 'Profiler 全量操作 (Level 2)')}</Tag>
                         )}
                     </div>
 
-                    <Space size={8}>
-                        <Button size="small" icon={<Sliders size={12} />} onClick={() => setProfilerModalOpen(true)}>
+                    <Inline gap={8}>
+                        <Button size="sm" icon={<Sliders size={12} />} onClick={() => setProfilerModalOpen(true)}>
                             {t('mongo.status.slowQueries.configBtn', '配置 Profiler')}
                         </Button>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<RotateCw size={12} className={loadingSlow ? 'spin' : ''} />}
                             onClick={onRefreshSlow}
                         >
                             {t('mongo.status.slowQueries.refresh', '刷新')}
                         </Button>
-                    </Space>
+                    </Inline>
                 </div>
 
                 {slowError && (
                     <Alert
-                        type="info"
-                        showIcon
-                        message={t('mongo.status.slowQueries.tip', { error: slowError, defaultValue: `提示: ${slowError}` })}
+                        variant="info"
+                        title={t('mongo.status.slowQueries.tip', { error: slowError, defaultValue: `提示: ${slowError}` })}
                         description={t(
                             'mongo.status.slowQueries.tipDesc',
                             '若提示集合不存在，说明当前库尚未开启 Profiler 或尚未产生慢查询记录。可点击上方「配置 Profiler」开启记录。'
@@ -121,12 +119,12 @@ export default function MongoSlowQueriesSection({
                     />
                 )}
 
-                <Table
-                    size="small"
+                <DataTable
+                    size="sm"
                     rowKey="key"
                     loading={loadingSlow}
                     dataSource={parsedSlowQueries}
-                    pagination={{ pageSize: 20, size: 'small', showSizeChanger: true }}
+                    pagination={{ pageSize: 20, showSizeChanger: true }}
                     columns={[
                         {
                             title: t('mongo.status.slowQueries.colExecTime', '执行时间'),
@@ -156,14 +154,14 @@ export default function MongoSlowQueriesSection({
                             dataIndex: 'op',
                             width: 85,
                             render: (op) => {
-                                const map: Record<string, string> = {
+                                const map: Record<string, TagTone> = {
                                     query: 'blue',
                                     insert: 'green',
                                     update: 'orange',
                                     remove: 'red',
                                     command: 'cyan',
                                 }
-                                return <Tag color={map[op] || 'default'}>{op}</Tag>
+                                return <Tag tone={map[op] || 'default'}>{op}</Tag>
                             },
                         },
                         {
@@ -222,14 +220,14 @@ export default function MongoSlowQueriesSection({
                             width: 80,
                             align: 'center',
                             render: (_, r) => (
-                                <Tooltip title={t('mongo.status.slowQueries.copyCmd', '复制命令 JSON')}>
+                                <Tooltip content={t('mongo.status.slowQueries.copyCmd', '复制命令 JSON')}>
                                     <Button
-                                        size="small"
-                                        type="text"
+                                        size="sm"
+                                        variant="ghost"
                                         icon={<Copy size={12} />}
                                         onClick={async () => {
                                             if (await copyText(r.cmdStr || r.raw)) {
-                                                message.success(t('mongo.status.slowQueries.copiedCmd', '已复制慢查询命令'))
+                                                toast.success(t('mongo.status.slowQueries.copiedCmd', '已复制慢查询命令'))
                                             }
                                         }}
                                     />
@@ -243,23 +241,25 @@ export default function MongoSlowQueriesSection({
             <Modal
                 title={cmdDetailModal?.title || t('mongo.status.slowQueries.defaultDetailTitle', '慢查询详情')}
                 open={Boolean(cmdDetailModal?.open)}
-                onCancel={() => setCmdDetailModal(null)}
-                footer={[
-                    <Button
-                        key="copy"
-                        icon={<Copy size={12} />}
-                        onClick={async () => {
-                            if (cmdDetailModal && (await copyText(cmdDetailModal.json))) {
-                                message.success(t('mongo.status.slowQueries.copiedFullCmd', '已复制完整命令'))
-                            }
-                        }}
-                    >
-                        {t('mongo.status.slowQueries.copyJson', '复制 JSON')}
-                    </Button>,
-                    <Button key="close" type="primary" onClick={() => setCmdDetailModal(null)}>
-                        {t('mongo.status.slowQueries.close', '关闭')}
-                    </Button>,
-                ]}
+                onOpenChange={(open) => !open && setCmdDetailModal(null)}
+                footer={
+                    <Inline gap={8} justify="end">
+                        <Button
+                            key="copy"
+                            icon={<Copy size={12} />}
+                            onClick={async () => {
+                                if (cmdDetailModal && (await copyText(cmdDetailModal.json))) {
+                                    toast.success(t('mongo.status.slowQueries.copiedFullCmd', '已复制完整命令'))
+                                }
+                            }}
+                        >
+                            {t('mongo.status.slowQueries.copyJson', '复制 JSON')}
+                        </Button>
+                        <Button key="close" variant="primary" onClick={() => setCmdDetailModal(null)}>
+                            {t('mongo.status.slowQueries.close', '关闭')}
+                        </Button>
+                    </Inline>
+                }
                 width={650}
             >
                 <div style={{ maxHeight: 420, overflow: 'auto', background: 'var(--bg-2, #181a1f)', padding: 12, borderRadius: 6, margin: '10px 0' }}>
@@ -275,11 +275,17 @@ export default function MongoSlowQueriesSection({
                     defaultValue: `配置数据库 [${profilerDb}] Profiler`,
                 })}
                 open={profilerModalOpen}
-                onCancel={() => !savingProfiler && setProfilerModalOpen(false)}
-                onOk={onSaveProfiler}
-                confirmLoading={savingProfiler}
-                okText={t('mongo.status.slowQueries.saveConfig', '保存配置')}
-                cancelText={t('common:cancel', '取消')}
+                onOpenChange={(open) => !open && !savingProfiler && setProfilerModalOpen(false)}
+                footer={
+                    <Inline gap={8} justify="end">
+                        <Button disabled={savingProfiler} onClick={() => setProfilerModalOpen(false)}>
+                            {t('common:cancel', '取消')}
+                        </Button>
+                        <Button variant="primary" loading={savingProfiler} onClick={onSaveProfiler}>
+                            {t('mongo.status.slowQueries.saveConfig', '保存配置')}
+                        </Button>
+                    </Inline>
+                }
                 width={480}
             >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: '10px 0' }}>
@@ -287,30 +293,39 @@ export default function MongoSlowQueriesSection({
                         <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 8 }}>
                             {t('mongo.status.slowQueries.levelLabel', '分析日志级别 (Profiling Level)：')}
                         </div>
-                        <Radio.Group
+                        <RadioGroup
                             value={editLevel}
-                            onChange={(e) => setEditLevel(e.target.value)}
-                            style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
-                        >
-                            <Radio value={0}>
-                                <div>
-                                    <span style={{ fontWeight: 600 }}>{t('mongo.status.slowQueries.level0Title', 'Level 0 - 关闭')}</span>
-                                    <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{t('mongo.status.slowQueries.level0Desc', '不收集任何查询日志，零性能损耗')}</div>
-                                </div>
-                            </Radio>
-                            <Radio value={1}>
-                                <div>
-                                    <span style={{ fontWeight: 600 }}>{t('mongo.status.slowQueries.level1Title', 'Level 1 - 仅慢查询 (推荐)')}</span>
-                                    <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{t('mongo.status.slowQueries.level1Desc', '仅记录耗时超过阈值的操作到 system.profile')}</div>
-                                </div>
-                            </Radio>
-                            <Radio value={2}>
-                                <div>
-                                    <span style={{ fontWeight: 600 }}>{t('mongo.status.slowQueries.level2Title', 'Level 2 - 全量收集 (调试)')}</span>
-                                    <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{t('mongo.status.slowQueries.level2Desc', '记录库内所有读写操作，会产生一定 I/O 写入开销')}</div>
-                                </div>
-                            </Radio>
-                        </Radio.Group>
+                            onValueChange={(v) => setEditLevel(v)}
+                            options={[
+                                {
+                                    value: 0,
+                                    label: (
+                                        <div>
+                                            <span style={{ fontWeight: 600 }}>{t('mongo.status.slowQueries.level0Title', 'Level 0 - 关闭')}</span>
+                                            <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{t('mongo.status.slowQueries.level0Desc', '不收集任何查询日志，零性能损耗')}</div>
+                                        </div>
+                                    ),
+                                },
+                                {
+                                    value: 1,
+                                    label: (
+                                        <div>
+                                            <span style={{ fontWeight: 600 }}>{t('mongo.status.slowQueries.level1Title', 'Level 1 - 仅慢查询 (推荐)')}</span>
+                                            <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{t('mongo.status.slowQueries.level1Desc', '仅记录耗时超过阈值的操作到 system.profile')}</div>
+                                        </div>
+                                    ),
+                                },
+                                {
+                                    value: 2,
+                                    label: (
+                                        <div>
+                                            <span style={{ fontWeight: 600 }}>{t('mongo.status.slowQueries.level2Title', 'Level 2 - 全量收集 (调试)')}</span>
+                                            <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{t('mongo.status.slowQueries.level2Desc', '记录库内所有读写操作，会产生一定 I/O 写入开销')}</div>
+                                        </div>
+                                    ),
+                                },
+                            ]}
+                        />
                     </div>
 
                     {editLevel > 0 && (
@@ -318,26 +333,25 @@ export default function MongoSlowQueriesSection({
                             <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 6 }}>
                                 {t('mongo.status.slowQueries.slowmsLabel', '慢查询耗时阈值 (slowms)：')}
                             </div>
-                            <Space size={8}>
+                            <Inline gap={8}>
                                 <InputNumber
                                     min={1}
                                     max={60000}
                                     value={editSlowMs}
-                                    onChange={(v) => setEditSlowMs(v || 100)}
-                                    addonAfter="ms"
+                                    onValueChange={(v) => setEditSlowMs(v || 100)}
+                                    suffix="ms"
                                     style={{ width: 140 }}
                                 />
                                 <span style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>
                                     {t('mongo.status.slowQueries.slowmsDefault', '默认 100ms')}
                                 </span>
-                            </Space>
+                            </Inline>
                         </div>
                     )}
 
                     <Alert
-                        type="info"
-                        showIcon
-                        message={t(
+                        variant="info"
+                        title={t(
                             'mongo.status.slowQueries.cappedTip',
                             '提示：MongoDB 的 system.profile 是一个固定集合 (Capped Collection)，不会无限增长，重启或手动调用即可重置。'
                         )}

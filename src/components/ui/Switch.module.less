@@ -1,0 +1,57 @@
+@import (reference) '../../styles/variables.less';
+
+.switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    width: 36px;
+    height: 20px;
+    padding: 2px;
+    border-radius: @radius-pill;
+    border: none;
+    background: @bg-3;
+    cursor: pointer;
+    transition: background @transition-fast ease;
+    flex-shrink: 0;
+
+    &.sm {
+        width: 28px;
+        height: 16px;
+    }
+
+    &.checked {
+        background: @accent;
+    }
+
+    &:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+
+    &:focus-visible {
+        outline: none;
+        box-shadow: @focus-ring;
+    }
+}
+
+.thumb {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+    transition: transform @transition-fast cubic-bezier(0.16, 1, 0.3, 1);
+
+    .sm & {
+        width: 12px;
+        height: 12px;
+    }
+
+    .checked & {
+        transform: translateX(16px);
+    }
+
+    .sm.checked & {
+        transform: translateX(12px);
+    }
+}

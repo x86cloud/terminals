@@ -1,4 +1,4 @@
-import { Select, Input, InputNumber, Button, Segmented, Checkbox, Tooltip, AutoComplete } from 'antd'
+import { Select, Input, PasswordInput, InputNumber, Button, Segmented, Checkbox, Tooltip, AutoComplete } from '@/components/ui'
 import { Trash2, Plus, ChevronDown, ChevronUp } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
@@ -41,13 +41,12 @@ export default function ApiConfigTabs({ state }: { state: ApiState }) {
     return (
         <div className={a.configBar}>
             <Segmented
-                style={{ height: 32, display: 'flex', alignItems: 'center' }}
-                value={configTab}
-                onChange={(v) => selectTab(v as any)}
                 options={tabs.map((t) => ({ label: t.label, value: t.key }))}
+                value={configTab}
+                onValueChange={(v) => selectTab(v as any)}
             />
             <Button
-                type="text"
+                variant="ghost"
                 style={{ height: 32 }}
                 icon={showConfig ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                 onClick={() => setShowConfig((v) => !v)}
@@ -90,27 +89,25 @@ export function ConfigBody({ state }: { state: ApiState }) {
                         <div key={getRowKey(p, i)} className={a.headerRow}>
                             <Checkbox
                                 checked={p.enabled}
-                                title={t('api:config.enable', { defaultValue: '启用' })}
-                                onChange={(e) => updateParam(i, { enabled: e.target.checked })}
+                                onCheckedChange={(checked) => updateParam(i, { enabled: checked })}
                             />
                             <Input
                                 style={{ flex: 1, height: 32 }}
                                 placeholder="Parameter Key"
                                 value={p.name}
                                 spellCheck={false}
-                                onChange={(e) => updateParam(i, { name: e.target.value })}
+                                onValueChange={(val) => updateParam(i, { name: val })}
                             />
                             <Input
                                 style={{ flex: 2, height: 32 }}
                                 placeholder="Value"
                                 value={p.value}
                                 spellCheck={false}
-                                onChange={(e) => updateParam(i, { value: e.target.value })}
+                                onValueChange={(val) => updateParam(i, { value: val })}
                             />
-                            <Tooltip title={t('common:delete', { defaultValue: '删除' })}>
+                            <Tooltip content={t('common:delete', { defaultValue: '删除' })}>
                                 <Button
-                                    type="text"
-                                    danger
+                                    variant="danger-ghost"
                                     style={{ height: 32, width: 32, padding: 0 }}
                                     icon={<Trash2 size={14} />}
                                     onClick={() => removeParam(i)}
@@ -118,7 +115,7 @@ export function ConfigBody({ state }: { state: ApiState }) {
                             </Tooltip>
                         </div>
                     ))}
-                    <Button type="dashed" icon={<Plus size={14} />} onClick={addParam} style={{ width: '100%', height: 32, marginTop: 4 }}>
+                    <Button icon={<Plus size={14} />} onClick={addParam} style={{ width: '100%', height: 32, marginTop: 4, borderStyle: 'dashed' }}>
                         {t('api:config.addQueryParam', { defaultValue: '添加 Query 参数' })}
                     </Button>
                 </div>
@@ -138,22 +135,14 @@ export function ConfigBody({ state }: { state: ApiState }) {
                         <div key={getRowKey(h, i)} className={a.headerRow}>
                             <Checkbox
                                 checked={h.enabled}
-                                title={t('api:config.enable', { defaultValue: '启用' })}
-                                onChange={(e) => updateHeader(i, { enabled: e.target.checked })}
+                                onCheckedChange={(checked) => updateHeader(i, { enabled: checked })}
                             />
                             <AutoComplete
                                 style={{ flex: 1, minWidth: 0 }}
                                 placeholder={t('api:config.headerKeyPlaceholder', { defaultValue: 'Header Key (如 Content-Type)' })}
                                 value={h.name}
                                 options={COMMON_HEADER_KEYS}
-                                showSearch={{
-                                    filterOption: (inputValue, option) =>
-                                        !inputValue ||
-                                        (option?.value ?? '')
-                                            .toLowerCase()
-                                            .includes(inputValue.toLowerCase())
-                                }}
-                                onChange={(val) => updateHeader(i, { name: val })}
+                                onValueChange={(val) => updateHeader(i, { name: val })}
                                 onSelect={(val) => {
                                     const defaultVal = getHeaderDefaultValue(val)
                                     if (!h.value && defaultVal !== undefined) {
@@ -162,28 +151,17 @@ export function ConfigBody({ state }: { state: ApiState }) {
                                         updateHeader(i, { name: val })
                                     }
                                 }}
-                                defaultActiveFirstOption={false}
                             />
                             <AutoComplete
                                 style={{ flex: 2, minWidth: 0 }}
                                 placeholder="Header Value"
                                 value={h.value}
                                 options={getHeaderValueOptions(h.name)}
-                                popupMatchSelectWidth={false}
-                                showSearch={{
-                                    filterOption: (inputValue, option) =>
-                                        !inputValue ||
-                                        (option?.value ?? '')
-                                            .toLowerCase()
-                                            .includes(inputValue.toLowerCase())
-                                }}
-                                onChange={(val) => updateHeader(i, { value: val })}
-                                defaultActiveFirstOption={false}
+                                onValueChange={(val) => updateHeader(i, { value: val })}
                             />
-                            <Tooltip title={t('common:delete', { defaultValue: '删除' })}>
+                            <Tooltip content={t('common:delete', { defaultValue: '删除' })}>
                                 <Button
-                                    type="text"
-                                    danger
+                                    variant="danger-ghost"
                                     style={{ height: 32, width: 32, padding: 0 }}
                                     icon={<Trash2 size={14} />}
                                     onClick={() => removeHeader(i)}
@@ -191,7 +169,7 @@ export function ConfigBody({ state }: { state: ApiState }) {
                             </Tooltip>
                         </div>
                     ))}
-                    <Button type="dashed" icon={<Plus size={14} />} onClick={addHeader} style={{ width: '100%', height: 32, marginTop: 4 }}>
+                    <Button icon={<Plus size={14} />} onClick={addHeader} style={{ width: '100%', height: 32, marginTop: 4, borderStyle: 'dashed' }}>
                         {t('api:config.addHeader', { defaultValue: '添加请求头' })}
                     </Button>
                 </div>
@@ -204,7 +182,7 @@ export function ConfigBody({ state }: { state: ApiState }) {
                         <Select
                             style={{ width: 130, height: 32 }}
                             value={bodyType}
-                            onChange={(val) => setBodyType(val)}
+                            onValueChange={(val) => setBodyType(val)}
                             options={[
                                 { value: 'none', label: t('api:config.typeNone', { defaultValue: '无 (None)' }) },
                                 { value: 'json', label: 'JSON' },
@@ -247,7 +225,7 @@ export function ConfigBody({ state }: { state: ApiState }) {
                         <Select
                             style={{ width: 150, height: 32 }}
                             value={auth.type}
-                            onChange={(v) => setAuth((x) => ({ ...x, type: v as ApiState['auth']['type'] }))}
+                            onValueChange={(v) => setAuth((x) => ({ ...x, type: v as ApiState['auth']['type'] }))}
                             options={[
                                 { value: 'none', label: t('api:config.noAuth', { defaultValue: '无 (No Auth)' }) },
                                 { value: 'basic', label: 'Basic Auth' },
@@ -263,16 +241,16 @@ export function ConfigBody({ state }: { state: ApiState }) {
                                     style={{ maxWidth: 340, height: 32 }}
                                     placeholder="Username"
                                     value={auth.username}
-                                    onChange={(e) => setAuth((x) => ({ ...x, username: e.target.value }))}
+                                    onValueChange={(val) => setAuth((x) => ({ ...x, username: val }))}
                                 />
                             </div>
                             <div className={a.authRow}>
                                 <span className={a.label} style={{ width: 75 }}>{t('api:config.password', { defaultValue: '密码' })}</span>
-                                <Input.Password
+                                <PasswordInput
                                     style={{ maxWidth: 340, height: 32 }}
                                     placeholder="Password"
                                     value={auth.password}
-                                    onChange={(e) => setAuth((x) => ({ ...x, password: e.target.value }))}
+                                    onValueChange={(val) => setAuth((x) => ({ ...x, password: val }))}
                                 />
                             </div>
                         </div>
@@ -284,7 +262,7 @@ export function ConfigBody({ state }: { state: ApiState }) {
                                 style={{ maxWidth: 440, height: 32 }}
                                 placeholder="Bearer token string"
                                 value={auth.token}
-                                onChange={(e) => setAuth((x) => ({ ...x, token: e.target.value }))}
+                                onValueChange={(val) => setAuth((x) => ({ ...x, token: val }))}
                             />
                         </div>
                     )}
@@ -300,7 +278,7 @@ export function ConfigBody({ state }: { state: ApiState }) {
                                 min={0}
                                 style={{ width: 150, height: 32 }}
                                 value={timeoutMs}
-                                onChange={(v) => setTimeoutMs(v ?? 0)}
+                                onValueChange={(v) => setTimeoutMs(v ?? 0)}
                             />
                         </div>
                     )}
@@ -312,21 +290,21 @@ export function ConfigBody({ state }: { state: ApiState }) {
                                 placeholder={t('api:config.subprotocolsPlaceholder', { defaultValue: '逗号分隔，如 chat, json' })}
                                 value={wsProtocols}
                                 spellCheck={false}
-                                onChange={(e) => setWsProtocols(e.target.value)}
+                                onValueChange={setWsProtocols}
                             />
                         </div>
                     )}
                     {mode === 'http' && (
                         <Checkbox
                             checked={followRedirects}
-                            onChange={(e) => setFollowRedirects(e.target.checked)}
+                            onCheckedChange={setFollowRedirects}
                         >
                             {t('api:config.followRedirects', { defaultValue: '自动跟随重定向 (Follow Redirects)' })}
                         </Checkbox>
                     )}
                     <Checkbox
                         checked={insecureTLS}
-                        onChange={(e) => setInsecureTLS(e.target.checked)}
+                        onCheckedChange={setInsecureTLS}
                     >
                         {t('api:config.insecureTls', { defaultValue: '跳过 TLS 证书校验 (Insecure TLS)' })}
                     </Checkbox>

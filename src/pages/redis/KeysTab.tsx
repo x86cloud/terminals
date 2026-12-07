@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react'
-import { Input, Button, Segmented, Select, Tooltip, Dropdown, App } from 'antd'
+import { Input, Button, Segmented, Select, Tooltip, Dropdown, toast, type DropdownItem } from '@/components/ui'
 import { Folder, Table as TableIcon, Search, RotateCw, Download, Plus, Database, Trash2, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { RedisKeysResult, RedisSessionInfo, RedisValue } from '@/types'
@@ -76,7 +76,6 @@ function KeysTabInner({
     onOpenCreateKey,
 }: KeysTabProps) {
     const { t } = useTranslation('redis')
-    const { message } = App.useApp()
     // Sidebar width resize state
     const [sidebarWidth, setSidebarWidth] = useState(() => {
         return appStorage.getNumber(StorageKey.RedisSidebarWidth, 320)
@@ -144,7 +143,7 @@ function KeysTabInner({
 
     const copyKeyName = async (keyName: string) => {
         if (await copyText(keyName)) {
-            message.success(t('keys.copiedKey'))
+            toast.success(t('keys.copiedKey'))
         }
     }
 
@@ -156,9 +155,9 @@ function KeysTabInner({
                     <div className={k.redisSideHead}>
                         <div className={k.dbRow}>
                             <Select
-                                size="small"
+                                size="sm"
                                 value={db}
-                                onChange={(v) => switchDb(v)}
+                                onValueChange={(v) => switchDb(v)}
                                 options={Array.from({ length: 16 }, (_, i) => ({ value: i, label: `DB ${i}` }))}
                                 className={k.dbSelect}
                             />
@@ -168,28 +167,28 @@ function KeysTabInner({
                         </div>
                         <div className={k.sideActions}>
                             {onOpenCreateKey && (
-                                <Tooltip title={t('keys.addKey')}>
+                                <Tooltip content={t('keys.addKey')}>
                                     <Button
-                                        size="small"
-                                        type="text"
+                                        size="sm"
+                                        variant="ghost"
                                         icon={<Plus size={13} />}
                                         onClick={onOpenCreateKey}
                                     />
                                 </Tooltip>
                             )}
-                            <Tooltip title={t('keys.reload')}>
+                            <Tooltip content={t('keys.reload')}>
                                 <Button
-                                    size="small"
-                                    type="text"
+                                    size="sm"
+                                    variant="ghost"
                                     icon={<RotateCw size={13} />}
                                     onClick={() => loadKeys(true)}
                                 />
                             </Tooltip>
                             {String(data.cursor) !== '0' && (
-                                <Tooltip title={t('keys.more')}>
+                                <Tooltip content={t('keys.more')}>
                                     <Button
-                                        size="small"
-                                        type="text"
+                                        size="sm"
+                                        variant="ghost"
                                         loading={loadingMore}
                                         disabled={loadingMore}
                                         icon={<Download size={13} />}
@@ -214,7 +213,7 @@ function KeysTabInner({
 
                     <div className={k.searchBar}>
                         <Input
-                            size="small"
+                            size="sm"
                             placeholder={t('keys.searchPlaceholder')}
                             value={localFilter || (pattern !== '*' ? pattern : '')}
                             prefix={<Search size={12} style={{ color: 'var(--text-dim)' }} />}
@@ -228,12 +227,12 @@ function KeysTabInner({
                             className={k.searchInput}
                         />
                         <Segmented
-                            size="small"
+                            size="sm"
                             value={viewMode}
-                            onChange={(v) => setViewMode(v as 'tree' | 'flat')}
+                            onValueChange={(v) => setViewMode(v as 'tree' | 'flat')}
                             options={[
-                                { value: 'tree', icon: <Folder size={12} /> },
-                                { value: 'flat', icon: <TableIcon size={12} /> },
+                                { value: 'tree', label: <Folder size={12} /> },
+                                { value: 'flat', label: <TableIcon size={12} /> },
                             ]}
                         />
                     </div>
@@ -252,7 +251,7 @@ function KeysTabInner({
                             <div className={k.redisEmpty}>
                                 <span>{data.keys.length === 0 ? t('keys.noKeys') : t('keys.noMatches')}</span>
                                 {data.keys.length === 0 && onOpenCreateKey && (
-                                    <Button size="small" type="primary" icon={<Plus size={12} />} onClick={onOpenCreateKey}>
+                                    <Button size="sm" variant="primary" icon={<Plus size={12} />} onClick={onOpenCreateKey}>
                                         {t('keys.addKey')}
                                     </Button>
                                 )}
@@ -267,7 +266,7 @@ function KeysTabInner({
                                     const typeStyle = itemType ? TYPE_COLOR[itemType] : null
                                     const isSelected = keyName === selected
 
-                                    const contextMenu = [
+                                    const contextMenu: DropdownItem[] = [
                                         {
                                             key: 'copy',
                                             label: t('keys.copyKey'),
@@ -275,7 +274,8 @@ function KeysTabInner({
                                             onClick: () => copyKeyName(keyName),
                                         },
                                         {
-                                            type: 'divider' as const,
+                                            key: 'divider',
+                                            divider: true,
                                         },
                                         {
                                             key: 'delete',
@@ -287,7 +287,7 @@ function KeysTabInner({
                                     ]
 
                                     return (
-                                        <Dropdown key={keyName} menu={{ items: contextMenu }} trigger={['contextMenu']}>
+                                        <Dropdown key={keyName} items={contextMenu} trigger="contextMenu">
                                             <div
                                                 className={`${k.redisKey} ${isSelected ? k.active : ''}`}
                                                 onClick={() => loadValue(keyName)}
@@ -306,7 +306,7 @@ function KeysTabInner({
                                                         {TYPE_SHORT_LABEL[itemType] || itemType.toUpperCase()}
                                                     </span>
                                                 )}
-                                                <Tooltip title={t('keys.deleteKeyTooltip', { key: keyName })}>
+                                                <Tooltip content={t('keys.deleteKeyTooltip', { key: keyName })}>
                                                     <button
                                                         type="button"
                                                         className={k.keyDelBtn}
@@ -324,7 +324,7 @@ function KeysTabInner({
                                     })}
                                     {filteredKeyItems.length > flatLimit && (
                                         <div style={{ padding: '6px 8px', textAlign: 'center' }}>
-                                            <Button size="small" type="link" onClick={() => setFlatLimit((n) => n + 200)}>
+                                            <Button size="sm" variant="link" onClick={() => setFlatLimit((n) => n + 200)}>
                                                 {t('keys.more')} ({filteredKeyItems.length - flatLimit})
                                             </Button>
                                         </div>
@@ -435,7 +435,7 @@ function KeysTabInner({
                                 {t('keys.noKeySelectedDesc')}
                             </div>
                             {onOpenCreateKey && (
-                                <Button type="primary" icon={<Plus size={13} />} onClick={onOpenCreateKey}>
+                                <Button variant="primary" icon={<Plus size={13} />} onClick={onOpenCreateKey}>
                                     {t('keys.createKeyBtn')}
                                 </Button>
                             )}

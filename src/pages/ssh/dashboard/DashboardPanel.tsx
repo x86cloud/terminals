@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, Progress, Checkbox, Table, Tag, Alert, Space, App } from 'antd'
-import type { ColumnsType } from 'antd/es/table'
+import { Button, Progress, Checkbox, DataTable, Tag, Alert, Inline, toast, type DataTableColumn } from '@/components/ui'
 import { RotateCw, Server, Terminal, Database, Plug } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
@@ -35,7 +34,6 @@ function cleanUptime(str: string): string {
 
 export default function DashboardPanel({ sessionId, active, reconnectSeq = 0 }: Props) {
     const { t } = useTranslation(['ssh', 'common'])
-    const { message } = App.useApp()
     const [data, setData] = useState<SSHDashboardInfo | null>(null)
     const [busy, setBusy] = useState(false)
     const [loaded, setLoaded] = useState(false)
@@ -72,7 +70,7 @@ export default function DashboardPanel({ sessionId, active, reconnectSeq = 0 }: 
         } catch (e) {
             const msg = errorMessage(e)
             setError(msg)
-            message.error(msg)
+            toast.error(msg)
         } finally {
             setBusy(false)
             setLoaded(true)
@@ -95,16 +93,16 @@ export default function DashboardPanel({ sessionId, active, reconnectSeq = 0 }: 
         ? data.nets.filter((n) => showVirtualNet || (!n.isVirtual && !n.isLoopback))
         : []
 
-    const diskColumns: ColumnsType<NonNullable<SSHDashboardInfo['disks']>[0]> = [
+    const diskColumns: DataTableColumn<NonNullable<SSHDashboardInfo['disks']>[0]>[] = [
         {
             title: t('ssh:dashboard.mount'),
             dataIndex: 'mount',
             key: 'mount',
             render: (mount, record) => (
-                <Space size={4}>
-                    <Tag color="blue">{mount}</Tag>
+                <Inline gap={4}>
+                    <Tag tone="blue">{mount}</Tag>
                     {record.isVirtual && <Tag>{t('ssh:dashboard.virtual')}</Tag>}
-                </Space>
+                </Inline>
             ),
         },
         {
@@ -143,24 +141,24 @@ export default function DashboardPanel({ sessionId, active, reconnectSeq = 0 }: 
             render: (pct) => (
                 <Progress
                     percent={Math.min(100, Math.max(0, parseFloat(pct.toFixed(1))))}
-                    size="small"
+                    size="sm"
                     strokeColor={getProgressColor(pct)}
                 />
             ),
         },
     ]
 
-    const netColumns: ColumnsType<NonNullable<SSHDashboardInfo['nets']>[0]> = [
+    const netColumns: DataTableColumn<NonNullable<SSHDashboardInfo['nets']>[0]>[] = [
         {
             title: t('ssh:dashboard.netInterface'),
             dataIndex: 'name',
             key: 'name',
             render: (name, record) => (
-                <Space size={4}>
-                    <Tag color="cyan">{name}</Tag>
+                <Inline gap={4}>
+                    <Tag tone="cyan">{name}</Tag>
                     {record.isLoopback && <Tag>{t('ssh:dashboard.loopback')}</Tag>}
                     {record.isVirtual && <Tag>{t('ssh:dashboard.virtual')}</Tag>}
-                </Space>
+                </Inline>
             ),
         },
         {
@@ -189,7 +187,7 @@ export default function DashboardPanel({ sessionId, active, reconnectSeq = 0 }: 
                 <div className={d.toolbarActions}>
                     {lastUpdate && <span className={d.lastUpdate}>{t('ssh:dashboard.updatedAt', { time: lastUpdate })}</span>}
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<RotateCw size={12} />}
                         loading={busy}
                         onClick={fetchStats}
@@ -202,12 +200,11 @@ export default function DashboardPanel({ sessionId, active, reconnectSeq = 0 }: 
             <div className={d.content}>
                 {error && (
                     <Alert
-                        type="error"
-                        showIcon
-                        message={error}
+                        variant="error"
+                        title={error}
                         className={d.alertBox}
                         action={
-                            <Button size="small" type="primary" danger onClick={fetchStats}>
+                            <Button size="sm" variant="danger" onClick={fetchStats}>
                                 {t('common:retry')}
                             </Button>
                         }
@@ -250,7 +247,7 @@ export default function DashboardPanel({ sessionId, active, reconnectSeq = 0 }: 
                                 <div className={d.progressWrap}>
                                     <Progress
                                         percent={Math.min(100, Math.max(0, parseFloat(data.cpu.usagePercent.toFixed(1))))}
-                                        size="small"
+                                        size="sm"
                                         strokeColor={getProgressColor(data.cpu.usagePercent)}
                                     />
                                 </div>
@@ -273,7 +270,7 @@ export default function DashboardPanel({ sessionId, active, reconnectSeq = 0 }: 
                                 <div className={d.progressWrap}>
                                     <Progress
                                         percent={Math.min(100, Math.max(0, parseFloat(data.mem.usagePercent.toFixed(1))))}
-                                        size="small"
+                                        size="sm"
                                         strokeColor={getProgressColor(data.mem.usagePercent)}
                                     />
                                 </div>
@@ -289,21 +286,21 @@ export default function DashboardPanel({ sessionId, active, reconnectSeq = 0 }: 
                         {/* 磁盘分区列表卡片 */}
                         <div className={d.card}>
                             <div className={d.cardHeader}>
-                                <Space size={6} className={d.cardTitle}>
+                                <Inline gap={6} className={d.cardTitle}>
                                     <Database size={14} />
                                     <span>{t('ssh:dashboard.diskPartitions', { count: disksToDisplay.length })}</span>
-                                </Space>
+                                </Inline>
                                 <Checkbox
                                     checked={showVirtual}
-                                    onChange={(e) => setShowVirtual(e.target.checked)}
+                                    onCheckedChange={setShowVirtual}
                                 >
                                     {t('ssh:dashboard.showVirtualDisks')}
                                 </Checkbox>
                             </div>
 
-                            <Table
+                            <DataTable
                                 rowKey={(r) => `${r.mount}-${r.filesystem}`}
-                                size="small"
+                                size="sm"
                                 columns={diskColumns}
                                 dataSource={disksToDisplay}
                                 pagination={false}
@@ -313,21 +310,21 @@ export default function DashboardPanel({ sessionId, active, reconnectSeq = 0 }: 
                         {/* 网络网卡列表卡片 */}
                         <div className={d.card}>
                             <div className={d.cardHeader}>
-                                <Space size={6} className={d.cardTitle}>
+                                <Inline gap={6} className={d.cardTitle}>
                                     <Plug size={14} />
                                     <span>{t('ssh:dashboard.networkCards', { count: netsToDisplay.length })}</span>
-                                </Space>
+                                </Inline>
                                 <Checkbox
                                     checked={showVirtualNet}
-                                    onChange={(e) => setShowVirtualNet(e.target.checked)}
+                                    onCheckedChange={setShowVirtualNet}
                                 >
                                     {t('ssh:dashboard.showVirtualNets')}
                                 </Checkbox>
                             </div>
 
-                            <Table
+                            <DataTable
                                 rowKey={(r) => r.name}
-                                size="small"
+                                size="sm"
                                 columns={netColumns}
                                 dataSource={netsToDisplay}
                                 pagination={false}

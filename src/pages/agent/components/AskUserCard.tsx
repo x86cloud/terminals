@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Input } from 'antd'
+import { Button, Input } from '@/components/ui'
 import { HelpCircle, Send } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AskQuestionItem } from '../agentTypes'
@@ -110,11 +110,11 @@ export default function AskUserCard({
                         )}
                         {isWaiting ? (
                             <Input
-                                size="small"
+                                size="sm"
                                 placeholder={t('askUser.customPlaceholder')}
                                 value={customMap[key] || ''}
-                                onChange={(e) =>
-                                    setCustomMap((prev) => ({ ...prev, [key]: e.target.value }))
+                                onValueChange={(val) =>
+                                    setCustomMap((prev) => ({ ...prev, [key]: val }))
                                 }
                             />
                         ) : (
@@ -134,8 +134,8 @@ export default function AskUserCard({
             {isWaiting && (
                 <div>
                     <Button
-                        size="small"
-                        type="primary"
+                        size="sm"
+                        variant="primary"
                         icon={<Send size={12} />}
                         loading={submitting}
                         onClick={() => void handleSubmit()}

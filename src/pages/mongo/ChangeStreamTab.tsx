@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
-import { Select, Button, Space, Tag, App } from 'antd'
+import { Button, Inline, Select, Tag, toast } from '@/components/ui'
 import {Play, X} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {API, subscribe} from '@/api'
@@ -25,11 +25,8 @@ function pretty(text: string): string {
 
 export default function ChangeStreamTab({session, db, collection, active = true}: Props) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const tRef = useRef(t)
     tRef.current = t
-    const messageRef = useRef(message)
-    messageRef.current = message
     const activeRef = useRef(active)
     activeRef.current = active
     const eventBufferRef = useRef<MongoChangeEvent[]>([])
@@ -62,7 +59,7 @@ export default function ChangeStreamTab({session, db, collection, active = true}
                     errorBufferRef.current = msgText
                     return
                 }
-                messageRef.current.error(msgText)
+                toast.error(msgText)
                 return
             }
             if (!activeRef.current) {
@@ -84,7 +81,7 @@ export default function ChangeStreamTab({session, db, collection, active = true}
         if (errorBufferRef.current) {
             const errMsg = errorBufferRef.current
             errorBufferRef.current = null
-            messageRef.current.error(errMsg)
+            toast.error(errMsg)
         }
         if (eventBufferRef.current.length > 0) {
             const buffered = eventBufferRef.current
@@ -106,13 +103,13 @@ export default function ChangeStreamTab({session, db, collection, active = true}
             setWatchKey(key)
             setWatching(true)
             setEvents([])
-            message.success(t('mongo.stream.started', { key, defaultValue: '已开启变更流监听：' + key }))
+            toast.success(t('mongo.stream.started', { key, defaultValue: '已开启变更流监听：' + key }))
         } catch (e) {
-            message.error(errorMessage(e))
+            toast.error(errorMessage(e))
         } finally {
             setBusy(false)
         }
-    }, [id, scope, db, collection, pipeline, fullDoc, t, message])
+    }, [id, scope, db, collection, pipeline, fullDoc, t])
 
     const stop = useCallback(async () => {
         try {
@@ -128,35 +125,35 @@ export default function ChangeStreamTab({session, db, collection, active = true}
         <div>
             <div className={sh.mongoRow}>
                 {!watching ? (
-                    <Button type="primary" size="small" icon={<Play size={13}/>} disabled={busy} onClick={start}>
+                    <Button variant="primary" size="sm" icon={<Play size={13}/>} disabled={busy} onClick={start}>
                         {t('mongo.stream.startWatch', '开始监听')}
                     </Button>
                 ) : (
-                    <Button danger size="small" icon={<X size={13}/>} disabled={busy} onClick={stop}>
+                    <Button variant="danger" size="sm" icon={<X size={13}/>} disabled={busy} onClick={stop}>
                         {t('mongo.stream.stopWatch', '停止监听')}
                     </Button>
                 )}
-                <Space size={6}>
+                <Inline gap={6}>
                     <span className={sh.mongoDim}>{t('mongo.stream.scopeLabel', '范围')}</span>
                     <Select
-                        size="small"
+                        size="sm"
                         style={{ width: 100 }}
                         value={scope}
-                        onChange={v => setScope(v as any)}
+                        onValueChange={v => setScope(v as any)}
                         options={[
                             { value: 'deployment', label: t('mongo.stream.scopeDeployment', '集群') },
                             { value: 'database', label: t('mongo.stream.scopeDatabase', '数据库') },
                             { value: 'collection', label: t('mongo.stream.scopeCollection', '集合') },
                         ]}
                     />
-                </Space>
-                <Space size={6}>
+                </Inline>
+                <Inline gap={6}>
                     <span className={sh.mongoDim}>{t('mongo.stream.fullDocLabel', '完整文档')}</span>
                     <Select
-                        size="small"
+                        size="sm"
                         style={{ width: 130 }}
                         value={fullDoc}
-                        onChange={setFullDoc}
+                        onValueChange={setFullDoc}
                         options={[
                             { value: 'default', label: t('mongo.stream.fullDocDefault', '默认') },
                             { value: 'updateLookup', label: 'updateLookup' },
@@ -164,9 +161,9 @@ export default function ChangeStreamTab({session, db, collection, active = true}
                             { value: 'required', label: 'required' },
                         ]}
                     />
-                </Space>
+                </Inline>
                 <span className={sh.toolbarRight}>
-                    {watching && <Tag color="processing">{t('mongo.stream.watchingTag', { count: events.length, defaultValue: `监听中 · ${events.length} 事件` })}</Tag>}
+                    {watching && <Tag tone="primary">{t('mongo.stream.watchingTag', { count: events.length, defaultValue: `监听中 · ${events.length} 事件` })}</Tag>}
                 </span>
             </div>
 

@@ -112,19 +112,19 @@ body.resizing {
 /* ---------------- 滚动条 ---------------- */
 
 ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
+    width: 7px;
+    height: 7px;
 }
 
 ::-webkit-scrollbar-thumb {
-    background: var(--text-faint, #c2ccd8);
-    border-radius: 8px;
-    border: 2px solid transparent;
+    background: color-mix(in srgb, var(--text-faint, #98a2b3) 28%, transparent);
+    border-radius: 999px;
+    border: 1px solid transparent;
     background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background: var(--text-dim, #aab6c4);
+    background: color-mix(in srgb, var(--text-dim, #667085) 55%, transparent);
     background-clip: content-box;
 }
 
@@ -138,7 +138,7 @@ body.resizing {
 
 /* 1. Chrome / Safari / Electron / Edge (WebKit 内核) 自定义 */
 .xterm-viewport::-webkit-scrollbar {
-    width: 8px;
+    width: 7px;
     /* 滚动条宽度 */
 }
 
@@ -149,20 +149,22 @@ body.resizing {
 
 /* 滚动条滑块 */
 .xterm-viewport::-webkit-scrollbar-thumb {
-    background: var(--text-faint, rgba(120, 130, 145, 0.35));
-    border-radius: 6px;
-    /* 渐变圆角 */
+    background: color-mix(in srgb, var(--text-faint, #98a2b3) 28%, transparent);
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background-clip: content-box;
 }
 
 /* 鼠标悬停滑块时的颜色 */
 .xterm-viewport::-webkit-scrollbar-thumb:hover {
-    background: var(--text-dim, rgba(120, 130, 145, 0.6));
+    background: color-mix(in srgb, var(--text-dim, #667085) 55%, transparent);
+    background-clip: content-box;
 }
 
 /* 2. Firefox (标准 CSS 属性) 支持 */
 .xterm-viewport {
     scrollbar-width: thin;
     /* 设置为细滚动条: thin | auto | none */
-    scrollbar-color: var(--text-faint, rgba(120, 130, 145, 0.35)) transparent;
+    scrollbar-color: color-mix(in srgb, var(--text-faint, #98a2b3) 28%, transparent) transparent;
     /* 第一个值是滑块颜色，第二个是轨道颜色 */
 }

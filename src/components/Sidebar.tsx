@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react'
-import { Input, Button, Tooltip } from 'antd'
+import { Input, Button, Tooltip } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import {
     Plug,
@@ -321,19 +321,19 @@ export default function Sidebar({
                                 </svg>
                             </span>
                         ) : (
-                            <Tooltip title={t('common:connect')}>
+                            <Tooltip content={t('common:connect')}>
                                 <Button
-                                    size="small"
-                                    type="text"
+                                    size="sm"
+                                    variant="ghost"
                                     icon={<Plug size={13} />}
                                     onClick={() => onConnect(server)}
                                 />
                             </Tooltip>
                         )}
-                        <Tooltip title={t('common:edit')}>
+                        <Tooltip content={t('common:edit')}>
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 icon={<Edit size={13} />}
                                 onClick={() => onEdit(server)}
                             />
@@ -344,8 +344,8 @@ export default function Sidebar({
                 {active.map((sess) => (
                     <Button
                         key={sess.id}
-                        size="small"
-                        type={sess.id === activeId ? 'primary' : 'text'}
+                        size="sm"
+                        variant={sess.id === activeId ? 'primary' : 'ghost'}
                         className={s.sessionBtn}
                         onClick={() => (onFocusSession ? onFocusSession(sess.id, kind) : activateTab(kind, sess.id))}
                     >
@@ -385,7 +385,7 @@ export default function Sidebar({
             <div className={s.inner}>
                 <div className={s.sidebarHead}>
                     <Input
-                        size="small"
+                        size="sm"
                         className={s.sidebarSearchInput}
                         value={keyword}
                         placeholder={t('sidebar:searchPlaceholder')}
@@ -393,18 +393,18 @@ export default function Sidebar({
                         allowClear
                         onChange={(e) => setKeyword(e.target.value)}
                     />
-                    <Tooltip title={t('sidebar:newServer')}>
+                    <Tooltip content={t('sidebar:newServer')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Plus size={15} />}
                             onClick={() => onNew()}
                         />
                     </Tooltip>
-                    <Tooltip title={t('sidebar:newGroup')}>
+                    <Tooltip content={t('sidebar:newGroup')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Folder size={15} />}
                             onClick={startCreateGroup}
                         />
@@ -472,7 +472,7 @@ export default function Sidebar({
                     {filtered.length === 0 && (
                         <div className={s.sidebarEmpty}>
                             {t('sidebar:noServers')}
-                            <Button size="small" type="primary" onClick={() => onNew()}>{t('sidebar:addOne')}</Button>
+                            <Button size="sm" variant="primary" onClick={() => onNew()}>{t('sidebar:addOne')}</Button>
                         </div>
                     )}
 
@@ -543,17 +543,17 @@ export default function Sidebar({
                                         setMenu({ open: true, x: e.clientX, y: e.clientY, items })
                                     }}
                                 >
-                                    <Tooltip title={isOpen ? t('sidebar:collapse') : t('sidebar:expand')}>
+                                    <Tooltip content={isOpen ? t('sidebar:collapse') : t('sidebar:expand')}>
                                         <Button
-                                            size="small"
-                                            type="text"
+                                            size="sm"
+                                            variant="ghost"
                                             icon={<ChevronRight size={14} className={`${s.groupChevron}${isOpen ? ' ' + s.open : ''}`} />}
                                             onClick={() => toggleGroup(grp.id)}
                                         />
                                     </Tooltip>
                                     {isEditing ? (
                                         <Input
-                                            size="small"
+                                            size="sm"
                                             autoFocus
                                             value={editingGroup?.name ?? ''}
                                             onChange={(e) => setEditingGroup({ id: grp.id, name: e.target.value })}
@@ -565,8 +565,8 @@ export default function Sidebar({
                                         />
                                     ) : (
                                         <Button
-                                            type="text"
-                                            size="small"
+                                            variant="ghost"
+                                            size="sm"
                                             block
                                             className={s.groupTitleBtn}
                                             onClick={() => toggleGroup(grp.id)}
@@ -576,19 +576,18 @@ export default function Sidebar({
                                         </Button>
                                     )}
                                     <span className={s.groupActions}>
-                                        <Tooltip title={t('sidebar:renameGroup')}>
+                                        <Tooltip content={t('sidebar:renameGroup')}>
                                             <Button
-                                                size="small"
-                                                type="text"
+                                                size="sm"
+                                                variant="ghost"
                                                 icon={<Edit size={12} />}
                                                 onClick={() => setEditingGroup({ id: grp.id, name: grp.name })}
                                             />
                                         </Tooltip>
-                                        <Tooltip title={t('sidebar:deleteGroup')}>
+                                        <Tooltip content={t('sidebar:deleteGroup')}>
                                             <Button
-                                                size="small"
-                                                type="text"
-                                                danger
+                                                size="sm"
+                                                variant="danger-ghost"
                                                 icon={<Trash2 size={12} />}
                                                 onClick={() => onDeleteGroup(grp.id)}
                                             />
@@ -640,7 +639,7 @@ export default function Sidebar({
 
                 <div className={s.tools}>
                     <Button
-                        type="text"
+                        variant="ghost"
                         icon={<BarChart2 size={15} />}
                         onClick={onOpenDevTools || (() => openTool('devtools'))}
                         className={s.toolBtn}
@@ -648,7 +647,7 @@ export default function Sidebar({
                         {t('sidebar:tools.devTools')}
                     </Button>
                     <Button
-                        type="text"
+                        variant="ghost"
                         icon={<LinkIcon size={15} />}
                         onClick={onOpenApi || (() => openTool('api'))}
                         className={s.toolBtn}
@@ -656,7 +655,7 @@ export default function Sidebar({
                         {t('sidebar:tools.apiDebug')}
                     </Button>
                     <Button
-                        type="text"
+                        variant="ghost"
                         icon={<Bot size={15} />}
                         onClick={() => openTool('agent')}
                         className={s.toolBtn}
@@ -664,7 +663,7 @@ export default function Sidebar({
                         {t('sidebar:tools.agent', 'AI 智能体')}
                     </Button>
                     <Button
-                        type="text"
+                        variant="ghost"
                         icon={<BookOpen size={15} />}
                         onClick={() => openTool('wiki')}
                         className={s.toolBtn}
@@ -684,8 +683,8 @@ export default function Sidebar({
                 >
                     <div className={s.movePopTitle}>{t('sidebar:moveToGroupTitle')}</div>
                     <Button
-                        size="small"
-                        type="text"
+                        size="sm"
+                        variant="ghost"
                         className={s.moveItemBtn}
                         onClick={() => {
                             onMoveServer(moveMenu.serverId, '')
@@ -697,8 +696,8 @@ export default function Sidebar({
                     {groups.map((grp) => (
                         <Button
                             key={grp.id}
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             className={s.moveItemBtn}
                             onClick={() => {
                                 onMoveServer(moveMenu.serverId, grp.id)

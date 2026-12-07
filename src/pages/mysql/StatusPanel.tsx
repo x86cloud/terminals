@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { Select, Button, Segmented, Space, Badge, Tag, Tooltip, Input, Modal, App, Pagination } from 'antd'
+import { Select, Button, Segmented, Inline, Badge, Tag, Tooltip, Input, Modal, Pagination, toast } from '@/components/ui'
 import {
     Activity,
     Zap,
@@ -55,7 +55,6 @@ export default function StatusPanel({
     onRefresh,
 }: Props) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const { activeTarget } = useSession()
     const isActive = active && (!sessionId || (activeTarget?.kind === 'mysql' && activeTarget.id === sessionId))
 
@@ -72,6 +71,7 @@ export default function StatusPanel({
     const [varPageSize, setVarPageSize] = useState(50)
     const [copiedKey, setCopiedKey] = useState<string | null>(null)
     const [killingId, setKillingId] = useState<string | null>(null)
+    const [confirmKillId, setConfirmKillId] = useState<string | null>(null)
     const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
     useEffect(() => {
@@ -102,26 +102,23 @@ export default function StatusPanel({
 
     const killProcess = (id: any) => {
         if (!sessionId) return
-        const pid = String(id)
-        Modal.confirm({
-            title: t('db:mysql.status.process.killTitle'),
-            content: t('db:mysql.status.process.killConfirm', { id: pid }),
-            okText: t('db:mysql.status.process.killOk'),
-            okType: 'danger',
-            cancelText: t('common:cancel'),
-            onOk: async () => {
-                setKillingId(pid)
-                try {
-                    await API.mysqlRun(sessionId, '', `KILL ${pid}`)
-                    message.success(t('db:mysql.status.process.killSuccess', { id: pid }))
-                    onRefresh()
-                } catch (e) {
-                    message.error(t('db:mysql.status.process.killFailed', { error: errorMessage(e) }))
-                } finally {
-                    setKillingId(null)
-                }
-            },
-        })
+        setConfirmKillId(String(id))
+    }
+
+    const confirmKillProcess = async () => {
+        if (!sessionId || !confirmKillId) return
+        const pid = confirmKillId
+        setKillingId(pid)
+        try {
+            await API.mysqlRun(sessionId, '', `KILL ${pid}`)
+            toast.success(t('db:mysql.status.process.killSuccess', { id: pid }))
+            setConfirmKillId(null)
+            onRefresh()
+        } catch (e) {
+            toast.error(t('db:mysql.status.process.killFailed', { error: errorMessage(e) }))
+        } finally {
+            setKillingId(null)
+        }
     }
 
     // ---------------- 性能指标计算 ----------------
@@ -238,10 +235,10 @@ export default function StatusPanel({
                     <div className={my.autoRefreshWrap} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                         <span className={my.autoRefreshLabel} style={{ fontSize: 12 }}>{t('db:mysql.status.autoRefresh')}</span>
                         <Select
-                            size="small"
+                            size="sm"
                             style={{ width: 85 }}
                             value={autoRefreshSec}
-                            onChange={(val) => setAutoRefreshSec(val)}
+                            onValueChange={(val) => setAutoRefreshSec(val)}
                             options={[
                                 { value: 0, label: t('db:mysql.status.close') },
                                 { value: 5, label: '5s' },
@@ -253,7 +250,7 @@ export default function StatusPanel({
                     </div>
 
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<RotateCw size={12} className={busy ? my.spin : ''} />}
                         onClick={onRefresh}
                         disabled={busy}
@@ -322,35 +319,35 @@ export default function StatusPanel({
                     <div className={my.subTabsHeader} style={{ padding: '8px 12px', borderBottom: '1px solid var(--border)' }}>
                         <Segmented
                             value={subTab}
-                            onChange={(v) => setSubTab(v as any)}
+                            onValueChange={(v) => setSubTab(v as any)}
                             options={[
                                 {
                                     label: (
-                                        <Space size={6}>
+                                        <Inline gap={6}>
                                             <Zap size={13} style={{ verticalAlign: -2 }} />
                                             <span>{t('db:mysql.status.subTabs.process')}</span>
-                                            <Badge count={processList.length} color="#1677ff" overflowCount={999} style={{ transform: 'scale(0.85)' }} />
-                                        </Space>
+                                            <Badge count={processList.length > 999 ? '999+' : processList.length} />
+                                        </Inline>
                                     ),
                                     value: 'process',
                                 },
                                 {
                                     label: (
-                                        <Space size={6}>
+                                        <Inline gap={6}>
                                             <Clock size={13} style={{ verticalAlign: -2 }} />
                                             <span>{t('db:mysql.status.subTabs.slow')}</span>
-                                            <Badge count={slowLog.length} color="#fa8c16" overflowCount={999} style={{ transform: 'scale(0.85)' }} />
-                                        </Space>
+                                            <Badge count={slowLog.length > 999 ? '999+' : slowLog.length} />
+                                        </Inline>
                                     ),
                                     value: 'slow',
                                 },
                                 {
                                     label: (
-                                        <Space size={6}>
+                                        <Inline gap={6}>
                                             <Sliders size={13} style={{ verticalAlign: -2 }} />
                                             <span>{t('db:mysql.status.subTabs.variables')}</span>
-                                            <Badge count={filteredVariables.length} color="#52c41a" overflowCount={999} style={{ transform: 'scale(0.85)' }} />
-                                        </Space>
+                                            <Badge count={filteredVariables.length > 999 ? '999+' : filteredVariables.length} />
+                                        </Inline>
                                     ),
                                     value: 'variables',
                                 },
@@ -364,9 +361,9 @@ export default function StatusPanel({
                             <div className={my.sectionContent}>
                                 <div className={my.sectionToolbar} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', gap: 10 }}>
                                     <Segmented
-                                        size="small"
+                                        size="sm"
                                         value={procFilter}
-                                        onChange={(v) => setProcFilter(v as any)}
+                                        onValueChange={(v) => setProcFilter(v as any)}
                                         options={[
                                             { label: t('db:mysql.status.process.filterAll', { count: processList.length }), value: 'all' },
                                             { label: t('db:mysql.status.process.filterQuery', { count: runningProcCount }), value: 'query' },
@@ -375,7 +372,7 @@ export default function StatusPanel({
                                     />
 
                                     <Input
-                                        size="small"
+                                        size="sm"
                                         style={{ maxWidth: 300 }}
                                         prefix={<Search size={12} style={{ color: 'var(--text-dim)' }} />}
                                         value={procSearch}
@@ -416,7 +413,7 @@ export default function StatusPanel({
                                                     return (
                                                         <tr key={pid}>
                                                             <td>
-                                                                <Tag color="geekblue">{pid}</Tag>
+                                                                <Tag tone="blue">{pid}</Tag>
                                                             </td>
                                                             <td>
                                                                 <div className={my.userHostWrap}>
@@ -428,12 +425,12 @@ export default function StatusPanel({
                                                                 <Tag>{p['db'] || '-'}</Tag>
                                                             </td>
                                                             <td>
-                                                                <Tag color={isQuery ? 'processing' : cmd.toLowerCase() === 'sleep' ? 'default' : 'purple'}>
+                                                                <Tag tone={isQuery ? 'primary' : cmd.toLowerCase() === 'sleep' ? 'default' : 'purple'}>
                                                                     {cmd}
                                                                 </Tag>
                                                             </td>
                                                             <td>
-                                                                <Tag color={isLongQuery ? 'error' : 'default'}>
+                                                                <Tag tone={isLongQuery ? 'error' : 'default'}>
                                                                     {time}s
                                                                 </Tag>
                                                             </td>
@@ -448,10 +445,10 @@ export default function StatusPanel({
                                                                         <code className={my.sqlSnippet} title={sqlInfo}>
                                                                             {sqlInfo}
                                                                         </code>
-                                                                        <Tooltip title={t('db:mysql.status.process.copySql')}>
+                                                                        <Tooltip content={t('db:mysql.status.process.copySql')}>
                                                                             <Button
-                                                                                size="small"
-                                                                                type="text"
+                                                                                size="sm"
+                                                                                variant="ghost"
                                                                                 icon={copiedKey === `proc-${pid}` ? <Check size={12} /> : <Copy size={12} />}
                                                                                 onClick={() => copyText(`proc-${pid}`, sqlInfo)}
                                                                             />
@@ -462,10 +459,10 @@ export default function StatusPanel({
                                                                 )}
                                                             </td>
                                                             <td style={{ textAlign: 'center' }}>
-                                                                <Tooltip title={t('db:mysql.status.process.killTooltip', { id: pid })}>
+                                                                <Tooltip content={t('db:mysql.status.process.killTooltip', { id: pid })}>
                                                                     <Button
-                                                                        size="small"
-                                                                        danger
+                                                                        size="sm"
+                                                                        variant="danger"
                                                                         icon={<Power size={11} />}
                                                                         loading={killingId === pid}
                                                                         disabled={!sessionId}
@@ -483,12 +480,11 @@ export default function StatusPanel({
                                         {filteredProcessList.length > procPageSize && (
                                             <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '8px 12px' }}>
                                                 <Pagination
-                                                    size="small"
                                                     current={procPage}
                                                     pageSize={procPageSize}
                                                     total={filteredProcessList.length}
                                                     showSizeChanger
-                                                    pageSizeOptions={['20', '50', '100', '200']}
+                                                    pageSizeOptions={[20, 50, 100, 200]}
                                                     onChange={(p, ps) => {
                                                         setProcPage(p)
                                                         setProcPageSize(ps)
@@ -506,7 +502,7 @@ export default function StatusPanel({
                             <div className={my.sectionContent}>
                                 <div className={my.sectionToolbar} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px' }}>
                                     <Input
-                                        size="small"
+                                        size="sm"
                                         style={{ maxWidth: 300 }}
                                         prefix={<Search size={12} style={{ color: 'var(--text-dim)' }} />}
                                         value={slowSearch}
@@ -517,7 +513,7 @@ export default function StatusPanel({
 
                                     <div className={my.slowHint} style={{ fontSize: 12, color: 'var(--text-dim)' }}>
                                         <span>{t('db:mysql.status.slow.threshold', { time: longQueryTime })}</span>
-                                        <span style={{ marginLeft: 10 }}>{t('db:mysql.status.slow.status')} <Tag color={variables['slow_query_log'] === 'ON' ? 'green' : 'default'}>{variables['slow_query_log'] || 'OFF'}</Tag></span>
+                                        <span style={{ marginLeft: 10 }}>{t('db:mysql.status.slow.status')} <Tag tone={variables['slow_query_log'] === 'ON' ? 'green' : 'default'}>{variables['slow_query_log'] || 'OFF'}</Tag></span>
                                     </div>
                                 </div>
 
@@ -548,7 +544,7 @@ export default function StatusPanel({
                                                             <span className={my.slowUserHost}>{s['user_host']}</span>
                                                         </div>
                                                         <div className={my.slowMetrics}>
-                                                            <Tag color="warning">
+                                                            <Tag tone="warning">
                                                                 {t('db:mysql.status.slow.cost', { time: s['query_time'] })}
                                                             </Tag>
                                                             <Tag>
@@ -558,7 +554,7 @@ export default function StatusPanel({
                                                                 {t('db:mysql.status.slow.scan', { count: s['rows_examined'] })}
                                                             </Tag>
                                                             <Button
-                                                                size="small"
+                                                                size="sm"
                                                                 icon={copiedKey === key ? <Check size={12} /> : <Copy size={12} />}
                                                                 onClick={() => copyText(key, sqlText)}
                                                             >
@@ -580,9 +576,9 @@ export default function StatusPanel({
                             <div className={my.sectionContent}>
                                 <div className={my.sectionToolbar} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', gap: 10 }}>
                                     <Segmented
-                                        size="small"
+                                        size="sm"
                                         value={varCategory}
-                                        onChange={(v) => setVarCategory(v as any)}
+                                        onValueChange={(v) => setVarCategory(v as any)}
                                         options={[
                                             { label: t('db:mysql.status.vars.catCore'), value: 'core' },
                                             { label: t('db:mysql.status.vars.catConn'), value: 'conn' },
@@ -594,7 +590,7 @@ export default function StatusPanel({
                                     />
 
                                     <Input
-                                        size="small"
+                                        size="sm"
                                         style={{ maxWidth: 280 }}
                                         prefix={<Search size={12} style={{ color: 'var(--text-dim)' }} />}
                                         value={varSearch}
@@ -630,10 +626,10 @@ export default function StatusPanel({
                                                                 <span className={my.varValue}>{valStr || t('db:mysql.status.vars.emptyVal')}</span>
                                                             </td>
                                                             <td style={{ textAlign: 'center' }}>
-                                                                <Tooltip title={t('db:mysql.status.vars.copyValue')}>
+                                                                <Tooltip content={t('db:mysql.status.vars.copyValue')}>
                                                                     <Button
-                                                                        size="small"
-                                                                        type="text"
+                                                                        size="sm"
+                                                                        variant="ghost"
                                                                         icon={copiedKey === `var-${k}` ? <Check size={12} /> : <Copy size={12} />}
                                                                         onClick={() => copyText(`var-${k}`, valStr)}
                                                                     />
@@ -647,12 +643,11 @@ export default function StatusPanel({
                                         {filteredVariables.length > varPageSize && (
                                             <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '8px 12px' }}>
                                                 <Pagination
-                                                    size="small"
                                                     current={varPage}
                                                     pageSize={varPageSize}
                                                     total={filteredVariables.length}
                                                     showSizeChanger
-                                                    pageSizeOptions={['20', '50', '100', '200']}
+                                                    pageSizeOptions={[20, 50, 100, 200]}
                                                     onChange={(p, ps) => {
                                                         setVarPage(p)
                                                         setVarPageSize(ps)
@@ -667,6 +662,27 @@ export default function StatusPanel({
                     </div>
                 </div>
             </div>
+
+            <Modal
+                open={!!confirmKillId}
+                onOpenChange={(v) => { if (!v && !killingId) setConfirmKillId(null) }}
+                title={t('db:mysql.status.process.killTitle')}
+                width={420}
+                footer={
+                    <Inline gap={8} justify="end">
+                        <Button onClick={() => setConfirmKillId(null)} disabled={!!killingId}>
+                            {t('common:cancel')}
+                        </Button>
+                        <Button variant="danger" loading={!!killingId} onClick={confirmKillProcess}>
+                            {t('db:mysql.status.process.killOk')}
+                        </Button>
+                    </Inline>
+                }
+            >
+                <div style={{ fontSize: 13, padding: '6px 0' }}>
+                    {confirmKillId ? t('db:mysql.status.process.killConfirm', { id: confirmKillId }) : ''}
+                </div>
+            </Modal>
         </div>
     )
 }

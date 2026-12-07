@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { App } from 'antd'
+import { toast } from '@/components/ui'
 import { Activity, Play, Shield, Table as TableIcon } from 'lucide-react'
 import { API } from '@/api'
 import { MongoCollectionInfo, MongoDatabaseInfo, MongoSessionInfo } from '@/types'
@@ -24,7 +24,6 @@ interface Props {
 
 export default function MongoClient({ session, onClose: _onClose, onChange, active = true }: Props) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const id = session.id
     const onChangeRef = useRef(onChange)
     onChangeRef.current = onChange
@@ -87,7 +86,7 @@ export default function MongoClient({ session, onClose: _onClose, onChange, acti
                     await loadCollections(initialDbRef.current)
                     setExpandedKeys([`db_${initialDbRef.current}`])
                 } else {
-                    message.warning(t('mongo.client.dbNotFound', { db: initialDbRef.current, defaultValue: `未找到指定的默认数据库: ${initialDbRef.current}` }))
+                    toast.warning(t('mongo.client.dbNotFound', { db: initialDbRef.current, defaultValue: `未找到指定的默认数据库: ${initialDbRef.current}` }))
                     setCurrentDb('')
                     setExpandedKeys([])
                 }
@@ -96,11 +95,11 @@ export default function MongoClient({ session, onClose: _onClose, onChange, acti
                 setExpandedKeys([])
             }
         } catch (e: any) {
-            message.error(t('mongo.client.connectFail', { error: e.message || e, defaultValue: `连接 MongoDB 失败: ${e.message || e}` }))
+            toast.error(t('mongo.client.connectFail', { error: e.message || e, defaultValue: `连接 MongoDB 失败: ${e.message || e}` }))
         } finally {
             setLoadingTree(false)
         }
-    }, [id, loadCollections, t, message])
+    }, [id, loadCollections, t])
 
     useEffect(() => {
         void initConnection()
@@ -228,7 +227,7 @@ export default function MongoClient({ session, onClose: _onClose, onChange, acti
             switch (objModal) {
                 case 'createdb': {
                     await API.mongoCreateDatabase(id, objName, extra?.firstColl || 'default')
-                    message.success(t('mongo.client.dbCreated', { name: objName, defaultValue: `数据库 ${objName} 创建成功` }))
+                    toast.success(t('mongo.client.dbCreated', { name: objName, defaultValue: `数据库 ${objName} 创建成功` }))
                     await initConnection()
                     break
                 }
@@ -247,7 +246,7 @@ export default function MongoClient({ session, onClose: _onClose, onChange, acti
                     } else {
                         await API.mongoCreateCollection(id, objDb, objName)
                     }
-                    message.success(t('mongo.client.collCreated', { name: objName, defaultValue: `集合 ${objName} 创建成功` }))
+                    toast.success(t('mongo.client.collCreated', { name: objName, defaultValue: `集合 ${objName} 创建成功` }))
                     await loadCollections(objDb)
                     openCollectionTab(objDb, objName)
                     break
@@ -263,14 +262,14 @@ export default function MongoClient({ session, onClose: _onClose, onChange, acti
                         copyData,
                     })
                     const copiedInfo = copyData ? t('mongo.client.copiedDocs', { count, defaultValue: ` (已拷贝 ${count} 条文档)` }) : ''
-                    message.success(t('mongo.client.collCloned', { targetDb, name: objName, copiedInfo, defaultValue: `集合已成功克隆至 ${targetDb}.${objName}${copiedInfo}` }))
+                    toast.success(t('mongo.client.collCloned', { targetDb, name: objName, copiedInfo, defaultValue: `集合已成功克隆至 ${targetDb}.${objName}${copiedInfo}` }))
                     await loadCollections(targetDb)
                     openCollectionTab(targetDb, objName)
                     break
                 }
                 case 'renamecoll': {
                     await API.mongoRenameCollection(id, objDb, objColl, objName)
-                    message.success(t('mongo.client.collRenamed', { name: objName, defaultValue: `集合已重命名为 ${objName}` }))
+                    toast.success(t('mongo.client.collRenamed', { name: objName, defaultValue: `集合已重命名为 ${objName}` }))
                     await loadCollections(objDb)
                     handleCloseTab(`data:${objDb}.${objColl}`)
                     openCollectionTab(objDb, objName)
@@ -278,7 +277,7 @@ export default function MongoClient({ session, onClose: _onClose, onChange, acti
                 }
                 case 'truncatecoll': {
                     const count = await API.mongoDeleteMany(id, objDb, objColl, '{}')
-                    message.success(t('mongo.client.collTruncated', { coll: objColl, count, defaultValue: `已清空集合 ${objColl} (${count} 条文档)` }))
+                    toast.success(t('mongo.client.collTruncated', { coll: objColl, count, defaultValue: `已清空集合 ${objColl} (${count} 条文档)` }))
                     const tabKey = `data:${objDb}.${objColl}`
                     if (tabs.some((item) => item.key === tabKey)) {
                         handleCloseTab(tabKey)
@@ -289,14 +288,14 @@ export default function MongoClient({ session, onClose: _onClose, onChange, acti
                 }
                 case 'dropcoll': {
                     await API.mongoDropCollection(id, objDb, objColl)
-                    message.success(t('mongo.client.collDropped', { coll: objColl, defaultValue: `已删除集合 ${objColl}` }))
+                    toast.success(t('mongo.client.collDropped', { coll: objColl, defaultValue: `已删除集合 ${objColl}` }))
                     handleCloseTab(`data:${objDb}.${objColl}`)
                     await loadCollections(objDb)
                     break
                 }
                 case 'dropdb': {
                     await API.mongoDropDatabase(id, objDb)
-                    message.success(t('mongo.client.dbDropped', { db: objDb, defaultValue: `已删除数据库 ${objDb}` }))
+                    toast.success(t('mongo.client.dbDropped', { db: objDb, defaultValue: `已删除数据库 ${objDb}` }))
                     await initConnection()
                     break
                 }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button } from 'antd'
+import { Button } from '@/components/ui'
 import { Check, ShieldAlert, ShieldCheck, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ApprovalDecision } from '../agentTypes'
@@ -205,8 +205,8 @@ export default function ApprovalCard({
             {isWaiting && (
                 <div className={s.approvalActions}>
                     <Button
-                        size="small"
-                        type="primary"
+                        size="sm"
+                        variant="primary"
                         icon={<Check size={12} />}
                         loading={submitting}
                         onClick={() => void act('allow')}
@@ -214,8 +214,8 @@ export default function ApprovalCard({
                         {t('approval.allow')}
                     </Button>
                     <Button
-                        size="small"
-                        danger
+                        size="sm"
+                        variant="danger"
                         icon={<X size={12} />}
                         loading={submitting}
                         onClick={() => void act('deny')}
@@ -224,7 +224,7 @@ export default function ApprovalCard({
                     </Button>
                     {canAlwaysAllow && !isDanger && (
                         <Button
-                            size="small"
+                            size="sm"
                             loading={submitting}
                             onClick={() => void act('always')}
                         >

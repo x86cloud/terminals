@@ -1,16 +1,16 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import {
-    Table,
-    Space,
+    DataTable,
+    Inline,
     Tag,
     Button,
     Input,
     Modal,
     InputNumber,
-    App,
+    toast,
     Popconfirm,
-} from 'antd'
-import type { ColumnsType } from 'antd/es/table'
+    type DataTableColumn,
+} from '@/components/ui'
 import {
     RotateCw,
     Search,
@@ -66,7 +66,6 @@ spec:
 
 export default function DeploymentsTab({ serverId, currentNamespace, initialSearchKw, refreshSignal = 0 }: Props) {
     const { t } = useTranslation(['k8s', 'common'])
-    const { message } = App.useApp()
     const [deployments, setDeployments] = useState<K8sDeploymentInfo[]>([])
     const [loading, setLoading] = useState(false)
     const [searchKw, setSearchKw] = useState(initialSearchKw || '')
@@ -101,13 +100,13 @@ export default function DeploymentsTab({ serverId, currentNamespace, initialSear
             setDeployments(list)
         } catch (err: any) {
             if (seq !== reqSeqRef.current) return
-            message.error(t('k8s:deployments.fetchFail', { error: err.message || String(err) }))
+            toast.error(t('k8s:deployments.fetchFail', { error: err.message || String(err) }))
         } finally {
             if (seq === reqSeqRef.current) {
                 setLoading(false)
             }
         }
-    }, [serverId, currentNamespace, message, t])
+    }, [serverId, currentNamespace, t])
 
     useEffect(() => {
         void fetchDeployments()
@@ -127,7 +126,7 @@ export default function DeploymentsTab({ serverId, currentNamespace, initialSear
             setScaleModalOpen(false)
             fetchDeployments()
         } catch (err: any) {
-            message.error(t('k8s:deployments.scaleFail', { error: err.message || String(err) }))
+            toast.error(t('k8s:deployments.scaleFail', { error: err.message || String(err) }))
         } finally {
             setScaleLoading(false)
         }
@@ -138,7 +137,7 @@ export default function DeploymentsTab({ serverId, currentNamespace, initialSear
             await API.k8sRestartDeployment(serverId, record.namespace, record.name)
             fetchDeployments()
         } catch (err: any) {
-            message.error(t('k8s:deployments.restartFail', { error: err.message || String(err) }))
+            toast.error(t('k8s:deployments.restartFail', { error: err.message || String(err) }))
         }
     }
 
@@ -147,7 +146,7 @@ export default function DeploymentsTab({ serverId, currentNamespace, initialSear
             await API.k8sDeleteDeployment(serverId, record.namespace, record.name)
             fetchDeployments()
         } catch (err: any) {
-            message.error(t('k8s:deployments.deleteFail', { error: err.message || String(err) }))
+            toast.error(t('k8s:deployments.deleteFail', { error: err.message || String(err) }))
         }
     }
 
@@ -173,7 +172,7 @@ export default function DeploymentsTab({ serverId, currentNamespace, initialSear
         )
     })
 
-    const columns: ColumnsType<K8sDeploymentInfo> = [
+    const columns: DataTableColumn<K8sDeploymentInfo>[] = [
         {
             title: t('k8s:deployments.colName'),
             dataIndex: 'name',
@@ -182,7 +181,7 @@ export default function DeploymentsTab({ serverId, currentNamespace, initialSear
                 <div>
                     <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--text)' }}>{name}</span>
                     <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>
-                        {t('k8s:deployments.namespaceLabel')} <Tag color="blue" style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{record.namespace}</Tag>
+                        {t('k8s:deployments.namespaceLabel')} <Tag tone="blue" style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{record.namespace}</Tag>
                     </div>
                 </div>
             ),
@@ -203,10 +202,9 @@ export default function DeploymentsTab({ serverId, currentNamespace, initialSear
         },
         {
             title: t('k8s:deployments.colStrategy'),
-            dataIndex: 'strategy',
             key: 'strategy',
             width: 120,
-            render: (st: string) => <Tag color="default">{st || 'RollingUpdate'}</Tag>,
+            render: (_, record) => <Tag tone="default">{(record as any).strategy || 'RollingUpdate'}</Tag>,
         },
         {
             title: t('k8s:deployments.colImages'),
@@ -237,9 +235,9 @@ export default function DeploymentsTab({ serverId, currentNamespace, initialSear
             width: 290,
             align: 'right',
             render: (_, record) => (
-                <Space size={6}>
+                <Inline gap={6} justify="flex-end">
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<TrendingUp size={12} />}
                         onClick={() => {
                             setActiveDeploy(record)
@@ -252,16 +250,16 @@ export default function DeploymentsTab({ serverId, currentNamespace, initialSear
                     <Popconfirm
                         title={t('k8s:deployments.restartConfirm', { name: record.name })}
                         description={t('k8s:deployments.restartDesc')}
-                        okText={t('k8s:deployments.confirmRestart')}
+                        confirmText={t('k8s:deployments.confirmRestart')}
                         cancelText={t('common:cancel')}
                         onConfirm={() => handleRestart(record)}
                     >
-                        <Button size="small" icon={<RotateCw size={12} />}>
+                        <Button size="sm" icon={<RotateCw size={12} />}>
                             {t('k8s:deployments.restartBtn')}
                         </Button>
                     </Popconfirm>
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<Code size={12} />}
                         onClick={() => openEditYaml(record)}
                     >
@@ -270,16 +268,16 @@ export default function DeploymentsTab({ serverId, currentNamespace, initialSear
                     <Popconfirm
                         title={t('k8s:deployments.deleteConfirm', { name: record.name })}
                         description={t('k8s:deployments.deleteDescDetail', { namespace: record.namespace, defaultValue: `所属命名空间: ${record.namespace}。删除后该应用所属的所有 Pod 副本也将被同时销毁，此操作不可逆。` })}
-                        okText={t('common:confirm')}
+                        confirmText={t('common:confirm')}
                         cancelText={t('common:cancel')}
-                        okButtonProps={{ danger: true }}
+                        danger
                         onConfirm={() => handleDeleteDeployment(record)}
                     >
-                        <Button size="small" danger icon={<Trash2 size={12} />}>
+                        <Button size="sm" variant="danger-ghost" icon={<Trash2 size={12} />}>
                             {t('common:delete')}
                         </Button>
                     </Popconfirm>
-                </Space>
+                </Inline>
             ),
         },
     ]
@@ -298,23 +296,23 @@ export default function DeploymentsTab({ serverId, currentNamespace, initialSear
                             setPage(1)
                         }}
                         style={{ width: 280 }}
-                        size="small"
+                        size="sm"
                         allowClear
                     />
                 </div>
 
                 <div className={s.toolbarRight}>
                     <Button
-                        type="primary"
+                        variant="primary"
                         icon={<Plus size={13} />}
-                        size="small"
+                        size="sm"
                         onClick={openCreateYaml}
                     >
                         {t('common:create')}
                     </Button>
                     <Button
                         icon={<RefreshCw size={13} className={loading ? 'animate-spin' : ''} />}
-                        size="small"
+                        size="sm"
                         onClick={fetchDeployments}
                     >
                         {t('common:refresh')}
@@ -323,19 +321,23 @@ export default function DeploymentsTab({ serverId, currentNamespace, initialSear
             </div>
 
             {/* Deployment 表格 */}
-            <Table
+            <DataTable
                 columns={columns}
                 dataSource={filtered}
                 rowKey={(r) => `${r.namespace}/${r.name}`}
                 loading={loading}
-                size="small"
+                size="sm"
                 pagination={{
                     current: page,
                     pageSize: pageSize,
                     total: filtered.length,
                     showSizeChanger: true,
                     pageSizeOptions: ['10', '20', '50', '100'],
-                    showTotal: (total, range) => t('common:paginationTotal', { defaultValue: `第 ${range[0]}-${range[1]} 条 / 共 ${total} 条`, from: range[0], to: range[1], total }),
+                    showTotal: (total) => {
+                        const from = total === 0 ? 0 : (page - 1) * pageSize + 1
+                        const to = Math.min(page * pageSize, total)
+                        return t('common:paginationTotal', { defaultValue: `第 ${from}-${to} 条 / 共 ${total} 条`, from, to, total })
+                    },
                     onChange: (p, ps) => {
                         setPage(p)
                         setPageSize(ps)
@@ -345,7 +347,7 @@ export default function DeploymentsTab({ serverId, currentNamespace, initialSear
 
             {/* 扩缩容模态框 */}
             <Modal
-                closeIcon={false}
+                closable={false}
                 open={scaleModalOpen}
                 title={
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -354,22 +356,28 @@ export default function DeploymentsTab({ serverId, currentNamespace, initialSear
                     </div>
                 }
                 width={420}
-                onCancel={() => setScaleModalOpen(false)}
-                onOk={handleScale}
-                confirmLoading={scaleLoading}
-                okText={t('k8s:deployments.scaleSubmit')}
-                cancelText={t('common:cancel')}
+                onOpenChange={(v) => { if (!v && !scaleLoading) setScaleModalOpen(false) }}
+                footer={
+                    <Inline gap={8} justify="flex-end">
+                        <Button onClick={() => setScaleModalOpen(false)} disabled={scaleLoading}>
+                            {t('common:cancel')}
+                        </Button>
+                        <Button variant="primary" loading={scaleLoading} onClick={handleScale}>
+                            {t('k8s:deployments.scaleSubmit')}
+                        </Button>
+                    </Inline>
+                }
             >
                 <div style={{ padding: '12px 0' }}>
                     <div style={{ fontSize: 13, marginBottom: 8, color: 'var(--text-dim)' }}>
-                        {t('k8s:deployments.namespaceLabel')} <Tag color="blue">{activeDeploy?.namespace}</Tag>
+                        {t('k8s:deployments.namespaceLabel')} <Tag tone="blue">{activeDeploy?.namespace}</Tag>
                     </div>
                     <div style={{ fontSize: 13, marginBottom: 8 }}>{t('k8s:deployments.scaleTargetLabel')}</div>
                     <InputNumber
                         min={0}
                         max={200}
                         value={targetReplicas}
-                        onChange={(val) => setTargetReplicas(val ?? 0)}
+                        onValueChange={(val) => setTargetReplicas(val ?? 0)}
                         style={{ width: '100%' }}
                     />
                     <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 8 }}>

@@ -1,8 +1,6 @@
-import { Card, Select, Typography, Space } from 'antd'
+import { Card, Select, Stack } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import a from './AppearanceTab.module.less'
-
-const { Text } = Typography
 
 interface AppearanceTabProps {
     themeMode: 'light' | 'dark' | 'system'
@@ -32,25 +30,25 @@ export default function AppearanceTab({
     const { t } = useTranslation('settings')
 
     return (
-        <Space orientation="vertical" size={16} style={{ width: '100%' }}>
+        <Stack gap={16} style={{ width: '100%' }}>
             <div>
                 <div className={a.sectionTitle}>{t('appearance.sectionTitle')}</div>
                 <div className={a.sectionDesc}>{t('appearance.sectionDesc')}</div>
             </div>
 
-            <Card size="small" style={{ borderRadius: 8 }}>
-                <Space orientation="vertical" size={20} style={{ width: '100%' }}>
+            <Card style={{ borderRadius: 8 }}>
+                <Stack gap={20} style={{ width: '100%' }}>
                     {onLanguageChange && (
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <div>
                                 <div style={{ fontWeight: 600, fontSize: 14 }}>{t('appearance.languageTitle')}</div>
-                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>
                                     {t('appearance.languageDesc')}
-                                </Text>
+                                </div>
                             </div>
                             <Select
                                 value={language}
-                                onChange={onLanguageChange}
+                                onValueChange={onLanguageChange}
                                 style={{ width: 220 }}
                                 options={[
                                     { label: t('options.lang.system'), value: 'system' },
@@ -64,13 +62,13 @@ export default function AppearanceTab({
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <div>
                             <div style={{ fontWeight: 600, fontSize: 14 }}>{t('appearance.themeTitle')}</div>
-                            <Text type="secondary" style={{ fontSize: 12 }}>
+                            <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>
                                 {t('appearance.themeDesc')}
-                            </Text>
+                            </div>
                         </div>
                         <Select
                             value={themeMode}
-                            onChange={onThemeChange}
+                            onValueChange={onThemeChange}
                             style={{ width: 220 }}
                             options={[
                                 { label: t('options.theme.light'), value: 'light' },
@@ -83,13 +81,13 @@ export default function AppearanceTab({
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <div>
                             <div style={{ fontWeight: 600, fontSize: 14 }}>{t('appearance.fontTitle')}</div>
-                            <Text type="secondary" style={{ fontSize: 12 }}>
+                            <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>
                                 {t('appearance.fontDesc')}
-                            </Text>
+                            </div>
                         </div>
                         <Select
                             value={globalFontFamily}
-                            onChange={onGlobalFontChange}
+                            onValueChange={onGlobalFontChange}
                             style={{ width: 220 }}
                             options={[
                                 { label: t('options.fonts.system'), value: 'system' },
@@ -101,7 +99,7 @@ export default function AppearanceTab({
                             ]}
                         />
                     </div>
-                </Space>
+                </Stack>
             </Card>
 
             <div>
@@ -109,18 +107,18 @@ export default function AppearanceTab({
                 <div className={a.sectionDesc}>{t('appearance.windowSectionDesc')}</div>
             </div>
 
-            <Card size="small" style={{ borderRadius: 8 }}>
-                <Space orientation="vertical" size={20} style={{ width: '100%' }}>
+            <Card style={{ borderRadius: 8 }}>
+                <Stack gap={20} style={{ width: '100%' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <div>
                             <div style={{ fontWeight: 600, fontSize: 14 }}>{t('appearance.closeActionTitle')}</div>
-                            <Text type="secondary" style={{ fontSize: 12 }}>
+                            <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>
                                 {t('appearance.closeActionDesc')}
-                            </Text>
+                            </div>
                         </div>
                         <Select
                             value={closeAction}
-                            onChange={onCloseActionChange}
+                            onValueChange={onCloseActionChange}
                             style={{ width: 220 }}
                             options={[
                                 { label: t('options.closeAction.ask'), value: 'ask' },
@@ -136,16 +134,16 @@ export default function AppearanceTab({
                                 <div style={{ fontWeight: 600, fontSize: 14 }}>
                                     {t('appearance.tabWindowCloseActionTitle', '关闭独立子窗口时')}
                                 </div>
-                                <Text type="secondary" style={{ fontSize: 12 }}>
+                                <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>
                                     {t(
                                         'appearance.tabWindowCloseActionDesc',
                                         '设置关闭由 Tab 拆出的独立子窗口时，还原回主窗口标签页还是直接关闭并断开连接'
                                     )}
-                                </Text>
+                                </div>
                             </div>
                             <Select
                                 value={tabWindowCloseAction}
-                                onChange={onTabWindowCloseActionChange}
+                                onValueChange={onTabWindowCloseActionChange}
                                 style={{ width: 220 }}
                                 options={[
                                     {
@@ -160,8 +158,8 @@ export default function AppearanceTab({
                             />
                         </div>
                     )}
-                </Space>
+                </Stack>
             </Card>
-        </Space>
+        </Stack>
     )
 }

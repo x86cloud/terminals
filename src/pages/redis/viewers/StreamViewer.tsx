@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
-import { Input, Button, Space, Tooltip, Modal, Popconfirm, Pagination, App } from 'antd'
+import { Input, Button, Inline, Tooltip, Modal, Popconfirm, Pagination, toast } from '@/components/ui'
 import { Search, Plus, Trash2, Copy, Clock } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
@@ -25,7 +25,6 @@ interface StreamMessage {
 
 export default function StreamViewer({ session, selected, value, onReload, flash }: Props) {
     const { t } = useTranslation('redis')
-    const { message } = App.useApp()
     const [searchText, setSearchText] = useState('')
     const [page, setPage] = useState(1)
     const [pageSize, setPageSize] = useState(20)
@@ -113,7 +112,7 @@ export default function StreamViewer({ session, selected, value, onReload, flash
                 throw new Error(t('viewers.stream.mustBeJsonObject'))
             }
         } catch {
-            message.warning(t('viewers.stream.jsonObjectWarn'))
+            toast.warning(t('viewers.stream.jsonObjectWarn'))
             return
         }
 
@@ -128,11 +127,11 @@ export default function StreamViewer({ session, selected, value, onReload, flash
             if (res && res.result && String(res.result).startsWith('ERR')) {
                 throw new Error(String(res.result))
             }
-            message.success(t('viewers.stream.msgAdded', { id: res.result || entryId }))
+            toast.success(t('viewers.stream.msgAdded', { id: res.result || entryId }))
             setAddModalOpen(false)
             onReload()
         } catch (e: any) {
-            message.error(t('viewers.stream.addFail', { error: e?.message || e }))
+            toast.error(t('viewers.stream.addFail', { error: e?.message || e }))
         } finally {
             setAdding(false)
         }
@@ -141,10 +140,10 @@ export default function StreamViewer({ session, selected, value, onReload, flash
     const handleDeleteEntry = async (msgId: string) => {
         try {
             await API.redisRaw(session.id, `XDEL ${quoteRedisArg(selected)} ${msgId}`)
-            message.success(t('viewers.stream.msgDeleted', { id: msgId }))
+            toast.success(t('viewers.stream.msgDeleted', { id: msgId }))
             onReload()
         } catch (e: any) {
-            message.error(t('viewers.stream.deleteFail', { error: e?.message || e }))
+            toast.error(t('viewers.stream.deleteFail', { error: e?.message || e }))
         }
     }
 
@@ -158,7 +157,7 @@ export default function StreamViewer({ session, selected, value, onReload, flash
             <div className={s.viewerToolbar}>
                 <div className={s.toolbarLeft}>
                     <Input
-                        size="small"
+                        size="sm"
                         prefix={<Search size={12} style={{ color: 'var(--text-dim)' }} />}
                         placeholder={t('viewers.stream.searchPlaceholder')}
                         value={searchText}
@@ -173,7 +172,7 @@ export default function StreamViewer({ session, selected, value, onReload, flash
                 </div>
 
                 <div className={s.toolbarRight}>
-                    <Button size="small" type="primary" icon={<Plus size={12} />} onClick={() => setAddModalOpen(true)}>
+                    <Button size="sm" variant="primary" icon={<Plus size={12} />} onClick={() => setAddModalOpen(true)}>
                         {t('viewers.stream.addMsgBtn')}
                     </Button>
                 </div>
@@ -183,7 +182,7 @@ export default function StreamViewer({ session, selected, value, onReload, flash
                 {filteredMessages.length === 0 ? (
                     <div className={s.emptyTip}>
                         <span>{t('viewers.stream.emptyStream')}</span>
-                        <Button size="small" type="primary" icon={<Plus size={12} />} onClick={() => setAddModalOpen(true)}>
+                        <Button size="sm" variant="primary" icon={<Plus size={12} />} onClick={() => setAddModalOpen(true)}>
                             {t('viewers.stream.addFirstMsg')}
                         </Button>
                     </div>
@@ -199,29 +198,29 @@ export default function StreamViewer({ session, selected, value, onReload, flash
                                         </span>
                                     )}
                                 </div>
-                                <Space size={4}>
-                                    <Tooltip title={t('viewers.stream.copyJsonTooltip')}>
+                                <Inline gap={4}>
+                                    <Tooltip content={t('viewers.stream.copyJsonTooltip')}>
                                         <Button
-                                            size="small"
-                                            type="text"
+                                            size="sm"
+                                            variant="ghost"
                                             icon={<Copy size={12} />}
                                             onClick={async () => {
-                                                if (await copyText(JSON.stringify(msg.fields, null, 2))) message.success(t('viewers.stream.copiedJson'))
+                                                if (await copyText(JSON.stringify(msg.fields, null, 2))) toast.success(t('viewers.stream.copiedJson'))
                                             }}
                                         />
                                     </Tooltip>
                                     <Popconfirm
                                         title={t('viewers.stream.deleteConfirm')}
                                         onConfirm={() => handleDeleteEntry(msg.id)}
-                                        okText={t('viewers.common.delete')}
+                                        confirmText={t('viewers.common.delete')}
                                         cancelText={t('viewers.common.cancel')}
-                                        okButtonProps={{ danger: true }}
+                                        danger
                                     >
-                                        <Tooltip title={t('viewers.stream.deleteTooltip')}>
-                                            <Button size="small" type="text" danger icon={<Trash2 size={12} />} />
+                                        <Tooltip content={t('viewers.stream.deleteTooltip')}>
+                                            <Button size="sm" variant="danger-ghost" icon={<Trash2 size={12} />} />
                                         </Tooltip>
                                     </Popconfirm>
-                                </Space>
+                                </Inline>
                             </div>
 
                             <div className={s.streamFields}>
@@ -239,12 +238,11 @@ export default function StreamViewer({ session, selected, value, onReload, flash
             {filteredMessages.length > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '6px 12px', borderTop: '1px solid var(--border)' }}>
                     <Pagination
-                        size="small"
                         current={page}
                         pageSize={pageSize}
                         total={filteredMessages.length}
                         showSizeChanger
-                        pageSizeOptions={['20', '50', '100']}
+                        pageSizeOptions={[20, 50, 100]}
                         showTotal={(total) => t('viewers.common.totalRecords', { total })}
                         onChange={(p, ps) => {
                             setPage(p)
@@ -258,12 +256,18 @@ export default function StreamViewer({ session, selected, value, onReload, flash
             <Modal
                 title={t('viewers.stream.addModalTitle')}
                 open={addModalOpen}
-                onOk={handleAddEntry}
-                confirmLoading={adding}
-                onCancel={() => setAddModalOpen(false)}
-                okText={t('viewers.stream.addSendBtn')}
-                cancelText={t('viewers.common.cancel')}
+                onOpenChange={setAddModalOpen}
                 width={540}
+                footer={
+                    <>
+                        <Button size="sm" onClick={() => setAddModalOpen(false)} disabled={adding}>
+                            {t('viewers.common.cancel')}
+                        </Button>
+                        <Button size="sm" variant="primary" loading={adding} onClick={handleAddEntry}>
+                            {t('viewers.stream.addSendBtn')}
+                        </Button>
+                    </>
+                }
             >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 16 }}>
                     <div>

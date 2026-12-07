@@ -1,4 +1,4 @@
-import { Button, Popconfirm, Table, Tag, Tooltip } from 'antd'
+import { Button, DataTable, Popconfirm, Tag, Tooltip } from '@/components/ui'
 import { XOctagon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import s from '../StatusPanel.module.less'
@@ -36,8 +36,8 @@ export default function MongoCurrentOpsSection({ currentOpsList, killingOp, onKi
                 </span>
             </div>
 
-            <Table
-                size="small"
+            <DataTable
+                size="sm"
                 rowKey="opid"
                 dataSource={currentOpsList}
                 pagination={false}
@@ -58,7 +58,7 @@ export default function MongoCurrentOpsSection({ currentOpsList, killingOp, onKi
                         title: t('mongo.status.currentOps.colType', '操作类型'),
                         dataIndex: 'op',
                         width: 90,
-                        render: (op) => <Tag color="cyan">{op}</Tag>,
+                        render: (op) => <Tag tone="cyan">{op}</Tag>,
                     },
                     {
                         title: t('mongo.status.currentOps.colClient', '客户端'),
@@ -82,7 +82,7 @@ export default function MongoCurrentOpsSection({ currentOpsList, killingOp, onKi
                         dataIndex: 'commandSummary',
                         ellipsis: true,
                         render: (cmd) => (
-                            <Tooltip title={cmd} mouseEnterDelay={0.3}>
+                            <Tooltip content={cmd} delay={300}>
                                 <span style={{ fontFamily: 'monospace', fontSize: 11 }}>{cmd}</span>
                             </Tooltip>
                         ),
@@ -97,15 +97,14 @@ export default function MongoCurrentOpsSection({ currentOpsList, killingOp, onKi
                                     opid: record.opid,
                                     defaultValue: `确定要强行终止该操作 (OpID: ${record.opid}) 吗？`,
                                 })}
-                                okText={t('mongo.status.currentOps.killOk', '强行终止')}
+                                confirmText={t('mongo.status.currentOps.killOk', '强行终止')}
                                 cancelText={t('common:cancel', '取消')}
-                                okButtonProps={{ danger: true }}
+                                danger
                                 onConfirm={() => onKillOp(record.opid)}
                             >
                                 <Button
-                                    size="small"
-                                    type="text"
-                                    danger
+                                    size="sm"
+                                    variant="danger-ghost"
                                     icon={<XOctagon size={12} />}
                                     loading={killingOp === record.opid}
                                 />

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { Button, Input, Tooltip } from 'antd'
+import { Button, Input, Tooltip } from '@/components/ui'
 import { Terminal, ChevronUp, ChevronDown, Trash2, CornerDownLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { RedisSessionInfo } from '@/types'
@@ -161,10 +161,10 @@ export default function RedisCliDrawer({ session, currentDb, runRaw }: Props) {
 
                 <div className={c.barRight} onClick={(e) => e.stopPropagation()}>
                     {expanded && logs.length > 0 && (
-                        <Tooltip title={t('cli.clearTooltip', '清空输出记录')}>
+                        <Tooltip content={t('cli.clearTooltip', '清空输出记录')}>
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 icon={<Trash2 size={12} />}
                                 onClick={() => setLogs([])}
                             >
@@ -173,8 +173,8 @@ export default function RedisCliDrawer({ session, currentDb, runRaw }: Props) {
                         </Tooltip>
                     )}
                     <Button
-                        size="small"
-                        type="text"
+                        size="sm"
+                        variant="ghost"
                         icon={expanded ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
                         onClick={() => setExpanded(!expanded)}
                     >
@@ -217,7 +217,7 @@ export default function RedisCliDrawer({ session, currentDb, runRaw }: Props) {
                     <div className={c.cliInputRow}>
                         <span className={c.inputPrefix}>redis&gt;</span>
                         <Input
-                            size="small"
+                            size="sm"
                             className={c.promptInput}
                             placeholder={t('cli.inputPlaceholder', '输入 Redis 指令并回车执行 (如: PING, KEYS *, DBSIZE)...')}
                             value={inputVal}
@@ -227,8 +227,8 @@ export default function RedisCliDrawer({ session, currentDb, runRaw }: Props) {
                             autoFocus
                         />
                         <Button
-                            size="small"
-                            type="primary"
+                            size="sm"
+                            variant="primary"
                             icon={<CornerDownLeft size={12} />}
                             loading={executing}
                             onClick={() => handleExecute()}

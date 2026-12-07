@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Alert, Button, Pagination, Space, Tag, Tooltip } from 'antd'
+import { Alert, Button, Inline, Pagination, Tag, Tooltip } from '@/components/ui'
 import { Copy, Edit, Search, Trash2 } from 'lucide-react'
 import { copyText } from '@/utils'
 import CodeEditor from '@/components/CodeEditor'
@@ -69,7 +69,7 @@ function ObjectCellPreview({
 
     return (
         <Tooltip
-            title={
+            content={
                 <pre
                     style={{
                         margin: 0,
@@ -85,7 +85,7 @@ function ObjectCellPreview({
                     {preview}
                 </pre>
             }
-            mouseEnterDelay={0.25}
+            delay={250}
         >
             <span
                 className={d.jsonCell}
@@ -155,7 +155,7 @@ const DocumentTableRow = React.memo(function DocumentTableRow({
                         {cellVal === null || cellVal === undefined ? (
                             <span className={d.nullCell}>null</span>
                         ) : typeof cellVal === 'boolean' ? (
-                            <Tag color={cellVal ? 'green' : 'default'}>{String(cellVal)}</Tag>
+                            <Tag tone={cellVal ? 'green' : 'default'}>{String(cellVal)}</Tag>
                         ) : typeof cellVal === 'number' ? (
                             <span className={d.cellText} style={{ color: '#0ea5e9' }}>{String(cellVal)}</span>
                         ) : typeof cellVal === 'object' ? (
@@ -200,28 +200,28 @@ const JsonDocumentCard = React.memo(function JsonDocumentCard({
     return (
         <div className={d.jsonCard}>
             <div className={d.jsonCardHead}>
-                <Space size={8}>
-                    <Tag color="blue">{rowNumber}</Tag>
+                <Inline gap={8}>
+                    <Tag tone="blue">{rowNumber}</Tag>
                     <span style={{ fontWeight: 600, color: 'var(--text)' }}>_id: {row.__idStr}</span>
-                </Space>
-                <Space size={4}>
-                    <Tooltip title={editLabel}>
-                        <Button size="small" type="text" icon={<Edit size={12} />} onClick={() => onEdit(row.__raw)} />
+                </Inline>
+                <Inline gap={4}>
+                    <Tooltip content={editLabel}>
+                        <Button size="sm" variant="ghost" icon={<Edit size={12} />} onClick={() => onEdit(row.__raw)} />
                     </Tooltip>
-                    <Tooltip title={copyLabel}>
+                    <Tooltip content={copyLabel}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Copy size={12} />}
                             onClick={async () => {
                                 if (await copyText(row.__pretty)) onCopySuccess(copiedLabel)
                             }}
                         />
                     </Tooltip>
-                    <Tooltip title={deleteLabel}>
-                        <Button size="small" type="text" danger icon={<Trash2 size={12} />} onClick={() => onDelete(row.__raw)} />
+                    <Tooltip content={deleteLabel}>
+                        <Button size="sm" variant="danger-ghost" icon={<Trash2 size={12} />} onClick={() => onDelete(row.__raw)} />
                     </Tooltip>
-                </Space>
+                </Inline>
             </div>
             <pre className={d.jsonCardCode}>{row.__pretty}</pre>
         </div>
@@ -319,10 +319,10 @@ export default function MongoDocumentsView({
                         <div className={d.filterActions}>
                             <span className={d.filterLabelPlaceholder}>&nbsp;</span>
                             <div className={d.actionButtonGroup}>
-                                <Button type="primary" size="small" icon={<Search size={12} />} loading={busy} onClick={() => runQuery(1, pageSize)} className={d.queryBtn}>
+                                <Button variant="primary" size="sm" icon={<Search size={12} />} loading={busy} onClick={() => runQuery(1, pageSize)} className={d.queryBtn}>
                                     {t('mongo.data.filter.run', '执行查询')}
                                 </Button>
-                                <Button size="small" onClick={onResetBuilder} className={d.resetBtn}>
+                                <Button size="sm" onClick={onResetBuilder} className={d.resetBtn}>
                                     {t('mongo.data.filter.reset', '重置全部')}
                                 </Button>
                             </div>
@@ -334,7 +334,7 @@ export default function MongoDocumentsView({
             <div className={d.viewArea}>
                 {error && (
                     <div style={{ padding: '8px 12px' }}>
-                        <Alert type="error" showIcon message={error} />
+                        <Alert variant="error" title={error} />
                     </div>
                 )}
 
@@ -394,13 +394,11 @@ export default function MongoDocumentsView({
                         {t('mongo.data.actions.pageFooter', { total, pageSize, defaultValue: `共 ${total} 条文档 · 每页 ${pageSize} 条` })}
                     </span>
                     <Pagination
-                        size="small"
                         current={page}
                         pageSize={pageSize}
                         total={total}
-                        disabled={busy}
                         showSizeChanger
-                        pageSizeOptions={['10', '20', '50', '100', '200']}
+                        pageSizeOptions={[10, 20, 50, 100, 200]}
                         onChange={(p, size) => {
                             setPageSize(size)
                             runQuery(p, size)

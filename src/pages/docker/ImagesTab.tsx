@@ -1,16 +1,16 @@
 import { useState, useEffect } from 'react'
 import {
-    Table,
+    DataTable,
+    type DataTableColumn,
     Button,
     Input,
-    Space,
+    Inline,
     Tag,
-    Modal as AntdModal,
+    Modal,
     Tooltip,
-    App,
+    toast,
     Popconfirm,
-} from 'antd'
-import type { ColumnsType } from 'antd/es/table'
+} from '@/components/ui'
 import {
     Download,
     Upload,
@@ -21,7 +21,7 @@ import {
     Search,
     HardDriveDownload,
 } from 'lucide-react'
-import { API } from '@/api'
+import { API, subscribe } from '@/api'
 import type { DockerImageInfo } from '@/types'
 import { useTranslation } from 'react-i18next'
 import InspectModal from './components/InspectModal'
@@ -36,7 +36,6 @@ interface Props {
 
 export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRunImage }: Props) {
     const { t } = useTranslation(['docker', 'common'])
-    const { message, modal } = App.useApp()
     const [images, setImages] = useState<DockerImageInfo[]>([])
     const [loading, setLoading] = useState(false)
     const [busyMap, setBusyMap] = useState<Record<string, string>>({})
@@ -51,7 +50,12 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
     const [pullModal, setPullModal] = useState(false)
     const [pullImageName, setPullImageName] = useState('')
     const [pulling, setPulling] = useState(false)
-    const [pullLogs, setPullLogs] = useState('')
+    const [pullLayers, setPullLayers] = useState<
+        Record<string, { id: string; status: string; progress: string; current: number; total: number }>
+    >({})
+    const [pullLayerOrder, setPullLayerOrder] = useState<string[]>([])
+    const [pullStatusLines, setPullStatusLines] = useState<string[]>([])
+    const [pullError, setPullError] = useState('')
 
     // Inspect 模态框
     const [inspectModal, setInspectModal] = useState<{ open: boolean; title: string; json: string }>({
@@ -60,13 +64,28 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
         json: '',
     })
 
+    // 强制删除确认模态框
+    const [forceDeleteModal, setForceDeleteModal] = useState<{
+        open: boolean
+        img: DockerImageInfo | null
+        displayName: string
+        errorText: string
+        loading: boolean
+    }>({
+        open: false,
+        img: null,
+        displayName: '',
+        errorText: '',
+        loading: false,
+    })
+
     const fetchImages = async () => {
         setLoading(true)
         try {
             const list = await API.dockerListImages(serverId)
             setImages(list)
         } catch (err: any) {
-            message.error(t('images.fetchFail', { defaultValue: '获取镜像列表失败: {{error}}', error: err.message || String(err) }))
+            toast.error(t('images.fetchFail', { defaultValue: '获取镜像列表失败: {{error}}', error: err.message || String(err) }))
         } finally {
             setLoading(false)
         }
@@ -83,22 +102,79 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
     }, [refreshSignal])
 
     const handlePull = async () => {
-        if (!pullImageName.trim()) {
-            message.warning(t('images.reqName', '请输入要拉取的镜像名称'))
+        const imageName = pullImageName.trim()
+        if (!imageName) {
+            toast.warning(t('images.reqName', '请输入要拉取的镜像名称'))
             return
         }
+        const pullId = `pull-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
         setPulling(true)
-        setPullLogs(t('images.pullConnecting', { defaultValue: '正在连接仓库拉取 {{name}} ...\n', name: pullImageName.trim() }))
+        setPullError('')
+        setPullLayers({})
+        setPullLayerOrder([])
+        setPullStatusLines([
+            t('images.pullConnecting', { defaultValue: '正在连接仓库拉取 {{name}} ...', name: imageName }),
+        ])
+
+        const unsub = subscribe(
+            'docker:pull_progress',
+            (ev: {
+                pullId: string
+                layerId: string
+                status: string
+                progress: string
+                current?: number | null
+                total?: number | null
+            }) => {
+                if (!ev || ev.pullId !== pullId) return
+                if (ev.layerId) {
+                    setPullLayerOrder((prev) => (prev.includes(ev.layerId) ? prev : [...prev, ev.layerId]))
+                    setPullLayers((prev) => {
+                        const existing = prev[ev.layerId]
+                        const total = ev.total && ev.total > 0 ? ev.total : existing?.total || 0
+                        const isDone =
+                            ev.status === 'Pull complete' ||
+                            ev.status === 'Already exists' ||
+                            ev.status === 'Download complete'
+                        const current = isDone && total > 0
+                            ? total
+                            : ev.current !== undefined && ev.current !== null
+                              ? ev.current
+                              : existing?.current || 0
+                        return {
+                            ...prev,
+                            [ev.layerId]: {
+                                id: ev.layerId,
+                                status: ev.status || existing?.status || '',
+                                progress: ev.progress || (isDone ? '' : existing?.progress || ''),
+                                current,
+                                total,
+                            },
+                        }
+                    })
+                } else if (ev.status) {
+                    setPullStatusLines((prev) =>
+                        prev[prev.length - 1] === ev.status ? prev : [...prev, ev.status],
+                    )
+                }
+            },
+        )
+
         try {
-            const logs = await API.dockerPullImage(serverId, pullImageName.trim())
-            setPullLogs(logs || t('images.pullDone', '镜像拉取完成！\n'))
-            message.success(t('images.pullSuccessToast', { defaultValue: '镜像 [{{name}}] 拉取完成', name: pullImageName.trim() }))
+            await API.dockerPullImage(serverId, imageName, pullId)
+            setPullStatusLines((prev) => [...prev, t('images.pullDone', '镜像拉取完成！')])
+            toast.success(t('images.pullSuccessToast', { defaultValue: '镜像 [{{name}}] 拉取完成', name: imageName }))
             fetchImages()
             onMutate?.()
         } catch (err: any) {
-            setPullLogs((prev) => prev + '\n' + t('images.pullFail', { defaultValue: '拉取镜像失败: {{error}}', error: err.message || String(err) }))
-            message.error(t('images.pullFail', { defaultValue: '拉取镜像失败: {{error}}', error: err.message || String(err) }))
+            const errMsg = t('images.pullFail', {
+                defaultValue: '拉取镜像失败: {{error}}',
+                error: err.message || String(err),
+            })
+            setPullError(errMsg)
+            toast.error(errMsg)
         } finally {
+            unsub()
             setPulling(false)
         }
     }
@@ -115,16 +191,16 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
         const defaultName = `${repoClean}_${tagClean}.tar`
 
         setBusyMap((prev) => ({ ...prev, [img.id]: 'save' }))
-        const hide = message.loading(t('images.exportPreparing', { defaultValue: '正在准备导出镜像 {{name}} ...', name: fullImage }), 0)
+        const hide = toast.loading(t('images.exportPreparing', { defaultValue: '正在准备导出镜像 {{name}} ...', name: fullImage }), 0)
         try {
             const savePath = await API.dockerSaveImage(serverId, fullImage, defaultName)
             hide()
             if (savePath) {
-                message.success(t('images.exportSuccess', { defaultValue: '镜像已导出至: {{path}}', path: savePath }))
+                toast.success(t('images.exportSuccess', { defaultValue: '镜像已导出至: {{path}}', path: savePath }))
             }
         } catch (err: any) {
             hide()
-            message.error(t('images.exportFail', { defaultValue: '导出镜像失败: {{error}}', error: err.message || String(err) }))
+            toast.error(t('images.exportFail', { defaultValue: '导出镜像失败: {{error}}', error: err.message || String(err) }))
         } finally {
             setBusyMap((prev) => {
                 const next = { ...prev }
@@ -136,18 +212,18 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
 
     const handleLoadImage = async () => {
         setImporting(true)
-        const hide = message.loading(t('images.importLoading', '正在导入镜像文件 (.tar) ...'), 0)
+        const hide = toast.loading(t('images.importLoading', '正在导入镜像文件 (.tar) ...'), 0)
         try {
             const result = await API.dockerLoadImage(serverId)
             hide()
             if (result) {
-                message.success(t('images.importSuccess', '镜像导入成功'))
+                toast.success(t('images.importSuccess', '镜像导入成功'))
                 fetchImages()
                 onMutate?.()
             }
         } catch (err: any) {
             hide()
-            message.error(t('images.importFail', { defaultValue: '导入镜像失败: {{error}}', error: err.message || String(err) }))
+            toast.error(t('images.importFail', { defaultValue: '导入镜像失败: {{error}}', error: err.message || String(err) }))
         } finally {
             setImporting(false)
         }
@@ -160,34 +236,24 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
                 ? `${img.repository}:${img.tag || 'latest'}`
                 : img.shortId
         setBusyMap((prev) => ({ ...prev, [img.id]: 'delete' }))
-        const hide = message.loading(t('images.deleting', { defaultValue: '正在删除镜像 [{{name}}]...', name: displayName }), 0)
+        const hide = toast.loading(t('images.deleting', { defaultValue: '正在删除镜像 [{{name}}]...', name: displayName }), 0)
         try {
             await API.dockerRemoveImage(serverId, img.id, force)
-            message.success(t('images.deleteSuccess', { defaultValue: '已删除镜像 [{{name}}]', name: displayName }))
+            toast.success(t('images.deleteSuccess', { defaultValue: '已删除镜像 [{{name}}]', name: displayName }))
             fetchImages()
             onMutate?.()
         } catch (err: any) {
             const errText = err?.message || String(err)
             if (!force) {
-                modal.confirm({
-                    title: t('images.forceDeleteTitle', '常规删除失败，是否强制删除？'),
-                    content: t('images.forceDeleteContent', {
-                        defaultValue: '镜像 [{{name}}] 删除失败（{{error}}），是否使用强制模式 (-f) 删除？',
-                        name: displayName,
-                        error: errText,
-                    }),
-                    okText: t('images.forceDeleteOk', '强制删除 (-f)'),
-                    cancelText: t('common:cancel', '取消'),
-                    okButtonProps: { danger: true },
-                    onOk: async () => {
-                        await API.dockerRemoveImage(serverId, img.id, true)
-                        message.success(t('images.deleteSuccess', { defaultValue: '已删除镜像 [{{name}}]', name: displayName }))
-                        fetchImages()
-                        onMutate?.()
-                    },
+                setForceDeleteModal({
+                    open: true,
+                    img,
+                    displayName,
+                    errorText: errText,
+                    loading: false,
                 })
             } else {
-                message.error(t('images.deleteFail', { defaultValue: '删除镜像失败: {{error}}', error: errText }))
+                toast.error(t('images.deleteFail', { defaultValue: '删除镜像失败: {{error}}', error: errText }))
             }
         } finally {
             hide()
@@ -210,7 +276,7 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
                 json,
             })
         } catch (err: any) {
-            message.error(t('images.inspectFail', { defaultValue: '获取详情失败: {{error}}', error: err.message || String(err) }))
+            toast.error(t('images.inspectFail', { defaultValue: '获取详情失败: {{error}}', error: err.message || String(err) }))
         } finally {
             setBusyMap((prev) => {
                 const next = { ...prev }
@@ -236,7 +302,7 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
         return true
     })
 
-    const columns: ColumnsType<DockerImageInfo> = [
+    const columns: DataTableColumn<DockerImageInfo>[] = [
         {
             title: t('images.colRepo', '仓库名称 / 镜像 (Repository)'),
             dataIndex: 'repository',
@@ -254,7 +320,7 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
             dataIndex: 'tag',
             width: 140,
             render: (tag: string) => (
-                <Tag color={tag === 'latest' ? 'blue' : 'default'} className={s.monoText}>
+                <Tag tone={tag === 'latest' ? 'blue' : 'default'} className={s.monoText}>
                     {tag}
                 </Tag>
             ),
@@ -278,14 +344,13 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
             dataIndex: 'containers',
             width: 100,
             render: (cnt: number) => (
-                <Tag color={cnt > 0 ? 'processing' : 'default'}>{cnt > 0 ? t('images.runningContainers', { count: cnt, defaultValue: `${cnt} 个运行` }) : t('images.unused', '未使用')}</Tag>
+                <Tag tone={cnt > 0 ? 'info' : 'default'}>{cnt > 0 ? t('images.runningContainers', { count: cnt, defaultValue: `${cnt} 个运行` }) : t('images.unused', '未使用')}</Tag>
             ),
         },
         {
             title: t('images.colActions', '快捷操作'),
             key: 'actions',
             width: 210,
-            fixed: 'right',
             render: (_, record) => {
                 const fullImage =
                     record.repository && record.repository !== '<none>'
@@ -298,12 +363,12 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
                 const isInspecting = busyAction === 'inspect'
                 const isDeleting = busyAction === 'delete'
                 return (
-                    <Space size={4}>
+                    <Inline gap={4}>
                         {onRunImage && (
-                            <Tooltip title={t('images.runTooltip', '基于此镜像运行容器')}>
+                            <Tooltip content={t('images.runTooltip', '基于此镜像运行容器')}>
                                 <Button
-                                    size="small"
-                                    type="text"
+                                    size="sm"
+                                    variant="ghost"
                                     style={{ color: 'var(--ok)' }}
                                     icon={<Play size={13} />}
                                     onClick={() => onRunImage(fullImage)}
@@ -311,10 +376,10 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
                             </Tooltip>
                         )}
 
-                        <Tooltip title={t('images.exportTooltip', '导出/下载镜像为本地文件 (.tar)')}>
+                        <Tooltip content={t('images.exportTooltip', '导出/下载镜像为本地文件 (.tar)')}>
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 loading={isSaving}
                                 disabled={!!busyAction && !isSaving}
                                 icon={<HardDriveDownload size={13} />}
@@ -322,10 +387,10 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
                             />
                         </Tooltip>
 
-                        <Tooltip title={t('images.inspectTooltip', '查看 Inspect JSON')}>
+                        <Tooltip content={t('images.inspectTooltip', '查看 Inspect JSON')}>
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 loading={isInspecting}
                                 disabled={!!busyAction && !isInspecting}
                                 icon={<Code size={13} />}
@@ -337,23 +402,22 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
                             title={t('images.deleteConfirm', '确定要删除此镜像吗？')}
                             description={t('images.deleteDesc', '若镜像被容器使用，删除可能失败，可选择强制删除')}
                             onConfirm={() => handleDelete(record, false)}
-                            okText={t('images.deleteBtn', '删除')}
+                            confirmText={t('images.deleteBtn', '删除')}
                             cancelText={t('images.cancelBtn', '取消')}
-                            okButtonProps={{ danger: true }}
+                            danger
                             disabled={!!busyAction}
                         >
-                            <Tooltip title={t('images.deleteTooltip', '删除镜像')}>
+                            <Tooltip content={t('images.deleteTooltip', '删除镜像')}>
                                 <Button
-                                    size="small"
-                                    type="text"
-                                    danger
+                                    size="sm"
+                                    variant="danger-ghost"
                                     loading={isDeleting}
                                     disabled={!!busyAction && !isDeleting}
                                     icon={<Trash2 size={13} />}
                                 />
                             </Tooltip>
                         </Popconfirm>
-                    </Space>
+                    </Inline>
                 )
             },
         },
@@ -373,7 +437,7 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
                             setPage(1)
                         }}
                         style={{ width: 280 }}
-                        size="small"
+                        size="sm"
                         allowClear
                     />
                 </div>
@@ -381,18 +445,21 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
                 <div className={s.toolbarRight}>
                     <Button
                         icon={<Upload size={14} />}
-                        size="small"
+                        size="sm"
                         loading={importing}
                         onClick={handleLoadImage}
                     >
                         {t('images.importBtn', '导入镜像')}
                     </Button>
                     <Button
-                        type="primary"
+                        variant="primary"
                         icon={<Download size={14} />}
-                        size="small"
+                        size="sm"
                         onClick={() => {
-                            setPullLogs('')
+                            setPullLayers({})
+                            setPullLayerOrder([])
+                            setPullStatusLines([])
+                            setPullError('')
                             setPullModal(true)
                         }}
                     >
@@ -400,7 +467,7 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
                     </Button>
                     <Button
                         icon={<RefreshCw size={13} className={loading ? 'animate-spin' : ''} />}
-                        size="small"
+                        size="sm"
                         onClick={fetchImages}
                     >
                         {t('common:refresh', '刷新')}
@@ -409,19 +476,23 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
             </div>
 
             {/* 镜像表格 */}
-            <Table
+            <DataTable
                 columns={columns}
                 dataSource={filtered}
                 rowKey="id"
                 loading={loading}
-                size="small"
+                size="sm"
                 pagination={{
                     current: page,
                     pageSize: pageSize,
                     total: filtered.length,
                     showSizeChanger: true,
                     pageSizeOptions: ['10', '20', '50', '100'],
-                    showTotal: (total, range) => t('common:paginationTotal', { from: range[0], to: range[1], total, defaultValue: `第 ${range[0]}-${range[1]} 条 / 共 ${total} 条` }),
+                    showTotal: (total) => {
+                        const from = total === 0 ? 0 : (page - 1) * pageSize + 1
+                        const to = Math.min(page * pageSize, total)
+                        return t('common:paginationTotal', { from, to, total, defaultValue: `第 ${from}-${to} 条 / 共 ${total} 条` })
+                    },
                     onChange: (p, ps) => {
                         setPage(p)
                         setPageSize(ps)
@@ -430,15 +501,17 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
             />
 
             {/* 拉取镜像模态框 */}
-            <AntdModal
+            <Modal
                 title={t('images.pullTitle', '在线拉取 Docker 镜像')}
                 open={pullModal}
-                onCancel={() => !pulling && setPullModal(false)}
+                onOpenChange={(v) => {
+                    if (!v && !pulling) setPullModal(false)
+                }}
                 footer={[
                     <Button key="close" onClick={() => setPullModal(false)} disabled={pulling}>
                         {t('images.close', '关闭')}
                     </Button>,
-                    <Button key="pull" type="primary" loading={pulling} onClick={handlePull}>
+                    <Button key="pull" variant="primary" loading={pulling} onClick={handlePull}>
                         {t('images.startPull', '开始拉取')}
                     </Button>,
                 ]}
@@ -449,17 +522,18 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
                     <div style={{ fontSize: 13, marginBottom: 6, fontWeight: 500 }}>
                         {t('images.pullFullLabel', '镜像完整名称 (包含 Tag，如未填默认为 :latest)')}
                     </div>
-                    <Space.Compact style={{ width: '100%', marginBottom: 12 }}>
+                    <Inline gap={6} style={{ width: '100%', marginBottom: 12 }}>
                         <Input
+                            style={{ flex: 1 }}
                             placeholder={t('images.pullPlaceholder', '如: nginx:alpine / redis:7 / ghcr.io/owner/repo:tag')}
                             value={pullImageName}
                             onChange={(e) => setPullImageName(e.target.value)}
                             onPressEnter={handlePull}
                         />
-                        <Button type="primary" loading={pulling} onClick={handlePull}>
+                        <Button variant="primary" loading={pulling} onClick={handlePull}>
                             {t('images.pullSubmit', '拉取')}
                         </Button>
-                    </Space.Compact>
+                    </Inline>
 
                     <div style={{ marginBottom: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{t('images.presets', '常用推荐:')}</span>
@@ -470,14 +544,94 @@ export default function ImagesTab({ serverId, refreshSignal = 0, onMutate, onRun
                         <Tag style={{ cursor: 'pointer' }} onClick={() => setPullImageName('alpine:latest')}>alpine:latest</Tag>
                     </div>
 
-                    {pullLogs && (
+                    {(pullLayerOrder.length > 0 || pullStatusLines.length > 0 || pullError) && (
                         <div>
                             <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 4 }}>{t('images.pullProgress', '拉取进度日志:')}</div>
-                            <pre className={s.logTerminal} style={{ height: 240 }}>{pullLogs}</pre>
+                            <div className={s.logTerminal} style={{ height: 240, fontFamily: 'var(--font-mono)', fontSize: 12, overflowY: 'auto' }}>
+                                {pullLayerOrder.map((lid) => {
+                                    const layer = pullLayers[lid]
+                                    if (!layer) return null
+                                    return (
+                                        <div key={lid} style={{ display: 'flex', alignItems: 'center', gap: 8, lineHeight: '20px', whiteSpace: 'nowrap' }}>
+                                            <span style={{ color: 'var(--accent)', minWidth: 96 }}>{layer.id}</span>
+                                            <span style={{ minWidth: 130 }}>{layer.status}</span>
+                                            {layer.progress && <span style={{ color: 'var(--text-dim)' }}>{layer.progress}</span>}
+                                        </div>
+                                    )
+                                })}
+                                {pullStatusLines.map((line, i) => (
+                                    <div key={i} style={{ lineHeight: '20px', color: 'var(--text-dim)' }}>{line}</div>
+                                ))}
+                                {pullError && (
+                                    <div style={{ lineHeight: '20px', color: 'var(--danger)', marginTop: 4 }}>{pullError}</div>
+                                )}
+                            </div>
                         </div>
                     )}
                 </div>
-            </AntdModal>
+            </Modal>
+
+            {/* 强制删除确认模态框 */}
+            <Modal
+                title={t('images.forceDeleteTitle', '常规删除失败，是否强制删除？')}
+                open={forceDeleteModal.open}
+                onOpenChange={(v) => {
+                    if (!v && !forceDeleteModal.loading) {
+                        setForceDeleteModal((prev) => ({ ...prev, open: false }))
+                    }
+                }}
+                footer={[
+                    <Button
+                        key="cancel"
+                        disabled={forceDeleteModal.loading}
+                        onClick={() => setForceDeleteModal((prev) => ({ ...prev, open: false }))}
+                    >
+                        {t('common:cancel', '取消')}
+                    </Button>,
+                    <Button
+                        key="force"
+                        variant="danger"
+                        loading={forceDeleteModal.loading}
+                        onClick={async () => {
+                            const img = forceDeleteModal.img
+                            if (!img) return
+                            setForceDeleteModal((prev) => ({ ...prev, loading: true }))
+                            try {
+                                await API.dockerRemoveImage(serverId, img.id, true)
+                                toast.success(
+                                    t('images.deleteSuccess', {
+                                        defaultValue: '已删除镜像 [{{name}}]',
+                                        name: forceDeleteModal.displayName,
+                                    })
+                                )
+                                setForceDeleteModal((prev) => ({ ...prev, open: false, loading: false }))
+                                fetchImages()
+                                onMutate?.()
+                            } catch (err: any) {
+                                toast.error(
+                                    t('images.deleteFail', {
+                                        defaultValue: '删除镜像失败: {{error}}',
+                                        error: err?.message || String(err),
+                                    })
+                                )
+                                setForceDeleteModal((prev) => ({ ...prev, loading: false }))
+                            }
+                        }}
+                    >
+                        {t('images.forceDeleteOk', '强制删除 (-f)')}
+                    </Button>,
+                ]}
+                width={460}
+                centered
+            >
+                <div style={{ fontSize: 13, color: 'var(--text-dim)', lineHeight: 1.6 }}>
+                    {t('images.forceDeleteContent', {
+                        defaultValue: '镜像 [{{name}}] 删除失败（{{error}}），是否使用强制模式 (-f) 删除？',
+                        name: forceDeleteModal.displayName,
+                        error: forceDeleteModal.errorText,
+                    })}
+                </div>
+            </Modal>
 
             {/* Inspect 模态框 */}
             <InspectModal

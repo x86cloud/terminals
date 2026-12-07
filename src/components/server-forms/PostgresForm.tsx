@@ -1,5 +1,5 @@
 import React from 'react'
-import { Input, InputNumber, Space, Switch, Collapse, Select } from 'antd'
+import { Input, PasswordInput, InputNumber, Stack, Inline, Switch, Collapse, Select } from '@/components/ui'
 import { ShieldCheck, Workflow, Zap } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { BasicFields } from './BasicFields'
@@ -15,7 +15,7 @@ export const PostgresForm: React.FC<ServerFormProps> = ({
     const { t } = useTranslation(['server', 'common'])
 
     return (
-        <Space orientation="vertical" size={14} style={{ width: '100%' }}>
+        <Stack gap={14} style={{ width: '100%' }}>
             <BasicFields form={form} update={update} groups={groups} />
 
             {/* Host + Port */}
@@ -35,7 +35,7 @@ export const PostgresForm: React.FC<ServerFormProps> = ({
                         max={65535}
                         style={{ width: '100%' }}
                         value={form.port}
-                        onChange={(val) => update({ port: val || 5432 })}
+                        onValueChange={(val) => update({ port: val || 5432 })}
                     />
                 </div>
             </div>
@@ -52,7 +52,7 @@ export const PostgresForm: React.FC<ServerFormProps> = ({
                 </div>
                 <div>
                     <div style={{ fontSize: 13, marginBottom: 4, fontWeight: 500 }}>{t('server:password')}</div>
-                    <Input.Password
+                    <PasswordInput
                         placeholder={t('server:passwordPlaceholder')}
                         value={form.password || ''}
                         onChange={(e) => update({ password: e.target.value })}
@@ -82,28 +82,27 @@ export const PostgresForm: React.FC<ServerFormProps> = ({
 
             {/* 高级折叠面板 */}
             <Collapse
-                ghost
-                size="small"
+                bordered={false}
                 items={[
                     {
                         key: 'ssh',
                         label: (
-                            <Space size={6}>
+                            <Inline gap={6}>
                                 <Workflow size={13} color={form.postgresSSHEnabled ? 'var(--accent)' : undefined} />
                                 <span style={{ fontSize: 13, fontWeight: form.postgresSSHEnabled ? 600 : 400 }}>
                                     {t('server:postgres.tunnel')}
                                 </span>
                                 {form.postgresSSHEnabled && <span style={{ fontSize: 11, color: 'var(--accent)', marginLeft: 4 }}>[{t('server:enabled')}]</span>}
-                            </Space>
+                            </Inline>
                         ),
                         children: (
-                            <Space orientation="vertical" size={10} style={{ width: '100%' }}>
+                            <Stack gap={10} style={{ width: '100%' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                                     <span style={{ fontSize: 12 }}>{t('server:postgres.tunnelDesc')}</span>
                                     <Switch
-                                        size="small"
+                                        size="sm"
                                         checked={!!form.postgresSSHEnabled}
-                                        onChange={(checked) => update({ postgresSSHEnabled: checked })}
+                                        onCheckedChange={(checked) => update({ postgresSSHEnabled: checked })}
                                     />
                                 </div>
                                 {form.postgresSSHEnabled && (
@@ -122,19 +121,19 @@ export const PostgresForm: React.FC<ServerFormProps> = ({
                                         }}
                                     />
                                 )}
-                            </Space>
+                            </Stack>
                         ),
                     },
                     {
                         key: 'ssl',
                         label: (
-                            <Space size={6}>
+                            <Inline gap={6}>
                                 <ShieldCheck size={13} color={form.postgresSSLMode && form.postgresSSLMode !== 'disable' ? 'var(--accent)' : undefined} />
                                 <span style={{ fontSize: 13, fontWeight: form.postgresSSLMode && form.postgresSSLMode !== 'disable' ? 600 : 400 }}>
                                     {t('server:postgres.ssl')}
                                 </span>
                                 {form.postgresSSLMode && <span style={{ fontSize: 11, color: 'var(--accent)', marginLeft: 4 }}>[{form.postgresSSLMode}]</span>}
-                            </Space>
+                            </Inline>
                         ),
                         children: (
                             <div>
@@ -142,7 +141,7 @@ export const PostgresForm: React.FC<ServerFormProps> = ({
                                 <Select
                                     style={{ width: '100%' }}
                                     value={form.postgresSSLMode || 'disable'}
-                                    onChange={(val) => update({ postgresSSLMode: val })}
+                                    onValueChange={(val) => update({ postgresSSLMode: val })}
                                     options={[
                                         { label: 'disable (No SSL)', value: 'disable' },
                                         { label: 'require (SSL Required)', value: 'require' },
@@ -156,10 +155,10 @@ export const PostgresForm: React.FC<ServerFormProps> = ({
                     {
                         key: 'pool',
                         label: (
-                            <Space size={6}>
+                            <Inline gap={6}>
                                 <Zap size={13} />
                                 <span style={{ fontSize: 13 }}>{t('server:postgres.pool')}</span>
-                            </Space>
+                            </Inline>
                         ),
                         children: (
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -170,7 +169,7 @@ export const PostgresForm: React.FC<ServerFormProps> = ({
                                         max={500}
                                         style={{ width: '100%' }}
                                         value={form.postgresMaxOpenConns ?? 20}
-                                        onChange={(v) => update({ postgresMaxOpenConns: v ?? 20 })}
+                                        onValueChange={(v) => update({ postgresMaxOpenConns: v ?? 20 })}
                                     />
                                 </div>
                                 <div>
@@ -180,7 +179,7 @@ export const PostgresForm: React.FC<ServerFormProps> = ({
                                         max={100}
                                         style={{ width: '100%' }}
                                         value={form.postgresMinIdleConns ?? 2}
-                                        onChange={(v) => update({ postgresMinIdleConns: v ?? 2 })}
+                                        onValueChange={(v) => update({ postgresMinIdleConns: v ?? 2 })}
                                     />
                                 </div>
                             </div>
@@ -188,6 +187,6 @@ export const PostgresForm: React.FC<ServerFormProps> = ({
                     },
                 ]}
             />
-        </Space>
+        </Stack>
     )
 }

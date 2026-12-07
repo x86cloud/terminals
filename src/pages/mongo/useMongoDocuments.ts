@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { App } from 'antd'
+import { toast } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
 import { errorMessage } from '@/utils'
@@ -24,7 +24,6 @@ export function useMongoDocuments(
     initialSubTab: 'documents' | 'indexes' | 'schema' | 'stream'
 ) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
 
     const [subTab, setSubTab] = useState<'documents' | 'indexes' | 'schema' | 'stream'>(initialSubTab)
     const [viewMode, setViewMode] = useState<'table' | 'json'>('table')
@@ -262,7 +261,7 @@ export function useMongoDocuments(
 
             const updateSpec = JSON.stringify({ $set: { [cellModal.colKey]: parsedVal } })
             const res = await API.mongoUpdateOne(id, db, collection, filterSpec, updateSpec, false)
-            message.success(
+            toast.success(
                 t('mongo.data.actions.updatedField', {
                     col: cellModal.colKey,
                     matched: res.matchedCount ?? 1,
@@ -299,14 +298,14 @@ export function useMongoDocuments(
                 try {
                     const filterSpec = idStr ? `{"_id":${idStr}}` : raw
                     const deletedCount = await API.mongoDeleteOne(id, db, collection, filterSpec)
-                    message.success(t('mongo.data.actions.deletedCount', { count: deletedCount, defaultValue: `已删除 ${deletedCount} 条文档` }))
+                    toast.success(t('mongo.data.actions.deletedCount', { count: deletedCount, defaultValue: `已删除 ${deletedCount} 条文档` }))
                     void runQuery(page, pageSize)
                 } catch (e) {
-                    message.error(errorMessage(e))
+                    toast.error(errorMessage(e))
                 }
             },
         })
-    }, [collection, db, id, message, page, pageSize, runQuery, t])
+    }, [collection, db, id, page, pageSize, runQuery, t])
 
     const openInsert = () => {
         setEditorText('{\n  \n}')
@@ -344,7 +343,7 @@ export function useMongoDocuments(
         try {
             if (editOpen?.mode === 'insert') {
                 await API.mongoInsertOne(id, db, collection, editorText)
-                message.success(t('mongo.data.actions.insertSuccess', '文档插入成功'))
+                toast.success(t('mongo.data.actions.insertSuccess', '文档插入成功'))
             } else if (editOpen?.mode === 'update' || editOpen?.mode === 'replace') {
                 let filterSpec = '{}'
                 if (editOpen.raw) {
@@ -355,10 +354,10 @@ export function useMongoDocuments(
                 }
                 if (editOpen.mode === 'update') {
                     const res = await API.mongoUpdateOne(id, db, collection, filterSpec, editorText, false)
-                    message.success(t('mongo.data.actions.updateSuccess', { matched: res.matchedCount ?? 1, defaultValue: `已更新文档（匹配 ${res.matchedCount ?? 1} 条）` }))
+                    toast.success(t('mongo.data.actions.updateSuccess', { matched: res.matchedCount ?? 1, defaultValue: `已更新文档（匹配 ${res.matchedCount ?? 1} 条）` }))
                 } else {
                     const res = await API.mongoReplaceOne(id, db, collection, filterSpec, editorText, false)
-                    message.success(t('mongo.data.actions.replaceSuccess', { matched: res.matchedCount ?? 1, defaultValue: `已替换文档（匹配 ${res.matchedCount ?? 1} 条）` }))
+                    toast.success(t('mongo.data.actions.replaceSuccess', { matched: res.matchedCount ?? 1, defaultValue: `已替换文档（匹配 ${res.matchedCount ?? 1} 条）` }))
                 }
             }
             setEditOpen(null)
@@ -380,10 +379,10 @@ export function useMongoDocuments(
                 setConfirm(EMPTY_CONFIRM)
                 try {
                     const count = await API.mongoDeleteMany(id, db, collection, '{}')
-                    message.success(t('mongo.data.actions.truncatedCount', { count, defaultValue: `已清空 ${count} 条文档` }))
+                    toast.success(t('mongo.data.actions.truncatedCount', { count, defaultValue: `已清空 ${count} 条文档` }))
                     void runQuery(1, pageSize)
                 } catch (e) {
-                    message.error(errorMessage(e))
+                    toast.error(errorMessage(e))
                 }
             },
         })
@@ -396,7 +395,7 @@ export function useMongoDocuments(
             const st = await API.mongoCollectionStats(id, db, collection)
             setStats(st)
         } catch (e) {
-            message.error(errorMessage(e))
+            toast.error(errorMessage(e))
             setStats(null)
         } finally {
             setStatsBusy(false)

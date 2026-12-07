@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react'
-import { Tag } from 'antd'
+import { Tag } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { Table, Play, Activity, Users, Network, Code2 } from 'lucide-react'
 import { PostgresSessionInfo } from '@/types'
@@ -255,7 +255,7 @@ export default function PostgresClient({ session, active = true, onClose: _onClo
 
                 <footer className={pg.statusBar}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <Tag color="success" style={{ fontSize: 10, lineHeight: '16px', height: 16, marginInlineEnd: 0 }}>
+                        <Tag tone="success" style={{ fontSize: 10, lineHeight: '16px', height: 16, marginInlineEnd: 0 }}>
                             {t('postgres.statusBar.connected')}
                         </Tag>
                         <span>{session.host}:{session.port || 5432}</span>

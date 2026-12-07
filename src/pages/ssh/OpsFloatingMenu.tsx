@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Modal, Segmented, Tooltip } from 'antd'
+import { Modal, Segmented } from '@/components/ui'
 import { Activity, BarChart2, Clock, Play, Plug } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import DashboardPanel from '@/pages/ssh/dashboard/DashboardPanel'
@@ -84,7 +84,7 @@ export default function OpsFloatingMenu({
         closeTimerRef.current = window.setTimeout(() => {
             setMenuOpen(false)
             closeTimerRef.current = null
-        }, 180)
+        }, 260)
     }
 
     const openTool = useCallback((tab: OpsTabKey) => {
@@ -137,6 +137,28 @@ export default function OpsFloatingMenu({
         window.addEventListener('mouseup', onMouseUp)
     }
 
+    const wsRect = workspaceRef.current?.getBoundingClientRect()
+    const wsWidth = wsRect?.width ?? 1000
+    const wsHeight = wsRect?.height ?? 600
+    const openLeft = effectiveRight < wsWidth / 2
+    const openUp = pos.bottom < wsHeight / 2
+
+    const fanAngles = openLeft
+        ? openUp
+            ? [-82, -116, -150, -184]
+            : [82, 116, 150, 184]
+        : openUp
+          ? [-98, -64, -30, 4]
+          : [98, 64, 30, -4]
+
+    const fanRadius = 104
+    const fanItems: Array<{ key: OpsTabKey; label: string; icon: React.ReactNode }> = [
+        { key: 'dashboard', label: t('tabs.dashboard'), icon: <BarChart2 size={15} /> },
+        { key: 'process', label: t('tabs.process'), icon: <Play size={15} /> },
+        { key: 'service', label: t('tabs.service'), icon: <Plug size={15} /> },
+        { key: 'cron', label: t('tabs.cron'), icon: <Clock size={15} /> },
+    ]
+
     return (
         <>
             <div
@@ -145,66 +167,50 @@ export default function OpsFloatingMenu({
                 onMouseEnter={handleMouseEnter}
                 onMouseLeave={handleMouseLeave}
             >
-                <div className={`${f.bubbleMenu} ${menuOpen ? f.open : ''}`}>
-                    <Tooltip title={t('tabs.cron')} placement="left">
-                        <button
-                            type="button"
-                            className={f.bubbleBtn}
-                            onClick={() => openTool('cron')}
+                {fanItems.map((item, idx) => {
+                    const rad = (fanAngles[idx] * Math.PI) / 180
+                    const dx = Math.round(Math.cos(rad) * fanRadius)
+                    const dy = Math.round(Math.sin(rad) * fanRadius)
+                    return (
+                        <div
+                            key={item.key}
+                            className={`${f.fanSlot} ${menuOpen ? f.open : ''}`}
+                            style={{
+                                transform: menuOpen
+                                    ? `translate(${dx}px, ${dy}px) scale(1)`
+                                    : 'translate(0px, 0px) scale(0.45)',
+                                transitionDelay: menuOpen ? `${idx * 28}ms` : '0ms',
+                            }}
                         >
-                            <Clock size={15} />
-                        </button>
-                    </Tooltip>
-                    <Tooltip title={t('tabs.service')} placement="left">
-                        <button
-                            type="button"
-                            className={f.bubbleBtn}
-                            onClick={() => openTool('service')}
-                        >
-                            <Plug size={15} />
-                        </button>
-                    </Tooltip>
-                    <Tooltip title={t('tabs.process')} placement="left">
-                        <button
-                            type="button"
-                            className={f.bubbleBtn}
-                            onClick={() => openTool('process')}
-                        >
-                            <Play size={15} />
-                        </button>
-                    </Tooltip>
-                    <Tooltip title={t('tabs.dashboard')} placement="left">
-                        <button
-                            type="button"
-                            className={f.bubbleBtn}
-                            onClick={() => openTool('dashboard')}
-                        >
-                            <BarChart2 size={15} />
-                        </button>
-                    </Tooltip>
-                </div>
+                            <button
+                                type="button"
+                                className={f.bubbleBtn}
+                                aria-label={item.label}
+                                onClick={() => openTool(item.key)}
+                            >
+                                {item.icon}
+                            </button>
+                        </div>
+                    )
+                })}
 
-                <Tooltip
-                    title={menuOpen || dragging ? '' : t(`tabs.${activeTab}`)}
-                    placement="left"
+                <button
+                    type="button"
+                    className={f.mainBall}
+                    aria-label={t(`tabs.${activeTab}`)}
+                    onMouseDown={onBallMouseDown}
                 >
-                    <button
-                        type="button"
-                        className={f.mainBall}
-                        onMouseDown={onBallMouseDown}
-                    >
-                        <Activity size={18} />
-                    </button>
-                </Tooltip>
+                    <Activity size={18} />
+                </button>
             </div>
 
             <Modal
                 open={modalOpen}
-                onCancel={() => setModalOpen(false)}
+                onOpenChange={(v) => { if (!v) setModalOpen(false) }}
                 footer={null}
                 centered
                 width="min(1080px, 88vw)"
-                destroyOnHidden
+                destroyOnClose
                 title={
                     <div className={f.modalHeader}>
                         <div className={f.modalTitle}>
@@ -213,9 +219,9 @@ export default function OpsFloatingMenu({
                             <span className={f.modalHost}>({sessionTitle})</span>
                         </div>
                         <Segmented
-                            size="small"
+                            size="sm"
                             value={activeTab}
-                            onChange={(val) => setActiveTab(val as OpsTabKey)}
+                            onValueChange={(val) => setActiveTab(val as OpsTabKey)}
                             options={[
                                 {
                                     label: <span className={f.tabLabel}><BarChart2 size={13} /> {t('tabs.dashboard')}</span>,

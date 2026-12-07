@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ConfigProvider, App as AntdApp, message as antdMessage } from 'antd'
 import { useTranslation } from 'react-i18next'
-import { getAntdLocale, changeAppLanguage } from '@/i18n'
-import { getAntdTheme } from './theme'
+import { changeAppLanguage } from '@/i18n'
 import { ThemeContext } from '@/contexts/ThemeContext'
 import { DragDropProvider } from '@/contexts/DragDropContext'
 import { SessionProvider, useSession } from '@/contexts/SessionContext'
@@ -18,6 +16,7 @@ import {
     getDetachedWindowLabel,
 } from '@/contexts/sessionHelpers'
 import Sidebar from '@/components/Sidebar'
+import { ToastContainer, toast } from '@/components/ui'
 import TitleBar from '@/components/TitleBar'
 import ServerDialog from '@/components/ServerDialog'
 import SettingsModal from '@/pages/setting/SettingsModal'
@@ -55,7 +54,6 @@ interface AppContentProps {
 
 function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentProps) {
     const { t } = useTranslation(['common', 'sidebar', 'server'])
-    const { message } = AntdApp.useApp()
     const {
         sessions,
         activeTarget,
@@ -98,7 +96,7 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
         try {
             setServers((await API.listServers()) || [])
         } catch (err) {
-            message.error(errorMessage(err))
+            toast.error(errorMessage(err))
         }
     }, [])
 
@@ -106,7 +104,7 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
         try {
             setGroups((await API.listGroups()) || [])
         } catch (err) {
-            message.error(errorMessage(err))
+            toast.error(errorMessage(err))
         }
     }, [])
 
@@ -122,7 +120,7 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
                 await API.saveGroup(g)
                 await reloadGroups()
             } catch (err) {
-                message.error(errorMessage(err))
+                toast.error(errorMessage(err))
             }
         },
         [reloadGroups]
@@ -147,7 +145,7 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
                         await reloadGroups()
                         await reloadServers()
                     } catch (err) {
-                        message.error(errorMessage(err))
+                        toast.error(errorMessage(err))
                     }
                 },
             })
@@ -161,7 +159,7 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
                 await API.moveServerToGroup(serverId, groupId)
                 await reloadServers()
             } catch (err) {
-                message.error(errorMessage(err))
+                toast.error(errorMessage(err))
             }
         },
         [reloadServers]
@@ -301,9 +299,9 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
         emptyConfirm,
         t,
         onMissingSession: () => {
-            message.warning(t('common:dropFileBeforeConnect', '请先连接服务器再拖入文件'))
+            toast.warning(t('common:dropFileBeforeConnect', '请先连接服务器再拖入文件'))
         },
-        onError: (msg) => message.error(msg),
+        onError: (msg) => toast.error(msg),
     })
 
     const handlePathChange = useCallback((sessionId: string, p: string) => {
@@ -335,7 +333,7 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
                     await API.deleteServer(cfg.id)
                     await reloadServers()
                 } catch (err) {
-                    message.error(errorMessage(err))
+                    toast.error(errorMessage(err))
                 }
             },
         })
@@ -345,7 +343,7 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
         try {
             const res = await API.exportServersConfig()
             if (!res || res.cancelled) return
-            message.success(
+            toast.success(
                 res.message ||
                     t(
                         'sidebar:exportSuccess',
@@ -354,7 +352,7 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
                     )
             )
         } catch (err: any) {
-            message.error(
+            toast.error(
                 t('sidebar:exportFailed', '导出配置失败: {{error}}', {
                     error: errorMessage(err),
                 })
@@ -368,7 +366,7 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
             if (!res || res.cancelled) return
             await reloadGroups()
             await reloadServers()
-            message.success(
+            toast.success(
                 res.message ||
                     t(
                         'sidebar:importSuccess',
@@ -377,7 +375,7 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
                     )
             )
         } catch (err: any) {
-            message.error(
+            toast.error(
                 t('sidebar:importFailed', '导入配置失败: {{error}}', {
                     error: errorMessage(err),
                 })
@@ -424,7 +422,7 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
                     case 'sqlite': {
                         const info = await connectSqliteHelper(cfg)
                         if (!info) {
-                            message.info(t('common:noFileSelected', '未选择文件'))
+                            toast.info(t('common:noFileSelected', '未选择文件'))
                             return
                         }
                         addSession('sqlite', info)
@@ -448,7 +446,7 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
                     }
                 }
             } catch (err) {
-                message.error(errorMessage(err))
+                toast.error(errorMessage(err))
             } finally {
                 connectingRef.current.delete(cfg.id)
                 setConnectingId(null)
@@ -601,7 +599,7 @@ export default function App() {
         try {
             await API.saveAppSettings(newSettings)
         } catch (err) {
-            antdMessage.error(errorMessage(err))
+            toast.error(errorMessage(err))
         }
     }, [])
 
@@ -618,34 +616,26 @@ export default function App() {
         [settings.themeMode, isDark, handleToggleTheme]
     )
 
-    const antdTheme = useMemo(
-        () => getAntdTheme(settings.themeMode, settings.globalFontFamily),
-        [settings.themeMode, settings.globalFontFamily]
-    )
-
     return (
-        <ConfigProvider locale={getAntdLocale(settings.language)} theme={antdTheme}>
-            <AntdApp>
-                <ThemeContext.Provider value={themeContextValue}>
-                    <SessionProvider>
-                        <DragDropProvider>
-                            {IS_DETACHED_WINDOW ? (
-                                <DetachedWindowApp
-                                    settings={settings}
-                                    onUpdateSettings={handleUpdateSettings}
-                                    onToggleTheme={handleToggleTheme}
-                                />
-                            ) : (
-                                <AppContent
-                                    settings={settings}
-                                    onUpdateSettings={handleUpdateSettings}
-                                    onToggleTheme={handleToggleTheme}
-                                />
-                            )}
-                        </DragDropProvider>
-                    </SessionProvider>
-                </ThemeContext.Provider>
-            </AntdApp>
-        </ConfigProvider>
+        <ThemeContext.Provider value={themeContextValue}>
+            <SessionProvider>
+                <DragDropProvider>
+                    {IS_DETACHED_WINDOW ? (
+                        <DetachedWindowApp
+                            settings={settings}
+                            onUpdateSettings={handleUpdateSettings}
+                            onToggleTheme={handleToggleTheme}
+                        />
+                    ) : (
+                        <AppContent
+                            settings={settings}
+                            onUpdateSettings={handleUpdateSettings}
+                            onToggleTheme={handleToggleTheme}
+                        />
+                    )}
+                    <ToastContainer />
+                </DragDropProvider>
+            </SessionProvider>
+        </ThemeContext.Provider>
     )
 }

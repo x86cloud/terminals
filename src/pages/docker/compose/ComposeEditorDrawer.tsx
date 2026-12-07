@@ -1,16 +1,17 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { Layers, Check, Copy, Sparkles, RotateCcw, Undo2, Save } from 'lucide-react'
 import {
-    Drawer as AntDrawer,
-    Button as AntButton,
-    Input as AntInput,
-    Space as AntSpace,
-    Tag as AntTag,
-    Tooltip as AntTooltip,
-    Switch as AntSwitch,
-    Modal as AntModal,
-    App as AntApp,
-} from 'antd'
+    Drawer,
+    Button,
+    Input,
+    Inline,
+    Stack,
+    Tag,
+    Tooltip,
+    Switch,
+    Modal,
+    toast,
+} from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
 import { copyText } from '@/utils'
@@ -46,7 +47,6 @@ export default function ComposeEditorDrawer({
     onSaved,
 }: Props) {
     const { t } = useTranslation(['docker', 'common'])
-    const { message } = AntApp.useApp()
 
     const [currentRecordId, setCurrentRecordId] = useState<string | null>(null)
     const [projectName, setProjectName] = useState(DEFAULT_COMPOSE_NAME)
@@ -63,6 +63,10 @@ export default function ComposeEditorDrawer({
         yamlContent: string
         projectName: string
     } | null>(null)
+    const [deployErrorModal, setDeployErrorModal] = useState<{ open: boolean; error: string }>({
+        open: false,
+        error: '',
+    })
 
     useEffect(() => {
         if (!open) return
@@ -139,17 +143,17 @@ export default function ComposeEditorDrawer({
         setYamlContent(preAiSnapshot.yamlContent)
         setProjectName(preAiSnapshot.projectName)
         setPreAiSnapshot(null)
-        message.info(t('compose.aiUndoSuccess', { defaultValue: '已回退至 AI 生成前的内容' }))
+        toast.info(t('compose.aiUndoSuccess', { defaultValue: '已回退至 AI 生成前的内容' }))
     }
 
     const buildRecord = (): DockerComposeRecord | null => {
         const cleanName = projectName.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '')
         if (!cleanName) {
-            message.warning(t('compose.reqProjectName', { defaultValue: '请输入有效的项目名称 (Project Name)' }))
+            toast.warning(t('compose.reqProjectName', { defaultValue: '请输入有效的项目名称 (Project Name)' }))
             return null
         }
         if (!yamlContent.trim()) {
-            message.warning(t('compose.reqYaml', { defaultValue: '请输入 docker-compose.yml 编排内容' }))
+            toast.warning(t('compose.reqYaml', { defaultValue: '请输入 docker-compose.yml 编排内容' }))
             return null
         }
         const finalEnvVars: Record<string, string> = {}
@@ -178,7 +182,7 @@ export default function ComposeEditorDrawer({
             if (saved?.id) {
                 setCurrentRecordId(saved.id)
             }
-            message.success(
+            toast.success(
                 t('compose.saveDraftSuccess', {
                     defaultValue: 'Compose 草稿 [{{name}}] 已保存',
                     name: record.projectName,
@@ -186,7 +190,7 @@ export default function ComposeEditorDrawer({
             )
             onSaved()
         } catch (err: any) {
-            message.error(
+            toast.error(
                 t('compose.saveDraftFail', {
                     defaultValue: '保存草稿失败: {{error}}',
                     error: err?.message || String(err),
@@ -202,14 +206,14 @@ export default function ComposeEditorDrawer({
         if (!record) return
 
         setUpdating(true)
-        const hideLoading = message.loading(
+        const hideLoading = toast.loading(
             t('compose.upLoading', { defaultValue: '正在执行 Compose 智能更新部署 (docker compose up)...' }),
             0
         )
         try {
             await API.dockerUpComposeStack(serverId, record, forcePull, recreate)
             hideLoading()
-            message.success(
+            toast.success(
                 t('compose.upSuccess', {
                     defaultValue: 'Compose 项目 [{{name}}] 实例已成功启动',
                     name: record.projectName,
@@ -219,35 +223,9 @@ export default function ComposeEditorDrawer({
             onSaved()
         } catch (err: any) {
             hideLoading()
-            AntModal.error({
-                title: t('compose.deployFailTitle', { defaultValue: 'Compose 部署失败 (配置未落盘)' }),
-                width: 600,
-                content: (
-                    <div style={{ marginTop: 8 }}>
-                        <div style={{ marginBottom: 8, color: 'var(--text-dim)', fontSize: 13 }}>
-                            {t('compose.deployFailDesc', {
-                                defaultValue:
-                                    '容器未能成功启动，已自动清理本次创建的中间资源。本地 YAML 未保存或覆盖，请排查以下错误后重试：',
-                            })}
-                        </div>
-                        <div
-                            style={{
-                                maxHeight: 320,
-                                overflow: 'auto',
-                                whiteSpace: 'pre-wrap',
-                                fontFamily: 'var(--font-mono)',
-                                fontSize: 12,
-                                background: 'var(--bg-2)',
-                                padding: '8px 12px',
-                                borderRadius: 4,
-                                border: '1px solid var(--border)',
-                                color: 'var(--danger)',
-                            }}
-                        >
-                            {err.message || String(err)}
-                        </div>
-                    </div>
-                ),
+            setDeployErrorModal({
+                open: true,
+                error: err.message || String(err),
             })
         } finally {
             setUpdating(false)
@@ -257,7 +235,8 @@ export default function ComposeEditorDrawer({
     const busy = updating || savingDraft || aiGenerating
 
     return (
-        <AntDrawer
+        <>
+        <Drawer
             title={
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
                     <Layers size={17} color="var(--accent)" style={{ flexShrink: 0 }} />
@@ -267,8 +246,8 @@ export default function ComposeEditorDrawer({
                             : t('compose.newTitle', { defaultValue: '新建 Docker Compose 项目' })}
                     </span>
                     {currentRecordId && projectName && (
-                        <AntTag
-                            color="blue"
+                        <Tag
+                            tone="blue"
                             style={{
                                 margin: 0,
                                 maxWidth: 180,
@@ -282,39 +261,41 @@ export default function ComposeEditorDrawer({
                             title={projectName}
                         >
                             {projectName}
-                        </AntTag>
+                        </Tag>
                     )}
                 </div>
             }
             open={open}
-            onClose={() => !busy && onClose()}
+            onOpenChange={(v) => {
+                if (!v && !busy) onClose()
+            }}
             size={780}
-            extra={
-                <AntSpace size={8}>
-                    <AntButton onClick={onClose} disabled={busy}>
+            headerExtra={
+                <Inline gap={8}>
+                    <Button onClick={onClose} disabled={busy}>
                         {t('common:cancel', { defaultValue: '取消' })}
-                    </AntButton>
-                    <AntButton
+                    </Button>
+                    <Button
                         icon={<Save size={13} />}
                         loading={savingDraft}
                         disabled={updating || aiGenerating}
                         onClick={() => void handleSaveDraft()}
                     >
                         {t('compose.saveDraftBtn', { defaultValue: '仅保存草稿' })}
-                    </AntButton>
-                    <AntButton
-                        type="primary"
+                    </Button>
+                    <Button
+                        variant="primary"
                         icon={<Check size={13} />}
                         loading={updating}
                         disabled={savingDraft || aiGenerating}
                         onClick={() => void handleUpAndUpdate()}
                     >
                         {t('compose.saveDeployBtn', { defaultValue: '保存并部署' })}
-                    </AntButton>
-                </AntSpace>
+                    </Button>
+                </Inline>
             }
         >
-            <AntSpace orientation="vertical" size={16} style={{ width: '100%' }}>
+            <Stack gap={16} style={{ width: '100%' }}>
                 <div>
                     <div
                         style={{
@@ -329,8 +310,8 @@ export default function ComposeEditorDrawer({
                             <span style={{ color: 'var(--danger)' }}>*</span>
                         </span>
                         {currentRecordId && (
-                            <AntTooltip
-                                title={t('compose.uuidTooltip', {
+                            <Tooltip
+                                content={t('compose.uuidTooltip', {
                                     defaultValue: '完整 UUID: {{id}}（点击复制）',
                                     id: currentRecordId,
                                 })}
@@ -363,10 +344,10 @@ export default function ComposeEditorDrawer({
                                         <Copy size={11} />
                                     )}
                                 </span>
-                            </AntTooltip>
+                            </Tooltip>
                         )}
                     </div>
-                    <AntInput
+                    <Input
                         placeholder={t('compose.projectNamePlaceholder', {
                             defaultValue: '例如: my-web-app (仅限小写英文、数字与横杠)',
                         })}
@@ -388,46 +369,45 @@ export default function ComposeEditorDrawer({
                             {t('compose.composeContentLabel', { defaultValue: '编排内容' })}{' '}
                             <span style={{ color: 'var(--danger)' }}>*</span>
                         </span>
-                        <AntSpace size={8}>
+                        <Inline gap={8}>
                             {preAiSnapshot && !aiGenerating && (
-                                <AntButton size="small" icon={<Undo2 size={12} />} onClick={handleUndoAi}>
+                                <Button size="sm" icon={<Undo2 size={12} />} onClick={handleUndoAi}>
                                     {t('compose.aiUndoBtn', { defaultValue: '回退生成前内容' })}
-                                </AntButton>
+                                </Button>
                             )}
-                            <AntButton
-                                size="small"
-                                type={aiPanelOpen ? 'primary' : 'default'}
-                                ghost={aiPanelOpen}
+                            <Button
+                                size="sm"
+                                variant={aiPanelOpen ? 'primary' : 'secondary'}
                                 icon={<Sparkles size={12} />}
                                 disabled={updating || savingDraft || aiGenerating}
                                 onClick={() => setAiPanelOpen((v) => !v)}
                             >
                                 {t('compose.aiGenerateBtn', { defaultValue: 'AI 生成 Compose' })}
-                            </AntButton>
-                            <AntButton
-                                size="small"
+                            </Button>
+                            <Button
+                                size="sm"
                                 icon={<RotateCcw size={12} />}
                                 disabled={aiGenerating}
                                 onClick={() => setYamlContent('')}
                             >
                                 {t('compose.clearBtn', { defaultValue: '清空' })}
-                            </AntButton>
-                            <AntButton
-                                size="small"
+                            </Button>
+                            <Button
+                                size="sm"
                                 icon={<Copy size={12} />}
                                 onClick={async () => {
                                     if (!yamlContent) {
-                                        message.info(t('compose.noYamlToCopy', { defaultValue: '当前没有可复制的编排内容' }))
+                                        toast.info(t('compose.noYamlToCopy', { defaultValue: '当前没有可复制的编排内容' }))
                                         return
                                     }
                                     if (await copyText(yamlContent)) {
-                                        message.success(t('compose.copiedYaml', { defaultValue: '编排内容已复制到剪贴板' }))
+                                        toast.success(t('compose.copiedYaml', { defaultValue: '编排内容已复制到剪贴板' }))
                                     }
                                 }}
                             >
                                 {t('compose.copyBtn', { defaultValue: '复制' })}
-                            </AntButton>
-                        </AntSpace>
+                            </Button>
+                        </Inline>
                     </div>
                     <ComposeAiPanel
                         open={aiPanelOpen}
@@ -469,19 +449,60 @@ export default function ComposeEditorDrawer({
                     }}
                 >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <AntSwitch checked={forcePull} onChange={setForcePull} size="small" />
+                        <Switch checked={forcePull} onCheckedChange={setForcePull} size="sm" />
                         <span style={{ fontSize: 12 }}>
                             {t('compose.forcePull', { defaultValue: '强制拉取最新镜像 (Force Pull)' })}
                         </span>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <AntSwitch checked={recreate} onChange={setRecreate} size="small" />
+                        <Switch checked={recreate} onCheckedChange={setRecreate} size="sm" />
                         <span style={{ fontSize: 12 }}>
                             {t('compose.forceRecreate', { defaultValue: '强制全量重建容器 (Force Recreate)' })}
                         </span>
                     </div>
                 </div>
-            </AntSpace>
-        </AntDrawer>
+            </Stack>
+        </Drawer>
+
+        <Modal
+            title={t('compose.deployFailTitle', { defaultValue: 'Compose 部署失败 (配置未落盘)' })}
+            open={deployErrorModal.open}
+            onOpenChange={(v) => {
+                if (!v) setDeployErrorModal((prev) => ({ ...prev, open: false }))
+            }}
+            footer={
+                <Button variant="primary" onClick={() => setDeployErrorModal((prev) => ({ ...prev, open: false }))}>
+                    {t('common:confirm', { defaultValue: '确认' })}
+                </Button>
+            }
+            width={600}
+            centered
+        >
+            <div style={{ marginTop: 8 }}>
+                <div style={{ marginBottom: 8, color: 'var(--text-dim)', fontSize: 13 }}>
+                    {t('compose.deployFailDesc', {
+                        defaultValue:
+                            '容器未能成功启动，已自动清理本次创建的中间资源。本地 YAML 未保存或覆盖，请排查以下错误后重试：',
+                    })}
+                </div>
+                <div
+                    style={{
+                        maxHeight: 320,
+                        overflow: 'auto',
+                        whiteSpace: 'pre-wrap',
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: 12,
+                        background: 'var(--bg-2)',
+                        padding: '8px 12px',
+                        borderRadius: 4,
+                        border: '1px solid var(--border)',
+                        color: 'var(--danger)',
+                    }}
+                >
+                    {deployErrorModal.error}
+                </div>
+            </div>
+        </Modal>
+        </>
     )
 }

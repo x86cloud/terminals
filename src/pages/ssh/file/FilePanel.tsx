@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Input, Checkbox, Tooltip, Dropdown, App } from 'antd'
+import { Button, Input, Checkbox, Tooltip, Popover, toast } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { ChevronUp, Home, RotateCw, Link as LinkIcon, Folder, FileText, Upload, Search, SlidersHorizontal } from 'lucide-react'
 import ContextMenu, { closedMenu, MenuItem, MenuState } from '@/components/ContextMenu'
@@ -32,7 +32,6 @@ const emptyConfirm: ConfirmState = { open: false, title: '', message: '' }
 
 export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq = 0, onPathChange }: Props) {
     const { t } = useTranslation(['file', 'common'])
-    const { message } = App.useApp()
     const [path, setPath] = useState(homeDir || '/')
     const [pathInput, setPathInput] = useState(homeDir || '/')
     const [items, setItems] = useState<FileItem[]>([])
@@ -114,7 +113,7 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
                     lastLoadRef.current = { target, at: Date.now() }
                     onPathChangeRef.current?.(listing.path)
                 } catch (err) {
-                    message.error(errorMessage(err))
+                    toast.error(errorMessage(err))
                 } finally {
                     if (inFlightLoadRef.current?.target === target) {
                         inFlightLoadRef.current = null
@@ -125,7 +124,7 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
             inFlightLoadRef.current = { target, promise: run }
             return run
         },
-        [sessionId, message]
+        [sessionId]
     )
 
     useEffect(() => {
@@ -202,7 +201,7 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
         try {
             await API.downloadPaths(sessionId, paths)
         } catch (err) {
-            message.error(errorMessage(err))
+            toast.error(errorMessage(err))
         }
     }
 
@@ -236,12 +235,12 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
                     try {
                         await API.uploadPaths(sessionId, remoteDir, localPaths)
                     } catch (err) {
-                        message.error(errorMessage(err))
+                        toast.error(errorMessage(err))
                     }
                 }
             )
         },
-        [sessionId, confirmSpaceAndRun, message]
+        [sessionId, confirmSpaceAndRun]
     )
 
     const uploadViaDialog = useCallback(async () => {
@@ -251,18 +250,18 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
                 await safeUploadPaths(path, files)
             }
         } catch (err) {
-            message.error(errorMessage(err))
+            toast.error(errorMessage(err))
         }
-    }, [path, safeUploadPaths, message])
+    }, [path, safeUploadPaths])
 
     const uploadFolderViaDialog = useCallback(async () => {
         try {
             const dir = await API.chooseLocalFolder()
             if (dir) await safeUploadPaths(path, [dir])
         } catch (err) {
-            message.error(errorMessage(err))
+            toast.error(errorMessage(err))
         }
-    }, [path, safeUploadPaths, message])
+    }, [path, safeUploadPaths])
 
     const askNewFile = () => {
         setPrompt({
@@ -277,7 +276,7 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
                     await API.writeRemoteFile(sessionId, fullPath, '')
                     await load(path, true)
                 } catch (err) {
-                    message.error(errorMessage(err))
+                    toast.error(errorMessage(err))
                 }
             },
         })
@@ -296,7 +295,7 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
                     await API.makeDir(sessionId, path, value)
                     await load(path, true)
                 } catch (err) {
-                    message.error(errorMessage(err))
+                    toast.error(errorMessage(err))
                 }
             },
         })
@@ -314,7 +313,7 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
                     await API.rename(sessionId, item.path, value)
                     await load(path, true)
                 } catch (err) {
-                    message.error(errorMessage(err))
+                    toast.error(errorMessage(err))
                 }
             },
         })
@@ -333,7 +332,7 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
                     await API.removePaths(sessionId, paths)
                     await load(path, true)
                 } catch (err) {
-                    message.error(errorMessage(err))
+                    toast.error(errorMessage(err))
                 }
             },
         })
@@ -345,7 +344,7 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
             : [{ key: 'edit', label: t('file:editFile'), icon: 'edit' as const, disabled: targets.length > 1, onClick: () => askEdit(item) }]),
         { key: 'download', label: targets.length > 1 ? t('file:downloadWithCount', { count: targets.length }) : t('file:download'), icon: 'download', onClick: () => download(targets) },
         { key: 'rename', label: t('file:rename'), icon: 'edit', disabled: targets.length > 1, onClick: () => askRename(item) },
-        { key: 'copy', label: t('file:copyPath'), icon: 'copy', onClick: async () => { if (await copyText(targets.join('\n'))) message.success(t('file:copiedPath')) } },
+        { key: 'copy', label: t('file:copyPath'), icon: 'copy', onClick: async () => { if (await copyText(targets.join('\n'))) toast.success(t('file:copiedPath')) } },
         { key: 'd1', label: '', divider: true },
         { key: 'upload', label: t('file:uploadToCurrent'), icon: 'upload', onClick: uploadViaDialog },
         { key: 'uploadDir', label: t('file:uploadFolderToCurrent', { defaultValue: '上传文件夹到当前目录' }), icon: 'uploadDir', onClick: uploadFolderViaDialog },
@@ -361,7 +360,7 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
         { key: 'newFile', label: t('file:newFile'), icon: 'edit', onClick: askNewFile },
         { key: 'mkdir', label: t('file:newFolder'), icon: 'newFolder', onClick: askNewFolder },
         { key: 'd1', label: '', divider: true },
-        { key: 'copy', label: t('file:copyCurrentPath'), icon: 'copy', onClick: async () => { if (await copyText(path)) message.success(t('file:copiedCurrentPath')) } },
+        { key: 'copy', label: t('file:copyCurrentPath'), icon: 'copy', onClick: async () => { if (await copyText(path)) toast.success(t('file:copiedCurrentPath')) } },
         { key: 'refresh', label: t('common:refresh'), icon: 'refresh', onClick: () => load(path) },
     ]
 
@@ -382,7 +381,7 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
         try {
             batches = await buildDropBatches(extracted)
         } catch (err) {
-            message.error(
+            toast.error(
                 t('file:dropReadDirFailed', {
                     error: errorMessage(err),
                     defaultValue: `读取拖入目录内容失败: ${errorMessage(err)}`,
@@ -399,7 +398,7 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
                 try {
                     await streamDropBatches(sessionId, targetDir, batches)
                 } catch (err) {
-                    message.error(errorMessage(err))
+                    toast.error(errorMessage(err))
                 } finally {
                     void load(targetDir, true)
                 }
@@ -428,28 +427,28 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
             {/* 单行一体化紧凑工具栏 */}
             <div className={fp.fileToolbar}>
                 <div className={fp.navActions}>
-                    <Tooltip title={t('file:parentDir')}>
+                    <Tooltip content={t('file:parentDir')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             className={fp.iconBtn}
                             icon={<ChevronUp size={15} />}
                             onClick={() => load(parentRemote(path))}
                         />
                     </Tooltip>
-                    <Tooltip title={t('file:homeDir')}>
+                    <Tooltip content={t('file:homeDir')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             className={fp.iconBtn}
                             icon={<Home size={14} />}
                             onClick={() => load(homeDir || '/')}
                         />
                     </Tooltip>
-                    <Tooltip title={t('common:refresh')}>
+                    <Tooltip content={t('common:refresh')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             className={fp.iconBtn}
                             icon={<RotateCw size={14} />}
                             onClick={() => load(path)}
@@ -459,7 +458,7 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
 
                 <div className={fp.pathWrap}>
                     <Input
-                        size="small"
+                        size="sm"
                         className={fp.pathInput}
                         value={pathInput}
                         onChange={(e) => setPathInput(e.target.value)}
@@ -470,7 +469,7 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
 
                 <div className={fp.rightTools}>
                     <Input
-                        size="small"
+                        size="sm"
                         className={fp.filterInput}
                         prefix={<Search size={13} className={fp.searchIcon} />}
                         value={filter}
@@ -478,41 +477,41 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
                         allowClear
                         onChange={(e) => setFilter(e.target.value)}
                     />
-                    <Dropdown
-                        trigger={['click']}
-                        placement="bottomRight"
-                        popupRender={() => (
+                    <Popover
+                        trigger="click"
+                        placement="bottom-end"
+                        content={
                             <div className={fp.viewDropdownCard}>
                                 <Checkbox
                                     checked={showHidden}
-                                    onChange={(e) => setShowHidden(e.target.checked)}
+                                    onCheckedChange={setShowHidden}
                                 >
                                     {t('file:showHidden')}
                                 </Checkbox>
                                 <Checkbox
                                     checked={showTime}
-                                    onChange={(e) => setShowTime(e.target.checked)}
+                                    onCheckedChange={setShowTime}
                                 >
                                     {t('file:modTime')}
                                 </Checkbox>
                                 <Checkbox
                                     checked={showMode}
-                                    onChange={(e) => setShowMode(e.target.checked)}
+                                    onCheckedChange={setShowMode}
                                 >
                                     {t('file:permissions')}
                                 </Checkbox>
                             </div>
-                        )}
+                        }
                     >
-                        <Tooltip title={t('file:viewOptions', { defaultValue: '视图设置' })}>
+                        <Tooltip content={t('file:viewOptions', { defaultValue: '视图设置' })}>
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 className={`${fp.iconBtn}${showHidden || showTime || showMode ? ' ' + fp.activeIconBtn : ''}`}
                                 icon={<SlidersHorizontal size={14} />}
                             />
                         </Tooltip>
-                    </Dropdown>
+                    </Popover>
                 </div>
             </div>
 

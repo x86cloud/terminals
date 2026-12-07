@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { Popover, Select, Input, Button, Tooltip } from 'antd'
+import { Popover, Select, Input, Button, Tooltip } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import i18n from '@/i18n'
 import { Filter } from 'lucide-react'
@@ -252,8 +252,8 @@ export default function ColumnFilterPopover({
                 </span>
                 {isFiltered && (
                     <Button
-                        type="link"
-                        size="small"
+                        variant="link"
+                        size="sm"
                         style={{ padding: 0, height: 'auto', fontSize: 12 }}
                         onClick={handleReset}
                     >
@@ -262,36 +262,31 @@ export default function ColumnFilterPopover({
                 )}
             </div>
 
-            <Select
-                size="small"
+            <Select<string>
+                size="sm"
                 value={op}
-                onChange={(v) => setOp(v)}
+                onValueChange={(v: string) => setOp(v as FilterOp)}
                 options={opOptions}
                 style={{ width: '100%' }}
-                popupMatchSelectWidth={false}
             />
 
             {!isNoVal && (
                 <Input
                     ref={inputRef}
-                    size="small"
+                    size="sm"
                     placeholder={t('columnFilter.inputPlaceholder', '输入匹配值...')}
                     value={val}
-                    onChange={(e) => setVal(e.target.value)}
-                    onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                            handleConfirm()
-                        }
-                    }}
+                    onValueChange={setVal}
+                    onPressEnter={handleConfirm}
                     allowClear
                 />
             )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 2 }}>
-                <Button size="small" onClick={() => setOpen(false)}>
+                <Button size="sm" onClick={() => setOpen(false)}>
                     {t('cancel', '取消')}
                 </Button>
-                <Button size="small" type="primary" onClick={handleConfirm}>
+                <Button size="sm" variant="primary" onClick={handleConfirm}>
                     {t('ok', '确定')}
                 </Button>
             </div>
@@ -308,11 +303,9 @@ export default function ColumnFilterPopover({
             trigger="click"
             open={open}
             onOpenChange={(v) => setOpen(v)}
-            placement="bottomLeft"
-            arrow={{ pointAtCenter: true }}
-            destroyOnHidden
+            placement="bottom-start"
         >
-            <Tooltip title={tooltipTitle} mouseEnterDelay={0.4}>
+            <Tooltip content={tooltipTitle} delay={400}>
                 <span
                     onClick={(e) => {
                         e.stopPropagation()

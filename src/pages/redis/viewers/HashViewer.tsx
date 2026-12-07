@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react'
-import { Table, Input, Button, Space, Tooltip, Modal, Drawer, Tag, Popconfirm, App } from 'antd'
+import { DataTable, type DataTableColumn, Input, Button, Inline, Tooltip, Modal, Drawer, Tag, Popconfirm, toast } from '@/components/ui'
 import { Search, Plus, Trash2, Edit3, Eye, Copy, FileCode, Table as TableIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
@@ -26,7 +26,6 @@ interface HashRow {
 
 export default function HashViewer({ session, selected, value, onReload, flash }: Props) {
     const { t } = useTranslation('redis')
-    const { message } = App.useApp()
     const [searchText, setSearchText] = useState('')
     const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([])
     const [viewMode, setViewMode] = useState<'table' | 'json'>('table')
@@ -117,17 +116,17 @@ export default function HashViewer({ session, selected, value, onReload, flash }
 
     const handleSaveField = async () => {
         if (!modalField.trim()) {
-            message.warning(t('viewers.hash.reqField'))
+            toast.warning(t('viewers.hash.reqField'))
             return
         }
         setSubmitting(true)
         try {
             await API.redisHashFieldSet(session.id, selected, modalField.trim(), modalVal)
-            message.success(isAdding ? t('viewers.hash.fieldAdded', { field: modalField }) : t('viewers.hash.fieldUpdated', { field: modalField }))
+            toast.success(isAdding ? t('viewers.hash.fieldAdded', { field: modalField }) : t('viewers.hash.fieldUpdated', { field: modalField }))
             setEditModalOpen(false)
             onReload()
         } catch (e: any) {
-            message.error(t('viewers.hash.opFail', { error: e?.message || e }))
+            toast.error(t('viewers.hash.opFail', { error: e?.message || e }))
         } finally {
             setSubmitting(false)
         }
@@ -136,10 +135,10 @@ export default function HashViewer({ session, selected, value, onReload, flash }
     const handleDeleteSingle = async (field: string) => {
         try {
             await API.redisHashFieldDel(session.id, selected, [field])
-            message.success(t('viewers.hash.fieldDeleted', { field }))
+            toast.success(t('viewers.hash.fieldDeleted', { field }))
             onReload()
         } catch (e: any) {
-            message.error(t('viewers.hash.deleteFail', { error: e?.message || e }))
+            toast.error(t('viewers.hash.deleteFail', { error: e?.message || e }))
         }
     }
 
@@ -148,15 +147,15 @@ export default function HashViewer({ session, selected, value, onReload, flash }
         if (fields.length === 0) return
         try {
             await API.redisHashFieldDel(session.id, selected, fields)
-            message.success(t('viewers.hash.batchDeleted', { count: fields.length }))
+            toast.success(t('viewers.hash.batchDeleted', { count: fields.length }))
             setSelectedRowKeys([])
             onReload()
         } catch (e: any) {
-            message.error(t('viewers.hash.batchDeleteFail', { error: e?.message || e }))
+            toast.error(t('viewers.hash.batchDeleteFail', { error: e?.message || e }))
         }
     }
 
-    const columns = [
+    const columns: DataTableColumn<HashRow>[] = [
         {
             title: '#',
             width: 50,
@@ -193,7 +192,7 @@ export default function HashViewer({ session, selected, value, onReload, flash }
                         >
                             {val || <span style={{ color: 'var(--text-dim)', fontStyle: 'italic' }}>{t('viewers.hash.emptyVal')}</span>}
                         </span>
-                        {isJson && <Tag color="geekblue" style={{ fontSize: 10, padding: '0 4px', lineHeight: '16px' }}>JSON</Tag>}
+                        {isJson && <Tag tone="blue" style={{ fontSize: 10, padding: '0 4px', lineHeight: '16px' }}>JSON</Tag>}
                     </div>
                 )
             },
@@ -213,19 +212,19 @@ export default function HashViewer({ session, selected, value, onReload, flash }
             width: 120,
             align: 'right' as const,
             render: (_: any, row: HashRow) => (
-                <Space size={2}>
-                    <Tooltip title={t('viewers.hash.inspectTooltip')}>
+                <Inline gap={2}>
+                    <Tooltip content={t('viewers.hash.inspectTooltip')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Eye size={12} />}
                             onClick={() => setInspectDrawer({ open: true, field: row.field, val: row.val })}
                         />
                     </Tooltip>
-                    <Tooltip title={t('viewers.hash.editTooltip')}>
+                    <Tooltip content={t('viewers.hash.editTooltip')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Edit3 size={12} />}
                             onClick={() => openEditModal(row)}
                         />
@@ -233,15 +232,15 @@ export default function HashViewer({ session, selected, value, onReload, flash }
                     <Popconfirm
                         title={t('viewers.hash.deleteConfirm', { field: row.field })}
                         onConfirm={() => handleDeleteSingle(row.field)}
-                        okText={t('viewers.common.delete')}
+                        confirmText={t('viewers.common.delete')}
                         cancelText={t('viewers.common.cancel')}
-                        okButtonProps={{ danger: true }}
+                        danger
                     >
-                        <Tooltip title={t('viewers.hash.deleteTooltip')}>
-                            <Button size="small" type="text" danger icon={<Trash2 size={12} />} />
+                        <Tooltip content={t('viewers.hash.deleteTooltip')}>
+                            <Button size="sm" variant="danger-ghost" icon={<Trash2 size={12} />} />
                         </Tooltip>
                     </Popconfirm>
-                </Space>
+                </Inline>
             ),
         },
     ]
@@ -251,7 +250,7 @@ export default function HashViewer({ session, selected, value, onReload, flash }
             <div className={s.viewerToolbar}>
                 <div className={s.toolbarLeft}>
                     <Input
-                        size="small"
+                        size="sm"
                         prefix={<Search size={12} style={{ color: 'var(--text-dim)' }} />}
                         placeholder={t('viewers.hash.searchPlaceholder')}
                         value={searchText}
@@ -267,11 +266,11 @@ export default function HashViewer({ session, selected, value, onReload, flash }
                         <Popconfirm
                             title={t('viewers.hash.batchDeleteConfirm', { count: selectedRowKeys.length })}
                             onConfirm={handleBatchDelete}
-                            okText={t('viewers.common.batchDelete')}
+                            confirmText={t('viewers.common.batchDelete')}
                             cancelText={t('viewers.common.cancel')}
-                            okButtonProps={{ danger: true }}
+                            danger
                         >
-                            <Button size="small" danger icon={<Trash2 size={12} />}>
+                            <Button size="sm" variant="danger" icon={<Trash2 size={12} />}>
                                 {t('viewers.hash.batchDeleteBtn', { count: selectedRowKeys.length })}
                             </Button>
                         </Popconfirm>
@@ -280,13 +279,13 @@ export default function HashViewer({ session, selected, value, onReload, flash }
 
                 <div className={s.toolbarRight}>
                     <Button
-                        size="small"
+                        size="sm"
                         icon={viewMode === 'table' ? <FileCode size={12} /> : <TableIcon size={12} />}
                         onClick={() => setViewMode(viewMode === 'table' ? 'json' : 'table')}
                     >
                         {viewMode === 'table' ? t('viewers.common.viewJson') : t('viewers.common.viewTable')}
                     </Button>
-                    <Button size="small" type="primary" icon={<Plus size={12} />} onClick={openAddModal}>
+                    <Button size="sm" variant="primary" icon={<Plus size={12} />} onClick={openAddModal}>
                         {t('viewers.hash.addFieldBtn')}
                     </Button>
                 </div>
@@ -294,32 +293,29 @@ export default function HashViewer({ session, selected, value, onReload, flash }
 
             <div className={s.tableArea}>
                 {viewMode === 'table' ? (
-                    <Table
-                        size="small"
+                    <DataTable
+                        size="sm"
                         rowKey="field"
                         dataSource={filteredRows}
                         columns={columns}
                         pagination={{
-                            defaultPageSize: 50,
+                            pageSize: 50,
                             pageSizeOptions: ['20', '50', '100', '200'],
                             showSizeChanger: true,
                             showTotal: (total) => t('viewers.common.totalRecords', { total }),
-                            size: 'small',
                         }}
                         rowSelection={{
                             selectedRowKeys,
                             onChange: setSelectedRowKeys,
                         }}
-                        locale={{
-                            emptyText: (
-                                <div className={s.emptyTip}>
-                                    <span>{t('viewers.hash.emptyHash')}</span>
-                                    <Button size="small" type="primary" icon={<Plus size={12} />} onClick={openAddModal}>
-                                        {t('viewers.hash.addFirstField')}
-                                    </Button>
-                                </div>
-                            ),
-                        }}
+                        emptyText={
+                            <div className={s.emptyTip}>
+                                <span>{t('viewers.hash.emptyHash')}</span>
+                                <Button size="sm" variant="primary" icon={<Plus size={12} />} onClick={openAddModal}>
+                                    {t('viewers.hash.addFirstField')}
+                                </Button>
+                            </div>
+                        }
                     />
                 ) : (
                     <div style={{ height: '100%', padding: 8 }}>
@@ -339,12 +335,18 @@ export default function HashViewer({ session, selected, value, onReload, flash }
             <Modal
                 title={isAdding ? t('viewers.hash.addModalTitle') : t('viewers.hash.editModalTitle', { field: modalField })}
                 open={editModalOpen}
-                onOk={handleSaveField}
-                confirmLoading={submitting}
-                onCancel={() => setEditModalOpen(false)}
-                okText={t('viewers.common.saveWrite')}
-                cancelText={t('viewers.common.cancel')}
+                onOpenChange={setEditModalOpen}
                 width={560}
+                footer={
+                    <>
+                        <Button size="sm" onClick={() => setEditModalOpen(false)} disabled={submitting}>
+                            {t('viewers.common.cancel')}
+                        </Button>
+                        <Button size="sm" variant="primary" loading={submitting} onClick={handleSaveField}>
+                            {t('viewers.common.saveWrite')}
+                        </Button>
+                    </>
+                }
             >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 16 }}>
                     <div>
@@ -374,22 +376,22 @@ export default function HashViewer({ session, selected, value, onReload, flash }
             <Drawer
                 title={t('viewers.hash.inspectTitle', { field: inspectDrawer.field })}
                 open={inspectDrawer.open}
-                onClose={() => setInspectDrawer({ open: false, field: '', val: '' })}
+                onOpenChange={(open) => { if (!open) setInspectDrawer({ open: false, field: '', val: '' }) }}
                 size={620}
-                extra={
-                    <Space size={6}>
+                headerExtra={
+                    <Inline gap={6}>
                         <Button
-                            size="small"
+                            size="sm"
                             icon={<Copy size={12} />}
                             onClick={async () => {
-                                if (await copyText(inspectDrawer.val)) message.success(t('viewers.common.copiedVal'))
+                                if (await copyText(inspectDrawer.val)) toast.success(t('viewers.common.copiedVal'))
                             }}
                         >
                             {t('viewers.common.copy')}
                         </Button>
                         <Button
-                            size="small"
-                            type="primary"
+                            size="sm"
+                            variant="primary"
                             icon={<Edit3 size={12} />}
                             onClick={() => {
                                 setInspectDrawer({ open: false, field: '', val: '' })
@@ -403,7 +405,7 @@ export default function HashViewer({ session, selected, value, onReload, flash }
                         >
                             {t('viewers.common.edit')}
                         </Button>
-                    </Space>
+                    </Inline>
                 }
             >
                 <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>

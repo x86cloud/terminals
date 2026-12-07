@@ -1,5 +1,5 @@
 import React from 'react'
-import { Input, InputNumber, Radio, Space, Switch, Collapse, Select } from 'antd'
+import { Input, PasswordInput, InputNumber, RadioGroup, Stack, Inline, Switch, Collapse, Select } from '@/components/ui'
 import { Network, ShieldCheck, Zap } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { BasicFields } from './BasicFields'
@@ -13,7 +13,7 @@ export const RedisForm: React.FC<ServerFormProps> = ({
     const { t } = useTranslation(['server', 'common'])
 
     return (
-        <Space orientation="vertical" size={14} style={{ width: '100%' }}>
+        <Stack gap={14} style={{ width: '100%' }}>
             <BasicFields form={form} update={update} groups={groups} />
 
             {/* Host + Port */}
@@ -33,7 +33,7 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                         max={65535}
                         style={{ width: '100%' }}
                         value={form.port}
-                        onChange={(val) => update({ port: val || 6379 })}
+                        onValueChange={(val) => update({ port: val || 6379 })}
                     />
                 </div>
             </div>
@@ -50,7 +50,7 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                 </div>
                 <div>
                     <div style={{ fontSize: 13, marginBottom: 4, fontWeight: 500 }}>{t('server:redis.authPassword')}</div>
-                    <Input.Password
+                    <PasswordInput
                         placeholder={t('server:redis.authPasswordPlaceholder')}
                         value={form.password || ''}
                         onChange={(e) => update({ password: e.target.value })}
@@ -65,19 +65,18 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                     max={15}
                     style={{ width: '100%' }}
                     value={form.db ?? 0}
-                    onChange={(val) => update({ db: val ?? 0 })}
+                    onValueChange={(val) => update({ db: val ?? 0 })}
                 />
             </div>
 
             {/* 高级折叠面板 */}
             <Collapse
-                ghost
-                size="small"
+                bordered={false}
                 items={[
                     {
                         key: 'mode',
                         label: (
-                            <Space size={6}>
+                            <Inline gap={6}>
                                 <Network size={13} color={form.redisMode && form.redisMode !== 'single' ? 'var(--accent)' : undefined} />
                                 <span style={{ fontSize: 13, fontWeight: form.redisMode && form.redisMode !== 'single' ? 600 : 400 }}>
                                     {t('server:redis.deploymentMode')}
@@ -87,22 +86,23 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                                         [{form.redisMode === 'sentinel' ? t('server:redis.modeSentinel') : t('server:redis.modeCluster')}]
                                     </span>
                                 )}
-                            </Space>
+                            </Inline>
                         ),
                         children: (
-                            <Space orientation="vertical" size={10} style={{ width: '100%' }}>
+                            <Stack gap={10} style={{ width: '100%' }}>
                                 <div>
                                     <div style={{ fontSize: 12, marginBottom: 4, fontWeight: 500 }}>{t('server:redis.archMode')}</div>
-                                    <Radio.Group
-                                        size="small"
+                                    <RadioGroup
+                                        size="sm"
+                                        variant="button"
                                         value={form.redisMode || 'single'}
-                                        onChange={(e) => update({ redisMode: e.target.value })}
-                                        buttonStyle="solid"
-                                    >
-                                        <Radio.Button value="single">{t('server:redis.modeSingle')}</Radio.Button>
-                                        <Radio.Button value="sentinel">{t('server:redis.modeSentinel')}</Radio.Button>
-                                        <Radio.Button value="cluster">{t('server:redis.modeCluster')}</Radio.Button>
-                                    </Radio.Group>
+                                        onValueChange={(val) => update({ redisMode: val })}
+                                        options={[
+                                            { label: t('server:redis.modeSingle'), value: 'single' },
+                                            { label: t('server:redis.modeSentinel'), value: 'sentinel' },
+                                            { label: t('server:redis.modeCluster'), value: 'cluster' },
+                                        ]}
+                                    />
                                 </div>
 
                                 {form.redisMode === 'sentinel' && (
@@ -136,7 +136,7 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                                         />
                                     </div>
                                 )}
-                            </Space>
+                            </Stack>
                         ),
                     },
                     {
@@ -144,17 +144,17 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                         label: (() => {
                             const tlsEnabled = !!(form.useTLS ?? (form as any).tls)
                             return (
-                                <Space size={6}>
+                                <Inline gap={6}>
                                     <ShieldCheck size={13} color={tlsEnabled ? 'var(--accent)' : undefined} />
                                     <span style={{ fontSize: 13, fontWeight: tlsEnabled ? 600 : 400 }}>
                                         {t('server:redis.security')}
                                     </span>
                                     {tlsEnabled && <span style={{ fontSize: 11, color: 'var(--accent)', marginLeft: 4 }}>[{t('server:redis.tlsActive')}]</span>}
-                                </Space>
+                                </Inline>
                             )
                         })(),
                         children: (
-                            <Space orientation="vertical" size={10} style={{ width: '100%' }}>
+                            <Stack gap={10} style={{ width: '100%' }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                     <div>
                                         <div style={{ fontSize: 13, fontWeight: 500 }}>{t('server:redis.tlsEnable')}</div>
@@ -162,7 +162,7 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                                     </div>
                                     <Switch
                                         checked={!!(form.useTLS ?? (form as any).tls)}
-                                        onChange={(checked) => update({ useTLS: checked })}
+                                        onCheckedChange={(checked) => update({ useTLS: checked })}
                                     />
                                 </div>
                                 <div>
@@ -170,26 +170,26 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                                     <Select
                                         style={{ width: '100%' }}
                                         value={form.redisSerialization || 'none'}
-                                        onChange={(val) => update({ redisSerialization: val })}
+                                        onValueChange={(val) => update({ redisSerialization: val })}
                                         options={[
                                             { label: t('server:redis.rawFormat'), value: 'none' },
                                             { label: t('server:redis.jsonFormat'), value: 'json' },
                                         ]}
                                     />
                                 </div>
-                            </Space>
+                            </Stack>
                         ),
                     },
                     {
                         key: 'pool',
                         label: (
-                            <Space size={6}>
+                            <Inline gap={6}>
                                 <Zap size={13} />
                                 <span style={{ fontSize: 13 }}>{t('server:redis.poolResilience')}</span>
-                            </Space>
+                            </Inline>
                         ),
                         children: (
-                            <Space orientation="vertical" size={10} style={{ width: '100%' }}>
+                            <Stack gap={10} style={{ width: '100%' }}>
                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
                                     <div>
                                         <div style={{ fontSize: 12, marginBottom: 4 }}>{t('server:redis.poolSize')}</div>
@@ -198,7 +198,7 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                                             max={500}
                                             style={{ width: '100%' }}
                                             value={form.redisPoolSize ?? 10}
-                                            onChange={(v) => update({ redisPoolSize: v ?? 10 })}
+                                            onValueChange={(v) => update({ redisPoolSize: v ?? 10 })}
                                         />
                                     </div>
                                     <div>
@@ -208,7 +208,7 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                                             max={100}
                                             style={{ width: '100%' }}
                                             value={form.redisMinIdleConns ?? 0}
-                                            onChange={(v) => update({ redisMinIdleConns: v ?? 0 })}
+                                            onValueChange={(v) => update({ redisMinIdleConns: v ?? 0 })}
                                         />
                                     </div>
                                     <div>
@@ -218,7 +218,7 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                                             max={200}
                                             style={{ width: '100%' }}
                                             value={form.redisMaxIdleConns ?? 10}
-                                            onChange={(v) => update({ redisMaxIdleConns: v ?? 10 })}
+                                            onValueChange={(v) => update({ redisMaxIdleConns: v ?? 10 })}
                                         />
                                     </div>
                                 </div>
@@ -231,8 +231,8 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                                             max={60}
                                             style={{ width: '100%' }}
                                             value={form.redisDialTimeout ?? 5}
-                                            addonAfter={t('server:second')}
-                                            onChange={(v) => update({ redisDialTimeout: v ?? 5 })}
+                                            suffix={t('server:second')}
+                                            onValueChange={(v) => update({ redisDialTimeout: v ?? 5 })}
                                         />
                                     </div>
                                     <div>
@@ -242,8 +242,8 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                                             max={60}
                                             style={{ width: '100%' }}
                                             value={form.redisReadTimeout ?? 3}
-                                            addonAfter={t('server:second')}
-                                            onChange={(v) => update({ redisReadTimeout: v ?? 3 })}
+                                            suffix={t('server:second')}
+                                            onValueChange={(v) => update({ redisReadTimeout: v ?? 3 })}
                                         />
                                     </div>
                                     <div>
@@ -253,8 +253,8 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                                             max={60}
                                             style={{ width: '100%' }}
                                             value={form.redisWriteTimeout ?? 3}
-                                            addonAfter={t('server:second')}
-                                            onChange={(v) => update({ redisWriteTimeout: v ?? 3 })}
+                                            suffix={t('server:second')}
+                                            onValueChange={(v) => update({ redisWriteTimeout: v ?? 3 })}
                                         />
                                     </div>
                                 </div>
@@ -267,7 +267,7 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                                             max={10}
                                             style={{ width: '100%' }}
                                             value={form.redisMaxRetries ?? 3}
-                                            onChange={(v) => update({ redisMaxRetries: v ?? 3 })}
+                                            onValueChange={(v) => update({ redisMaxRetries: v ?? 3 })}
                                         />
                                     </div>
                                     <div>
@@ -277,7 +277,7 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                                             max={50}
                                             style={{ width: '100%' }}
                                             value={form.redisBreakerThreshold ?? 5}
-                                            onChange={(v) => update({ redisBreakerThreshold: v ?? 5 })}
+                                            onValueChange={(v) => update({ redisBreakerThreshold: v ?? 5 })}
                                         />
                                     </div>
                                     <div>
@@ -287,16 +287,16 @@ export const RedisForm: React.FC<ServerFormProps> = ({
                                             max={300}
                                             style={{ width: '100%' }}
                                             value={form.redisBreakerCooldown ?? 10}
-                                            addonAfter={t('server:second')}
-                                            onChange={(v) => update({ redisBreakerCooldown: v ?? 10 })}
+                                            suffix={t('server:second')}
+                                            onValueChange={(v) => update({ redisBreakerCooldown: v ?? 10 })}
                                         />
                                     </div>
                                 </div>
-                            </Space>
+                            </Stack>
                         ),
                     },
                 ]}
             />
-        </Space>
+        </Stack>
     )
 }

@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react'
-import { App } from 'antd'
+import { toast } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
 import { createMysqlAdapter, createMysqlSqlAdapter } from '@/components/db/adapters'
@@ -32,7 +32,6 @@ export function useMysqlClientActions({
     handleCloseTab: (key: string) => void
 }) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
 
     const [databases, setDatabases] = useState<string[]>([])
     const [tablesMap, setTablesMap] = useState<Record<string, TableStatusItem[]>>({})
@@ -151,7 +150,7 @@ export function useMysqlClientActions({
                     await loadTables(defaultDatabase)
                     setExpandedKeys([`db_${defaultDatabase}`, `tbls_${defaultDatabase}`])
                 } else {
-                    message.warning(t('db:mysql.dbNotFound', { db: defaultDatabase, defaultValue: `未找到指定的默认数据库: ${defaultDatabase}` }))
+                    toast.warning(t('db:mysql.dbNotFound', { db: defaultDatabase, defaultValue: `未找到指定的默认数据库: ${defaultDatabase}` }))
                     setCurrentDb('')
                     setExpandedKeys([])
                 }
@@ -161,11 +160,11 @@ export function useMysqlClientActions({
             }
             setIsReady(true)
         } catch (e: any) {
-            message.error(t('db:mysql.connectFailed', { error: e.message || e }))
+            toast.error(t('db:mysql.connectFailed', { error: e.message || e }))
         } finally {
             setLoadingTree(false)
         }
-    }, [serverId, defaultDatabase, loadTables, setCurrentDb, t, message])
+    }, [serverId, defaultDatabase, loadTables, setCurrentDb, t])
 
     const handleDropDb = useCallback(
         (dbName: string) => {
@@ -180,12 +179,12 @@ export function useMysqlClientActions({
                         await API.mysqlDropDatabase(serverId, dbName)
                         await refreshDatabasesOnly()
                     } catch (e: any) {
-                        message.error(t('db:mysql.deleteDbFailed', { error: e.message || e }))
+                        toast.error(t('db:mysql.deleteDbFailed', { error: e.message || e }))
                     }
                 },
             })
         },
-        [serverId, refreshDatabasesOnly, t, message]
+        [serverId, refreshDatabasesOnly, t]
     )
 
     const handleDropTable = useCallback(
@@ -206,12 +205,12 @@ export function useMysqlClientActions({
                         await loadTables(dbName)
                         handleCloseTab(`tbl_${dbName}_${table}`)
                     } catch (e: any) {
-                        message.error(t('db:mysql.deleteTableFailed', { error: e.message || e }))
+                        toast.error(t('db:mysql.deleteTableFailed', { error: e.message || e }))
                     }
                 },
             })
         },
-        [serverId, loadTables, handleCloseTab, t, message]
+        [serverId, loadTables, handleCloseTab, t]
     )
 
     const handleTruncateTable = useCallback(
@@ -227,26 +226,28 @@ export function useMysqlClientActions({
                         await API.mysqlTruncateTable(serverId, dbName, table)
                         await loadTables(dbName)
                     } catch (e: any) {
-                        message.error(t('db:mysql.truncateTableFailed', { error: e.message || e }))
+                        toast.error(t('db:mysql.truncateTableFailed', { error: e.message || e }))
                     }
                 },
             })
         },
-        [serverId, loadTables, t, message]
+        [serverId, loadTables, t]
     )
 
     const handleBackupDb = useCallback(
         async (dbName: string) => {
+            const dismiss = toast.loading(t('db:mysql.backupRunning', { name: dbName }))
             try {
-                message.loading({ content: t('db:mysql.backupRunning', { name: dbName }), key: 'backup' })
                 const path = await API.mysqlBackupToFile(serverId, dbName)
-                if (path) message.success({ content: t('db:mysql.backupSuccess', { path }), key: 'backup', duration: 5 })
-                else message.info({ content: t('db:mysql.backupCancelled'), key: 'backup' })
+                dismiss()
+                if (path) toast.success(t('db:mysql.backupSuccess', { path }), 5000)
+                else toast.info(t('db:mysql.backupCancelled'))
             } catch (e: any) {
-                message.error({ content: t('db:mysql.backupFailed', { error: e.message || e }), key: 'backup' })
+                dismiss()
+                toast.error(t('db:mysql.backupFailed', { error: e.message || e }))
             }
         },
-        [serverId, t, message]
+        [serverId, t]
     )
 
     const doObjAction = useCallback(
@@ -280,7 +281,7 @@ export function useMysqlClientActions({
             try {
                 const path = await API.mysqlExportToFile(serverId, currentDb, o.mode, o.source, o.table, o.sqlText, o.limit)
                 if (path) {
-                    message.success(t('db:mysql.exportSuccess', { path }))
+                    toast.success(t('db:mysql.exportSuccess', { path }))
                     setIoModal(null)
                 }
             } catch (e: any) {
@@ -289,7 +290,7 @@ export function useMysqlClientActions({
                 setIoBusy(false)
             }
         },
-        [serverId, currentDb, t, message]
+        [serverId, currentDb, t]
     )
 
     const doImport = useCallback(
@@ -298,7 +299,7 @@ export function useMysqlClientActions({
             setIoMsg('')
             try {
                 const res = await API.mysqlImportFromFile(serverId, currentDb, o.mode, o.table)
-                message.success(res || t('db:mysql.importSuccess'))
+                toast.success(res || t('db:mysql.importSuccess'))
                 setIoModal(null)
                 if (currentDb) void loadTables(currentDb)
             } catch (e: any) {
@@ -307,7 +308,7 @@ export function useMysqlClientActions({
                 setIoBusy(false)
             }
         },
-        [serverId, currentDb, loadTables, t, message]
+        [serverId, currentDb, loadTables, t]
     )
 
     const loadStatus = useCallback(async () => {
@@ -324,11 +325,11 @@ export function useMysqlClientActions({
             setProcessList(pl || [])
             setSlowLog(sl || [])
         } catch (e: any) {
-            message.error(t('db:mysql.getStatusFailed', { error: e.message || e }))
+            toast.error(t('db:mysql.getStatusFailed', { error: e.message || e }))
         } finally {
             setStatusBusy(false)
         }
-    }, [serverId, t, message])
+    }, [serverId, t])
 
     const loadUsers = useCallback(async () => {
         try {

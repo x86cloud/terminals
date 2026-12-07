@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { App, Button, Dropdown, MenuProps, Space, Tag, Tooltip } from 'antd'
+import { Button, Inline, Tag, Tooltip, toast, type DropdownItem } from '@/components/ui'
 import Tree from '@/components/common/Tree'
 import {
     Activity,
@@ -64,8 +65,25 @@ export default function MongoSidebarTree({
     onOpenExport,
 }: Props) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const [ctxMenu, setCtxMenu] = useState<TreeCtxState | null>(null)
+    const menuRef = useRef<HTMLDivElement | null>(null)
+
+    useEffect(() => {
+        if (!ctxMenu?.open) return
+        const onDocDown = (e: MouseEvent) => {
+            if (menuRef.current?.contains(e.target as Node)) return
+            setCtxMenu(null)
+        }
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setCtxMenu(null)
+        }
+        document.addEventListener('mousedown', onDocDown)
+        window.addEventListener('keydown', onKey)
+        return () => {
+            document.removeEventListener('mousedown', onDocDown)
+            window.removeEventListener('keydown', onKey)
+        }
+    }, [ctxMenu?.open])
 
     const treeData = useMemo(() => {
         return databases.map((dbName) => {
@@ -85,7 +103,7 @@ export default function MongoSidebarTree({
         })
     }, [collectionsMap, databases])
 
-    const menuItems: MenuProps['items'] = useMemo(() => {
+    const menuItems: DropdownItem[] = useMemo(() => {
         if (!ctxMenu) return []
         if (ctxMenu.kind === 'db') {
             const dbName = ctxMenu.dbName
@@ -125,10 +143,10 @@ export default function MongoSidebarTree({
                     icon: <Copy size={13} />,
                     label: t('mongo.client.copyDbName', '复制数据库名'),
                     onClick: async () => {
-                        if (await copyText(dbName)) message.success(t('mongo.client.copiedDbName', '已复制数据库名'))
+                        if (await copyText(dbName)) toast.success(t('mongo.client.copiedDbName', '已复制数据库名'))
                     },
                 },
-                { type: 'divider' },
+                { key: 'div-db', divider: true },
                 {
                     key: 'drop-db',
                     icon: <Trash2 size={13} />,
@@ -165,7 +183,7 @@ export default function MongoSidebarTree({
                 label: t('mongo.client.changeStream', '变更流监听'),
                 onClick: () => onOpenCollection(dbName, collName, 'stream'),
             },
-            { type: 'divider' },
+            { key: 'div-coll-1', divider: true },
             {
                 key: 'export',
                 icon: <Download size={13} />,
@@ -195,10 +213,10 @@ export default function MongoSidebarTree({
                 icon: <Copy size={13} />,
                 label: t('mongo.client.copyCollName', '复制集合名'),
                 onClick: async () => {
-                    if (await copyText(collName)) message.success(t('mongo.client.copiedCollName', '已复制集合名称'))
+                    if (await copyText(collName)) toast.success(t('mongo.client.copiedCollName', '已复制集合名称'))
                 },
             },
-            { type: 'divider' },
+            { key: 'div-coll-1', divider: true },
             {
                 key: 'drop-coll',
                 icon: <Trash2 size={13} />,
@@ -207,7 +225,7 @@ export default function MongoSidebarTree({
                 onClick: () => onOpenObjModal('dropcoll', dbName, collName, collName),
             },
         ]
-    }, [ctxMenu, message, onLoadCollections, onNewMql, onOpenCollection, onOpenExport, onOpenObjModal, onOpenUsers, onSelectDb, t])
+    }, [ctxMenu, onLoadCollections, onNewMql, onOpenCollection, onOpenExport, onOpenObjModal, onOpenUsers, onSelectDb, t])
 
     return (
         <aside className={m.sideTree}>
@@ -218,20 +236,20 @@ export default function MongoSidebarTree({
                         {session.host}:{session.port}
                     </span>
                 </div>
-                <Space size={2}>
-                    <Tooltip title={t('mongo.client.newDb', '新建数据库')}>
-                        <Button size="small" type="text" icon={<Plus size={13} />} onClick={() => onOpenObjModal('createdb', '', '', '')} />
+                <Inline gap={2}>
+                    <Tooltip content={t('mongo.client.newDb', '新建数据库')}>
+                        <Button size="sm" variant="ghost" icon={<Plus size={13} />} onClick={() => onOpenObjModal('createdb', '', '', '')} />
                     </Tooltip>
-                    <Tooltip title={t('mongo.client.newMql', '新建 MQL 查询')}>
-                        <Button size="small" type="text" icon={<Play size={13} />} onClick={() => onNewMql()} />
+                    <Tooltip content={t('mongo.client.newMql', '新建 MQL 查询')}>
+                        <Button size="sm" variant="ghost" icon={<Play size={13} />} onClick={() => onNewMql()} />
                     </Tooltip>
-                    <Tooltip title={t('mongo.client.manageUsers', '用户与权限管理')}>
-                        <Button size="small" type="text" icon={<Shield size={13} />} onClick={() => onOpenUsers()} />
+                    <Tooltip content={t('mongo.client.manageUsers', '用户与权限管理')}>
+                        <Button size="sm" variant="ghost" icon={<Shield size={13} />} onClick={() => onOpenUsers()} />
                     </Tooltip>
-                    <Tooltip title={t('mongo.client.refreshTree', '刷新数据库列表')}>
-                        <Button size="small" type="text" icon={<RotateCw size={13} />} loading={loadingTree} onClick={onRefreshTree} />
+                    <Tooltip content={t('mongo.client.refreshTree', '刷新数据库列表')}>
+                        <Button size="sm" variant="ghost" icon={<RotateCw size={13} />} loading={loadingTree} onClick={onRefreshTree} />
                     </Tooltip>
-                </Space>
+                </Inline>
             </div>
 
             <div className={m.treeWrap}>
@@ -320,7 +338,7 @@ export default function MongoSidebarTree({
                                         <span className={m.nodeText}>{coll.name}</span>
                                     </span>
                                     {coll.hasValidator && (
-                                        <Tag color="blue" style={{ fontSize: 10, padding: '0 3px', lineHeight: '14px', height: 14, margin: 0 }}>
+                                        <Tag tone="blue" style={{ fontSize: 10, padding: '0 3px', lineHeight: '14px', height: 14, margin: 0 }}>
                                             {t('mongo.client.validate', '校验')}
                                         </Tag>
                                     )}
@@ -333,11 +351,61 @@ export default function MongoSidebarTree({
                 />
             </div>
 
-            {ctxMenu && (
-                <Dropdown menu={{ items: menuItems }} open={ctxMenu.open} onOpenChange={(v) => !v && setCtxMenu(null)}>
-                    <span style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y, width: 1, height: 1, pointerEvents: 'none' }} />
-                </Dropdown>
-            )}
+            {ctxMenu?.open &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                    <div
+                        ref={menuRef}
+                        role="menu"
+                        style={{
+                            position: 'fixed',
+                            left: Math.min(ctxMenu.x, window.innerWidth - 220),
+                            top: Math.min(ctxMenu.y, window.innerHeight - 280),
+                            zIndex: 1200,
+                            minWidth: 180,
+                            padding: 4,
+                            borderRadius: 8,
+                            background: 'var(--bg-1-solid, var(--bg-1))',
+                            border: '1px solid var(--border)',
+                            boxShadow: '0 8px 24px rgba(0,0,0,0.22)',
+                        }}
+                    >
+                        {menuItems.map((item) =>
+                            item.divider ? (
+                                <div key={item.key} style={{ height: 1, margin: '4px 6px', background: 'var(--border)' }} />
+                            ) : (
+                                <button
+                                    key={item.key}
+                                    type="button"
+                                    role="menuitem"
+                                    disabled={item.disabled}
+                                    onClick={() => {
+                                        setCtxMenu(null)
+                                        item.onClick?.()
+                                    }}
+                                    style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 8,
+                                        width: '100%',
+                                        padding: '6px 10px',
+                                        border: 'none',
+                                        borderRadius: 6,
+                                        background: 'transparent',
+                                        color: item.danger ? 'var(--danger, #ef4444)' : 'var(--text)',
+                                        fontSize: 12.5,
+                                        textAlign: 'left',
+                                        cursor: 'pointer',
+                                    }}
+                                >
+                                    {item.icon}
+                                    <span>{item.label}</span>
+                                </button>
+                            ),
+                        )}
+                    </div>,
+                    document.body,
+                )}
         </aside>
     )
 }

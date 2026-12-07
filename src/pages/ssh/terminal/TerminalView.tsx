@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Input, Button, Tooltip } from 'antd'
+import { Input, Button, Tooltip } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { ArrowUp, ArrowDown, X as CloseIcon } from 'lucide-react'
 import { Terminal } from '@xterm/xterm'
@@ -510,17 +510,17 @@ export default function TerminalView({
                 >
                     <Input
                         ref={searchInputRef as any}
-                        size="small"
+                        size="sm"
                         placeholder={tr('ssh:terminal.searchPlaceholder')}
                         value={searchQuery}
                         onChange={handleSearchChange}
                         onKeyDown={handleSearchKeyDown}
                         style={{ width: 180 }}
                     />
-                    <Tooltip title={tr('ssh:terminal.caseSensitive')}>
+                    <Tooltip content={tr('ssh:terminal.caseSensitive')}>
                         <Button
-                            size="small"
-                            type={caseSensitive ? 'primary' : 'text'}
+                            size="sm"
+                            variant={caseSensitive ? 'primary' : 'ghost'}
                             onClick={() => {
                                 const next = !caseSensitive
                                 setCaseSensitive(next)
@@ -532,26 +532,26 @@ export default function TerminalView({
                             Aa
                         </Button>
                     </Tooltip>
-                    <Tooltip title={tr('ssh:terminal.prevMatch')}>
+                    <Tooltip content={tr('ssh:terminal.prevMatch')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<ArrowUp size={13} />}
                             onClick={handleSearchPrev}
                         />
                     </Tooltip>
-                    <Tooltip title={tr('ssh:terminal.nextMatch')}>
+                    <Tooltip content={tr('ssh:terminal.nextMatch')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<ArrowDown size={13} />}
                             onClick={handleSearchNext}
                         />
                     </Tooltip>
-                    <Tooltip title={tr('ssh:terminal.close')}>
+                    <Tooltip content={tr('ssh:terminal.close')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<CloseIcon size={13} />}
                             onClick={() => setSearchOpen(false)}
                         />

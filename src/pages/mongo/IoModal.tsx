@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Modal, Radio, Button, Input, Alert, App } from 'antd'
+import { Alert, Button, Inline, Input, Modal, RadioGroup, toast } from '@/components/ui'
 import { Download, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
@@ -53,7 +53,6 @@ function convertDocsToCsv(docs: any[]): string {
 
 export default function IoModal({ sessionId, db, coll, currentDocs, filter, onClose }: Props) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const [format, setFormat] = useState<MongoExportFormat>('json')
     const [scope, setScope] = useState<MongoExportScope>(currentDocs.length === 0 ? 'all' : 'current')
     const [filename, setFilename] = useState(`${coll}_export`)
@@ -90,7 +89,7 @@ export default function IoModal({ sessionId, db, coll, currentDocs, filter, onCl
         try {
             const rawDocs = await fetchExportDocs()
             if (!rawDocs.length) {
-                message.warning(t('mongo.io.noData', '没有可导出的文档数据'))
+                toast.warning(t('mongo.io.noData', '没有可导出的文档数据'))
                 return
             }
 
@@ -114,11 +113,11 @@ export default function IoModal({ sessionId, db, coll, currentDocs, filter, onCl
 
             if (action === 'download') {
                 triggerDownload(exportText, format === 'csv' ? 'csv' : 'json')
-                message.success(t('mongo.io.exportedDocs', { count: rawDocs.length, defaultValue: `已导出 ${rawDocs.length} 条文档` }))
+                toast.success(t('mongo.io.exportedDocs', { count: rawDocs.length, defaultValue: `已导出 ${rawDocs.length} 条文档` }))
                 onClose()
             } else {
                 if (await copyText(exportText)) {
-                    message.success(t('mongo.io.copiedDocs', { count: rawDocs.length, defaultValue: `已复制 ${rawDocs.length} 条文档到剪贴板` }))
+                    toast.success(t('mongo.io.copiedDocs', { count: rawDocs.length, defaultValue: `已复制 ${rawDocs.length} 条文档到剪贴板` }))
                 }
                 onClose()
             }
@@ -133,53 +132,64 @@ export default function IoModal({ sessionId, db, coll, currentDocs, filter, onCl
         <Modal
             open={true}
             title={t('mongo.io.title', { coll, defaultValue: `导出数据 · ${coll}` })}
-            onCancel={() => !busy && onClose()}
-            footer={[
-                <Button key="cancel" onClick={onClose} disabled={busy}>
-                    {t('common:cancel', '取消')}
-                </Button>,
-                <Button
-                    key="copy"
-                    icon={<Copy size={13} />}
-                    loading={busy}
-                    onClick={() => handleExport('copy')}
-                >
-                    {t('mongo.io.copyBtn', '复制到剪贴板')}
-                </Button>,
-                <Button
-                    key="download"
-                    type="primary"
-                    icon={<Download size={13} />}
-                    loading={busy}
-                    onClick={() => handleExport('download')}
-                >
-                    {t('mongo.io.downloadBtn', '下载导出文件')}
-                </Button>,
-            ]}
+            onOpenChange={(open) => !open && !busy && onClose()}
+            footer={
+                <Inline gap={8} justify="end">
+                    <Button key="cancel" onClick={onClose} disabled={busy}>
+                        {t('common:cancel', '取消')}
+                    </Button>
+                    <Button
+                        key="copy"
+                        icon={<Copy size={13} />}
+                        loading={busy}
+                        onClick={() => handleExport('copy')}
+                    >
+                        {t('mongo.io.copyBtn', '复制到剪贴板')}
+                    </Button>
+                    <Button
+                        key="download"
+                        variant="primary"
+                        icon={<Download size={13} />}
+                        loading={busy}
+                        onClick={() => handleExport('download')}
+                    >
+                        {t('mongo.io.downloadBtn', '下载导出文件')}
+                    </Button>
+                </Inline>
+            }
             width={520}
         >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: '8px 0' }}>
-                {error && <Alert type="error" showIcon message={error} />}
+                {error && <Alert variant="error" title={error} />}
 
                 <div>
                     <label style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6, display: 'block' }}>
                         {t('mongo.io.exportFormat', '导出格式')}
                     </label>
-                    <Radio.Group value={format} onChange={(e) => setFormat(e.target.value)}>
-                        <Radio.Button value="json">{t('mongo.io.formatJson', '标准 JSON 数组')}</Radio.Button>
-                        <Radio.Button value="extended-json">{t('mongo.io.formatExtendedJson', 'JSON Lines / Extended')}</Radio.Button>
-                        <Radio.Button value="csv">{t('mongo.io.formatCsv', 'CSV 表格文件')}</Radio.Button>
-                    </Radio.Group>
+                    <RadioGroup
+                        variant="button"
+                        value={format}
+                        onValueChange={(v) => setFormat(v as MongoExportFormat)}
+                        options={[
+                            { value: 'json', label: t('mongo.io.formatJson', '标准 JSON 数组') },
+                            { value: 'extended-json', label: t('mongo.io.formatExtendedJson', 'JSON Lines / Extended') },
+                            { value: 'csv', label: t('mongo.io.formatCsv', 'CSV 表格文件') },
+                        ]}
+                    />
                 </div>
 
                 <div>
                     <label style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6, display: 'block' }}>
                         {t('mongo.io.exportScope', '导出范围')}
                     </label>
-                    <Radio.Group value={scope} onChange={(e) => setScope(e.target.value)}>
-                        <Radio value="current">{t('mongo.io.scopeCurrent', { count: currentDocs.length, defaultValue: `当前页文档 (${currentDocs.length} 条)` })}</Radio>
-                        <Radio value="all">{t('mongo.io.scopeAll', '按当前查询条件筛选全部数据 (最多 10000 条)')}</Radio>
-                    </Radio.Group>
+                    <RadioGroup
+                        value={scope}
+                        onValueChange={(v) => setScope(v as MongoExportScope)}
+                        options={[
+                            { value: 'current', label: t('mongo.io.scopeCurrent', { count: currentDocs.length, defaultValue: `当前页文档 (${currentDocs.length} 条)` }) },
+                            { value: 'all', label: t('mongo.io.scopeAll', '按当前查询条件筛选全部数据 (最多 10000 条)') },
+                        ]}
+                    />
                 </div>
 
                 <div>
@@ -189,7 +199,7 @@ export default function IoModal({ sessionId, db, coll, currentDocs, filter, onCl
                     <Input
                         value={filename}
                         onChange={(e) => setFilename(e.target.value)}
-                        addonAfter={format === 'csv' ? '.csv' : '.json'}
+                        suffix={format === 'csv' ? '.csv' : '.json'}
                         placeholder={t('mongo.io.filenamePlaceholder', '导出文件名')}
                     />
                 </div>

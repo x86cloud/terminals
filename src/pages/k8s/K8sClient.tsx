@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { Segmented, Space, Select, Button, Modal, Input, Popconfirm, Tooltip, App } from 'antd'
+import { Segmented, Inline, Select, Button, Modal, Input, Popconfirm, Tooltip, toast } from '@/components/ui'
 import {
     Activity,
     Layers,
@@ -31,7 +31,6 @@ interface Props {
 
 export default function K8sClient({ session, active = true }: Props) {
     const { t } = useTranslation(['k8s', 'common'])
-    const { message } = App.useApp()
     const [activeTab, setActiveTab] = useState<string>('overview')
     const [overview, setOverview] = useState<K8sOverview | null>(null)
     const [namespaces, setNamespaces] = useState<K8sNamespaceInfo[]>([])
@@ -107,13 +106,13 @@ export default function K8sClient({ session, active = true }: Props) {
             setPingMs(Math.round(t1 - t0))
         } catch (err: any) {
             if (seq !== reqSeqRef.current) return
-            message.error(t('client.connectFail', { defaultValue: '连接 K8s API Server 失败: {{error}}', error: err.message || String(err) }))
+            toast.error(t('client.connectFail', { defaultValue: '连接 K8s API Server 失败: {{error}}', error: err.message || String(err) }))
         } finally {
             if (seq === reqSeqRef.current) {
                 setLoading(false)
             }
         }
-    }, [session.serverId, message, t])
+    }, [session.serverId, t])
 
     const handleGlobalRefresh = useCallback(() => {
         void fetchOverviewAndNs()
@@ -123,7 +122,7 @@ export default function K8sClient({ session, active = true }: Props) {
     const handleCreateNamespace = async () => {
         const trimmed = newNsName.trim()
         if (!trimmed) {
-            message.warning(t('enterNsName', '请输入命名空间名称'))
+            toast.warning(t('enterNsName', '请输入命名空间名称'))
             return
         }
         setCreateNsLoading(true)
@@ -134,7 +133,7 @@ export default function K8sClient({ session, active = true }: Props) {
             await fetchOverviewAndNs()
             setCurrentNamespace(trimmed)
         } catch (err: any) {
-            message.error(t('client.createNsFail', { defaultValue: '创建命名空间失败: {{error}}', error: err.message || String(err) }))
+            toast.error(t('client.createNsFail', { defaultValue: '创建命名空间失败: {{error}}', error: err.message || String(err) }))
         } finally {
             setCreateNsLoading(false)
         }
@@ -147,7 +146,7 @@ export default function K8sClient({ session, active = true }: Props) {
             setCurrentNamespace('_all')
             await fetchOverviewAndNs()
         } catch (err: any) {
-            message.error(t('client.deleteNsFail', { defaultValue: '删除命名空间失败: {{error}}', error: err.message || String(err) }))
+            toast.error(t('client.deleteNsFail', { defaultValue: '删除命名空间失败: {{error}}', error: err.message || String(err) }))
         }
     }
 
@@ -179,57 +178,33 @@ export default function K8sClient({ session, active = true }: Props) {
 
     const tabOptions = [
         {
-            label: (
-                <Space size={6}>
-                    <Activity size={14} />
-                    <span>{t('tabs.overview', '概览')}</span>
-                </Space>
-            ),
+            icon: <Activity size={14} />,
+            label: t('tabs.overview', '概览'),
             value: 'overview',
         },
         {
-            label: (
-                <Space size={6}>
-                    <Box size={14} />
-                    <span>Pods ({overview?.podsTotal ?? 0})</span>
-                </Space>
-            ),
+            icon: <Box size={14} />,
+            label: `Pods (${overview?.podsTotal ?? 0})`,
             value: 'pods',
         },
         {
-            label: (
-                <Space size={6}>
-                    <Sliders size={14} />
-                    <span>Deployments ({overview?.deploymentsTotal ?? 0})</span>
-                </Space>
-            ),
+            icon: <Sliders size={14} />,
+            label: `Deployments (${overview?.deploymentsTotal ?? 0})`,
             value: 'deployments',
         },
         {
-            label: (
-                <Space size={6}>
-                    <Network size={14} />
-                    <span>{t('tabs.network', '服务 & 路由')} ({overview?.servicesTotal ?? 0})</span>
-                </Space>
-            ),
+            icon: <Network size={14} />,
+            label: `${t('tabs.network', '服务 & 路由')} (${overview?.servicesTotal ?? 0})`,
             value: 'network',
         },
         {
-            label: (
-                <Space size={6}>
-                    <HardDrive size={14} />
-                    <span>{t('tabs.storage', '配置 & 存储')}</span>
-                </Space>
-            ),
+            icon: <HardDrive size={14} />,
+            label: t('tabs.storage', '配置 & 存储'),
             value: 'config',
         },
         {
-            label: (
-                <Space size={6}>
-                    <Code size={14} />
-                    <span>{t('tabs.yaml', 'YAML 编排')}</span>
-                </Space>
-            ),
+            icon: <Code size={14} />,
+            label: t('tabs.yaml', 'YAML 编排'),
             value: 'yaml',
         },
     ]
@@ -252,9 +227,9 @@ export default function K8sClient({ session, active = true }: Props) {
                     <div className={s.nsSelector}>
                         <Layers size={14} color="var(--text-dim)" />
                         <Select
-                            size="small"
+                            size="sm"
                             value={currentNamespace}
-                            onChange={(ns) => setCurrentNamespace(ns)}
+                            onValueChange={(ns) => setCurrentNamespace(ns)}
                             style={{ width: 140 }}
                             placeholder={t('pods.namespace', '选择 Namespace')}
                             options={[
@@ -264,14 +239,11 @@ export default function K8sClient({ session, active = true }: Props) {
                                     value: ns.name,
                                 })),
                             ]}
-                            showSearch
-                            filterOption={(input, option) =>
-                                (option?.label ?? '').toString().toLowerCase().includes(input.toLowerCase())
-                            }
+                            searchable
                         />
-                        <Tooltip title={t('createNs', '新建命名空间')}>
+                        <Tooltip content={t('createNs', '新建命名空间')}>
                             <Button
-                                size="small"
+                                size="sm"
                                 icon={<Plus size={12} />}
                                 onClick={() => setCreateNsModalOpen(true)}
                             />
@@ -280,15 +252,15 @@ export default function K8sClient({ session, active = true }: Props) {
                             <Popconfirm
                                 title={t('deleteNsConfirm', { name: currentNamespace, defaultValue: `确定删除命名空间 [${currentNamespace}] 吗？` })}
                                 description={t('deleteNsDesc', '删除命名空间将级联清理该命名空间下的所有 Pod、Deployment、Service 及配置，此操作不可逆！')}
-                                okText={t('deleteNsBtn', '确认删除')}
+                                confirmText={t('deleteNsBtn', '确认删除')}
                                 cancelText={t('common:cancel', { defaultValue: '取消' })}
-                                okButtonProps={{ danger: true }}
+                                danger
                                 onConfirm={handleDeleteCurrentNamespace}
                             >
-                                <Tooltip title={`${t('deleteNsBtn', '删除命名空间')} [${currentNamespace}]`}>
+                                <Tooltip content={`${t('deleteNsBtn', '删除命名空间')} [${currentNamespace}]`}>
                                     <Button
-                                        size="small"
-                                        danger
+                                        size="sm"
+                                        variant="danger-ghost"
                                         icon={<Trash2 size={12} />}
                                     />
                                 </Tooltip>
@@ -299,16 +271,16 @@ export default function K8sClient({ session, active = true }: Props) {
 
                 <div className={s.headerRight}>
                     <Segmented
-                        size="small"
+                        size="sm"
                         value={activeTab}
-                        onChange={(val) => setActiveTab(val as string)}
+                        onValueChange={(val) => setActiveTab(val)}
                         options={tabOptions}
                     />
 
-                    <Tooltip title={t('refreshClusterTip', '刷新集群状态与命名空间')}>
+                    <Tooltip content={t('refreshClusterTip', '刷新集群状态与命名空间')}>
                         <Button
                             icon={<RefreshCw size={13} className={loading ? 'animate-spin' : ''} />}
-                            size="small"
+                            size="sm"
                             onClick={handleGlobalRefresh}
                         />
                     </Tooltip>
@@ -385,14 +357,32 @@ export default function K8sClient({ session, active = true }: Props) {
                     </div>
                 }
                 open={createNsModalOpen}
-                onCancel={() => {
-                    setCreateNsModalOpen(false)
-                    setNewNsName('')
+                onOpenChange={(v) => {
+                    if (!v && !createNsLoading) {
+                        setCreateNsModalOpen(false)
+                        setNewNsName('')
+                    }
                 }}
-                onOk={handleCreateNamespace}
-                confirmLoading={createNsLoading}
-                okText={t('createNs', '创建命名空间')}
-                cancelText={t('common:cancel', { defaultValue: '取消' })}
+                footer={
+                    <Inline gap={8} justify="flex-end">
+                        <Button
+                            onClick={() => {
+                                setCreateNsModalOpen(false)
+                                setNewNsName('')
+                            }}
+                            disabled={createNsLoading}
+                        >
+                            {t('common:cancel', { defaultValue: '取消' })}
+                        </Button>
+                        <Button
+                            variant="primary"
+                            loading={createNsLoading}
+                            onClick={handleCreateNamespace}
+                        >
+                            {t('createNs', '创建命名空间')}
+                        </Button>
+                    </Inline>
+                }
                 width={420}
             >
                 <div style={{ padding: '12px 0' }}>

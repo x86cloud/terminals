@@ -1,5 +1,6 @@
-import React, { useState, useMemo, useCallback } from 'react'
-import { Button, Dropdown, MenuProps, Tooltip, Space } from 'antd'
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
+import { Button, Tooltip, Inline, type DropdownItem } from '@/components/ui'
 import Tree from '@/components/common/Tree'
 import {
     Database,
@@ -163,7 +164,26 @@ export default function MysqlSidebarTree({
         setCtxMenu(menu)
     }, [])
 
-    const contextMenuItems: MenuProps['items'] = useMemo(() => {
+    const menuRef = useRef<HTMLDivElement>(null)
+
+    useEffect(() => {
+        if (!ctxMenu?.open) return
+        const onDocDown = (e: MouseEvent) => {
+            if (menuRef.current?.contains(e.target as Node)) return
+            setCtxMenu(null)
+        }
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setCtxMenu(null)
+        }
+        document.addEventListener('mousedown', onDocDown)
+        window.addEventListener('keydown', onKey)
+        return () => {
+            document.removeEventListener('mousedown', onDocDown)
+            window.removeEventListener('keydown', onKey)
+        }
+    }, [ctxMenu])
+
+    const contextMenuItems: DropdownItem[] = useMemo(() => {
         if (!ctxMenu) return []
         if (ctxMenu.kind === 'db') {
             const dbName = ctxMenu.dbName
@@ -191,7 +211,7 @@ export default function MysqlSidebarTree({
                 { key: 'er-diagram', icon: <Network size={14} />, label: t('db:mysql.menu.viewEr'), onClick: () => openErTab(dbName) },
                 { key: 'backup', icon: <Copy size={14} />, label: t('db:mysql.menu.backupDb'), onClick: () => handleBackupDb(dbName) },
                 { key: 'refresh', icon: <RotateCw size={14} />, label: t('db:mysql.menu.refreshMeta'), onClick: () => loadTables(dbName) },
-                { type: 'divider' },
+                { key: 'div-db', divider: true },
                 { key: 'drop-db', icon: <Trash2 size={14} />, danger: true, label: t('db:mysql.menu.dropDb'), onClick: () => handleDropDb(dbName) },
             ]
         }
@@ -222,10 +242,10 @@ export default function MysqlSidebarTree({
                                   setIoModal('import')
                               },
                           },
-                          { type: 'divider' as const },
+                          { key: 'div-tbl', divider: true },
                           { key: 'truncate', icon: <Eraser size={14} />, danger: true, label: t('db:mysql.menu.truncateTable'), onClick: () => handleTruncateTable(dbName, tableName) },
                       ]
-                    : [{ type: 'divider' as const }]),
+                    : [{ key: 'div-view', divider: true }]),
                 { key: 'drop-table', icon: <Trash2 size={14} />, danger: true, label: t('db:mysql.menu.dropTable'), onClick: () => handleDropTable(dbName, tableName, isView) },
             ]
         }
@@ -251,14 +271,14 @@ export default function MysqlSidebarTree({
                     <ClientIcon kind="mysql" size={18} />
                     MySQL
                 </span>
-                <Space size={4}>
-                    <Tooltip title={t('db:mysql.menu.newQuery', { defaultValue: '新建查询' })}>
-                        <Button size="small" type="text" icon={<Play size={14} />} onClick={() => openSqlTab(currentDb)} />
+                <Inline gap={4}>
+                    <Tooltip content={t('db:mysql.menu.newQuery', { defaultValue: '新建查询' })}>
+                        <Button size="sm" variant="ghost" icon={<Play size={14} />} onClick={() => openSqlTab(currentDb)} />
                     </Tooltip>
-                    <Tooltip title={t('db:mysql.menu.newDb')}>
+                    <Tooltip content={t('db:mysql.menu.newDb')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Plus size={15} />}
                             onClick={() => {
                                 setObjName('')
@@ -266,13 +286,13 @@ export default function MysqlSidebarTree({
                             }}
                         />
                     </Tooltip>
-                    <Tooltip title={t('db:mysql.usersGrants')}>
-                        <Button size="small" type="text" icon={<Users size={15} />} onClick={openUsersTab} />
+                    <Tooltip content={t('db:mysql.usersGrants')}>
+                        <Button size="sm" variant="ghost" icon={<Users size={15} />} onClick={openUsersTab} />
                     </Tooltip>
-                    <Tooltip title={t('db:mysql.menu.refreshMeta')}>
-                        <Button size="small" type="text" icon={<RotateCw size={14} className={loadingTree ? my.spinning : ''} />} onClick={initConnection} />
+                    <Tooltip content={t('db:mysql.menu.refreshMeta')}>
+                        <Button size="sm" variant="ghost" icon={<RotateCw size={14} className={loadingTree ? my.spinning : ''} />} onClick={initConnection} />
                     </Tooltip>
-                </Space>
+                </Inline>
             </div>
 
             <div className={my.treeWrap} onContextMenu={(e) => openMenu(e, { open: true, x: e.clientX, y: e.clientY, kind: 'blank' })}>
@@ -365,11 +385,61 @@ export default function MysqlSidebarTree({
                 />
             </div>
 
-            {ctxMenu && (
-                <Dropdown menu={{ items: contextMenuItems }} open={ctxMenu.open} onOpenChange={(v) => !v && setCtxMenu(null)}>
-                    <span style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y, width: 1, height: 1, pointerEvents: 'none' }} />
-                </Dropdown>
-            )}
+            {ctxMenu?.open &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                    <div
+                        ref={menuRef}
+                        role="menu"
+                        style={{
+                            position: 'fixed',
+                            left: Math.min(ctxMenu.x, window.innerWidth - 200),
+                            top: Math.min(ctxMenu.y, window.innerHeight - 240),
+                            zIndex: 1200,
+                            minWidth: 160,
+                            padding: 4,
+                            borderRadius: 8,
+                            background: 'var(--bg-1-solid, var(--bg-1))',
+                            border: '1px solid var(--border)',
+                            boxShadow: '0 8px 24px rgba(0,0,0,0.22)',
+                        }}
+                    >
+                        {contextMenuItems.map((item) =>
+                            item.divider ? (
+                                <div key={item.key} style={{ height: 1, margin: '4px 6px', background: 'var(--border)' }} />
+                            ) : (
+                                <button
+                                    key={item.key}
+                                    type="button"
+                                    role="menuitem"
+                                    disabled={item.disabled}
+                                    onClick={() => {
+                                        setCtxMenu(null)
+                                        item.onClick?.()
+                                    }}
+                                    style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 8,
+                                        width: '100%',
+                                        padding: '6px 10px',
+                                        border: 'none',
+                                        borderRadius: 6,
+                                        background: 'transparent',
+                                        color: item.danger ? 'var(--danger, #ef4444)' : 'var(--text)',
+                                        fontSize: 12.5,
+                                        textAlign: 'left',
+                                        cursor: 'pointer',
+                                    }}
+                                >
+                                    {item.icon}
+                                    <span>{item.label}</span>
+                                </button>
+                            ),
+                        )}
+                    </div>,
+                    document.body,
+                )}
         </aside>
     )
 }

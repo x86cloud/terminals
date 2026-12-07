@@ -13,33 +13,6 @@
     background: @stage-bg;
     color: @text;
     overflow: hidden;
-
-    :global {
-        .ant-table {
-            background: @stage-bg;
-            color: @text;
-        }
-        .ant-table-thead > tr > th {
-            background: @stage-bg;
-            color: @text-dim;
-            font-weight: 600;
-            border-bottom: 1px solid @border;
-        }
-        .ant-table-tbody > tr > td {
-            border-bottom: 1px solid color-mix(in srgb, @border 60%, transparent);
-            color: @text;
-        }
-        .ant-table-tbody > tr:hover > td {
-            background: color-mix(in srgb, @accent 6%, @stage-bg) !important;
-        }
-        .ant-pagination {
-            margin-top: 14px !important;
-        }
-        .ant-card {
-            background: @stage-bg;
-            border-color: @border;
-        }
-    }
 }
 
 .headerBar {
@@ -54,15 +27,6 @@
     border-bottom: 1px solid @border;
     flex-shrink: 0;
     min-width: 0;
-
-    :global {
-        .ant-segmented {
-            max-width: 100%;
-            .ant-segmented-group {
-                flex-wrap: wrap;
-            }
-        }
-    }
 }
 
 .headerLeft {

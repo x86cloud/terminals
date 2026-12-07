@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Popconfirm, message } from 'antd'
+import { Button, Popconfirm, toast } from '@/components/ui'
 import { BookOpen, Edit3, Eye, Lock, Save, Trash2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { MarkdownViewer } from '@/components/common/MarkdownViewer'
@@ -71,9 +71,9 @@ export default function WikiViewer({ page, onSave, onDelete, onWikiLinkClick }: 
         try {
             await onSave(page.relPath, draft)
             setMode('view')
-            message.success(t('wiki:actions.saveSuccess'))
+            toast.success(t('wiki:actions.saveSuccess'))
         } catch (err) {
-            message.error(typeof err === 'string' ? err : String(err))
+            toast.error(typeof err === 'string' ? err : String(err))
         } finally {
             setSaving(false)
         }
@@ -90,7 +90,7 @@ export default function WikiViewer({ page, onSave, onDelete, onWikiLinkClick }: 
                 <div className={s.viewerActions}>
                     {canEdit && mode === 'view' && (
                         <Button
-                            size="small"
+                            size="sm"
                             icon={<Edit3 size={12} />}
                             onClick={() => {
                                 setDraft(page.content)
@@ -104,8 +104,8 @@ export default function WikiViewer({ page, onSave, onDelete, onWikiLinkClick }: 
                     {canEdit && mode !== 'view' && (
                         <>
                             <Button
-                                size="small"
-                                type="primary"
+                                size="sm"
+                                variant="primary"
                                 icon={<Save size={12} />}
                                 loading={saving}
                                 onClick={() => void handleSave()}
@@ -113,7 +113,7 @@ export default function WikiViewer({ page, onSave, onDelete, onWikiLinkClick }: 
                                 {t('wiki:actions.save')}
                             </Button>
                             <Button
-                                size="small"
+                                size="sm"
                                 icon={<X size={12} />}
                                 onClick={() => {
                                     setDraft(page.content)
@@ -124,8 +124,8 @@ export default function WikiViewer({ page, onSave, onDelete, onWikiLinkClick }: 
                             </Button>
                             {mode === 'edit' ? (
                                 <Button
-                                    size="small"
-                                    type="text"
+                                    size="sm"
+                                    variant="ghost"
                                     icon={<Eye size={12} />}
                                     onClick={() => setMode('preview')}
                                 >
@@ -133,8 +133,8 @@ export default function WikiViewer({ page, onSave, onDelete, onWikiLinkClick }: 
                                 </Button>
                             ) : (
                                 <Button
-                                    size="small"
-                                    type="text"
+                                    size="sm"
+                                    variant="ghost"
                                     icon={<Edit3 size={12} />}
                                     onClick={() => setMode('edit')}
                                 >
@@ -147,11 +147,12 @@ export default function WikiViewer({ page, onSave, onDelete, onWikiLinkClick }: 
                     {canDelete && (
                         <Popconfirm
                             title={t('wiki:actions.deleteConfirm', { path: page.relPath })}
-                            okText={t('wiki:actions.delete')}
+                            confirmText={t('wiki:actions.delete')}
                             cancelText={t('common:cancel')}
+                            danger
                             onConfirm={() => void onDelete(page.relPath)}
                         >
-                            <Button size="small" danger type="text" icon={<Trash2 size={12} />} />
+                            <Button size="sm" variant="danger-ghost" icon={<Trash2 size={12} />} />
                         </Popconfirm>
                     )}
                 </div>

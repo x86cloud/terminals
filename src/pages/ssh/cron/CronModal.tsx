@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Modal, Input, Tag, Space } from 'antd'
+import { Modal, Input, Tag, Inline, Button } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import i18n from '@/i18n'
 import { SSHCronItem } from '@/types'
@@ -87,29 +87,40 @@ export default function CronModal({ open, item, onSave, onClose }: Props) {
         <Modal
             open={open}
             title={item ? t('ssh:cron.edit') : t('ssh:cron.add')}
-            onCancel={onClose}
-            onOk={handleConfirm}
-            okText={t('common:save')}
-            cancelText={t('common:cancel')}
-            okButtonProps={{ disabled: !expression.trim() || !command.trim() }}
+            onOpenChange={(v) => { if (!v) onClose() }}
             width={580}
+            footer={
+                <Inline gap={8} justify="flex-end">
+                    <Button variant="secondary" onClick={onClose}>
+                        {t('common:cancel')}
+                    </Button>
+                    <Button
+                        variant="primary"
+                        disabled={!expression.trim() || !command.trim()}
+                        onClick={handleConfirm}
+                    >
+                        {t('common:save')}
+                    </Button>
+                </Inline>
+            }
         >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: '12px 0' }}>
                 <div>
                     <label style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6, display: 'block' }}>
                         Presets:
                     </label>
-                    <Space wrap size={[6, 6]}>
+                    <Inline wrap gap={6}>
                         {PRESETS.map((p) => (
-                            <Tag.CheckableTag
+                            <Tag
                                 key={p.expr}
-                                checked={expression === p.expr}
-                                onChange={() => setExpression(p.expr)}
+                                tone={expression === p.expr ? 'primary' : 'default'}
+                                style={{ cursor: 'pointer' }}
+                                onClick={() => setExpression(p.expr)}
                             >
                                 {p.label}
-                            </Tag.CheckableTag>
+                            </Tag>
                         ))}
-                    </Space>
+                    </Inline>
                 </div>
 
                 <div>

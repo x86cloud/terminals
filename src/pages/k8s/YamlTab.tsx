@@ -1,18 +1,19 @@
 import { useState } from 'react'
 import {
-    Table,
-    Space,
+    DataTable,
+    Inline,
     Tag,
     Button,
     Input,
-    Popconfirm,
-    Radio,
+    Modal,
+    Segmented,
     Tooltip,
     Dropdown,
-    App,
+    toast,
     Empty,
-} from 'antd'
-import type { ColumnsType } from 'antd/es/table'
+    type DataTableColumn,
+    type DropdownItem,
+} from '@/components/ui'
 import {
     Play,
     Square,
@@ -55,7 +56,6 @@ export default function YamlTab({
     onNavigateToResource,
 }: Props) {
     const { t } = useTranslation(['k8s', 'common'])
-    const { message } = App.useApp()
 
     const {
         records,
@@ -78,6 +78,7 @@ export default function YamlTab({
     const [drawerOpen, setDrawerOpen] = useState(false)
     const [editingRecord, setEditingRecord] = useState<K8sOrchestrationRecord | null>(null)
     const [offlineTarget, setOfflineTarget] = useState<K8sOrchestrationRecord | null>(null)
+    const [deleteLocalTarget, setDeleteLocalTarget] = useState<K8sOrchestrationRecord | null>(null)
 
     const renderKindIcon = (kind: string) => {
         const k = (kind || '').toLowerCase()
@@ -96,7 +97,7 @@ export default function YamlTab({
         return <Layers size={12} style={{ marginRight: 4, verticalAlign: -1 }} />
     }
 
-    const columns: ColumnsType<K8sOrchestrationRecord> = [
+    const columns: DataTableColumn<K8sOrchestrationRecord>[] = [
         {
             title: t('k8s:yaml.colName'),
             dataIndex: 'name',
@@ -106,16 +107,16 @@ export default function YamlTab({
                 <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <span style={{ fontWeight: 600, color: 'var(--text)' }}>{name}</span>
-                        <Tooltip title={t('common:copy')}>
+                        <Tooltip content={t('common:copy')}>
                             <Button
-                                type="text"
-                                size="small"
+                                variant="ghost"
+                                size="sm"
                                 icon={<Copy size={11} />}
                                 style={{ padding: 0, width: 16, height: 16, color: 'var(--text-faint)' }}
                                 onClick={async (e) => {
                                     e.stopPropagation()
                                     if (await copyText(name)) {
-                                        message.success(t('k8s:yaml.copiedRecordName'))
+                                        toast.success(t('k8s:yaml.copiedRecordName'))
                                     }
                                 }}
                             />
@@ -132,7 +133,7 @@ export default function YamlTab({
             dataIndex: 'namespace',
             key: 'namespace',
             width: 140,
-            render: (ns: string) => <Tag color="blue">{ns || 'default'}</Tag>,
+            render: (ns: string) => <Tag tone="blue">{ns || 'default'}</Tag>,
         },
         {
             title: t('k8s:yaml.colClusterStatus'),
@@ -142,12 +143,12 @@ export default function YamlTab({
             render: (status: string) => {
                 const isDeployed = status === 'deployed'
                 return isDeployed ? (
-                    <Tag color="success" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <Tag tone="success" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                         <span className={s.onlineDot} style={{ width: 5, height: 5 }} />
                         <span>{t('k8s:yaml.statusDeployed')}</span>
                     </Tag>
                 ) : (
-                    <Tag color="default" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <Tag tone="default" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                         <span style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--text-faint)' }} />
                         <span>{t('k8s:yaml.statusOffline')}</span>
                     </Tag>
@@ -171,7 +172,7 @@ export default function YamlTab({
                         {resList.map((res, idx) => (
                             <Tooltip
                                 key={`${res.kind}-${res.name}-${idx}`}
-                                title={t('k8s:yaml.resTooltip', {
+                                content={t('k8s:yaml.resTooltip', {
                                     kind: res.kind,
                                     name: res.name,
                                     namespace: res.namespace || record.namespace,
@@ -232,7 +233,7 @@ export default function YamlTab({
                 const isDeploying = deployingId === record.id
                 const isDeployed = record.status === 'deployed'
 
-                const moreMenuItems: any[] = [
+                const moreMenuItems: DropdownItem[] = [
                     ...(isDeployed
                         ? [
                               {
@@ -250,39 +251,27 @@ export default function YamlTab({
                         icon: <Copy size={13} />,
                         onClick: async () => {
                             if (await copyText(record.yamlContent)) {
-                                message.success(t('k8s:yaml.copiedYaml'))
+                                toast.success(t('k8s:yaml.copiedYaml'))
                             }
                         },
                     },
-                    { type: 'divider' as const },
+                    { key: 'div', divider: true },
                     {
                         key: 'delete_local_only',
                         danger: true,
-                        label: (
-                            <Popconfirm
-                                title={t('k8s:yaml.deleteLocalConfirmTitle')}
-                                description={t('k8s:yaml.deleteLocalConfirmDesc')}
-                                okText={t('k8s:yaml.deleteLocalConfirmOk')}
-                                cancelText={t('common:cancel')}
-                                okButtonProps={{ danger: true }}
-                                onConfirm={() => void handleDeleteRecordOnly(record)}
-                            >
-                                <div style={{ color: 'var(--danger, #ff4d4f)' }}>
-                                    {t('k8s:yaml.deleteLocalOnly')}
-                                </div>
-                            </Popconfirm>
-                        ),
+                        label: t('k8s:yaml.deleteLocalOnly'),
                         icon: <Trash2 size={13} />,
+                        onClick: () => setDeleteLocalTarget(record),
                     },
                 ]
 
                 return (
-                    <Space size={6}>
+                    <Inline gap={6}>
                         {isDeployed ? (
-                            <Tooltip title={t('k8s:yaml.offlineTooltip')}>
+                            <Tooltip content={t('k8s:yaml.offlineTooltip')}>
                                 <Button
-                                    size="small"
-                                    danger
+                                    size="sm"
+                                    variant="danger-ghost"
                                     icon={<Square size={12} />}
                                     onClick={() => setOfflineTarget(record)}
                                 >
@@ -290,10 +279,10 @@ export default function YamlTab({
                                 </Button>
                             </Tooltip>
                         ) : (
-                            <Tooltip title={t('k8s:yaml.deployTooltip')}>
+                            <Tooltip content={t('k8s:yaml.deployTooltip')}>
                                 <Button
-                                    type="primary"
-                                    size="small"
+                                    variant="primary"
+                                    size="sm"
                                     icon={<Play size={12} />}
                                     loading={isDeploying}
                                     style={{
@@ -307,9 +296,9 @@ export default function YamlTab({
                             </Tooltip>
                         )}
 
-                        <Tooltip title={t('k8s:yaml.editTooltip')}>
+                        <Tooltip content={t('k8s:yaml.editTooltip')}>
                             <Button
-                                size="small"
+                                size="sm"
                                 icon={<Edit3 size={12} />}
                                 onClick={() => {
                                     setEditingRecord(record)
@@ -320,10 +309,10 @@ export default function YamlTab({
                             </Button>
                         </Tooltip>
 
-                        <Dropdown menu={{ items: moreMenuItems }} trigger={['click']}>
-                            <Button size="small" icon={<MoreHorizontal size={13} />} />
+                        <Dropdown items={moreMenuItems} trigger="click">
+                            <Button size="sm" icon={<MoreHorizontal size={13} />} />
                         </Dropdown>
-                    </Space>
+                    </Inline>
                 )
             },
         },
@@ -334,7 +323,7 @@ export default function YamlTab({
             <div className={s.toolbar}>
                 <div className={s.toolbarLeft}>
                     <Button
-                        type="primary"
+                        variant="primary"
                         icon={<Plus size={13} />}
                         onClick={() => {
                             setEditingRecord(null)
@@ -353,33 +342,35 @@ export default function YamlTab({
                         style={{ width: 280 }}
                     />
 
-                    <Radio.Group
+                    <Segmented
                         value={statusFilter}
-                        onChange={(e) => {
-                            setStatusFilter(e.target.value)
+                        onValueChange={(val) => {
+                            setStatusFilter(val)
                             setPage(1)
                         }}
-                        buttonStyle="solid"
-                        size="middle"
-                    >
-                        <Radio.Button value="all">
-                            {t('k8s:yaml.filterAll', { count: records.length })}
-                        </Radio.Button>
-                        <Radio.Button value="deployed">
-                            {t('k8s:yaml.filterDeployed', {
-                                count: records.filter((r) => r.status === 'deployed').length,
-                            })}
-                        </Radio.Button>
-                        <Radio.Button value="not_deployed">
-                            {t('k8s:yaml.filterOffline', {
-                                count: records.filter((r) => r.status !== 'deployed').length,
-                            })}
-                        </Radio.Button>
-                    </Radio.Group>
+                        options={[
+                            {
+                                value: 'all',
+                                label: t('k8s:yaml.filterAll', { count: records.length }),
+                            },
+                            {
+                                value: 'deployed',
+                                label: t('k8s:yaml.filterDeployed', {
+                                    count: records.filter((r) => r.status === 'deployed').length,
+                                }),
+                            },
+                            {
+                                value: 'not_deployed',
+                                label: t('k8s:yaml.filterOffline', {
+                                    count: records.filter((r) => r.status !== 'deployed').length,
+                                }),
+                            },
+                        ]}
+                    />
                 </div>
 
                 <div className={s.toolbarRight}>
-                    <Tooltip title={t('k8s:yaml.refreshTooltip')}>
+                    <Tooltip content={t('k8s:yaml.refreshTooltip')}>
                         <Button
                             icon={<RefreshCw size={13} className={loading ? 'animate-spin' : ''} />}
                             onClick={() => void fetchRecords()}
@@ -389,12 +380,12 @@ export default function YamlTab({
             </div>
 
             <div style={{ flex: 1, minHeight: 0 }}>
-                <Table<K8sOrchestrationRecord>
+                <DataTable<K8sOrchestrationRecord>
                     columns={columns}
                     dataSource={filteredRecords}
                     rowKey="id"
                     loading={loading}
-                    size="middle"
+                    size="md"
                     pagination={{
                         current: page,
                         pageSize,
@@ -406,20 +397,43 @@ export default function YamlTab({
                         showSizeChanger: true,
                         showTotal: (total) => t('k8s:yaml.totalRecords', { total }),
                     }}
-                    locale={{
-                        emptyText: (
-                            <Empty
-                                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                                description={
-                                    <div style={{ color: 'var(--text-dim)', marginBottom: 8 }}>
-                                        {t('k8s:yaml.emptyText')}
-                                    </div>
-                                }
-                            />
-                        ),
-                    }}
+                    emptyText={
+                        <Empty
+                            description={
+                                <div style={{ color: 'var(--text-dim)', marginBottom: 8 }}>
+                                    {t('k8s:yaml.emptyText')}
+                                </div>
+                            }
+                        />
+                    }
                 />
             </div>
+
+            <Modal
+                open={!!deleteLocalTarget}
+                onOpenChange={(v) => { if (!v) setDeleteLocalTarget(null) }}
+                title={t('k8s:yaml.deleteLocalConfirmTitle')}
+                footer={
+                    <>
+                        <Button onClick={() => setDeleteLocalTarget(null)}>{t('common:cancel')}</Button>
+                        <Button
+                            variant="danger"
+                            onClick={async () => {
+                                if (!deleteLocalTarget) return
+                                const rec = deleteLocalTarget
+                                setDeleteLocalTarget(null)
+                                await handleDeleteRecordOnly(rec)
+                            }}
+                        >
+                            {t('k8s:yaml.deleteLocalConfirmOk')}
+                        </Button>
+                    </>
+                }
+            >
+                <div style={{ color: 'var(--text-dim)', fontSize: 13 }}>
+                    {t('k8s:yaml.deleteLocalConfirmDesc')}
+                </div>
+            </Modal>
 
             <K8sOrchestrationDrawer
                 open={drawerOpen}

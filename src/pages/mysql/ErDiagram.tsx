@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Tooltip } from 'antd'
+import { Button, Tooltip } from '@/components/ui'
 import { PanelLeft, Minimize2, Maximize2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import my from '@/pages/mysql/ErDiagram.module.less'
@@ -192,9 +192,9 @@ export default function ErDiagram({
     return (
         <div className={`${my.erWrap} ${isFullscreen ? my.fullscreen : ''}`}>
             <div className={my.erToolBar} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px' }}>
-                <Tooltip title={t('db:er.zoomOut')}>
+                <Tooltip content={t('db:er.zoomOut')}>
                     <Button
-                        size="small"
+                        size="sm"
                         style={{ width: 24, padding: 0 }}
                         onClick={() => setViewState((prev) => ({ ...prev, scale: Math.max(0.05, +(prev.scale - 0.1).toFixed(2)) }))}
                     >
@@ -202,37 +202,37 @@ export default function ErDiagram({
                     </Button>
                 </Tooltip>
                 <span className={my.erZoomVal} style={{ fontSize: 12, fontWeight: 500 }}>{Math.round(scale * 100)}%</span>
-                <Tooltip title={t('db:er.zoomIn')}>
+                <Tooltip content={t('db:er.zoomIn')}>
                     <Button
-                        size="small"
+                        size="sm"
                         style={{ width: 24, padding: 0 }}
                         onClick={() => setViewState((prev) => ({ ...prev, scale: Math.min(3, +(prev.scale + 0.1).toFixed(2)) }))}
                     >
                         +
                     </Button>
                 </Tooltip>
-                <Tooltip title={t('db:er.scale100')}>
+                <Tooltip content={t('db:er.scale100')}>
                     <Button
-                        size="small"
+                        size="sm"
                         onClick={() => setViewState((prev) => ({ ...prev, scale: 1 }))}
                     >
                         100%
                     </Button>
                 </Tooltip>
-                <Tooltip title={t('db:er.fitCenter')}>
+                <Tooltip content={t('db:er.fitCenter')}>
                     <Button
-                        size="small"
-                        type="primary"
+                        size="sm"
+                        variant="primary"
                         icon={<PanelLeft size={12} />}
                         onClick={autoFit}
                     >
                         {t('db:er.fitCanvas')}
                     </Button>
                 </Tooltip>
-                <Tooltip title={isFullscreen ? t('db:er.fullscreenEsc') : t('db:er.fullscreenEnter')}>
+                <Tooltip content={isFullscreen ? t('db:er.fullscreenEsc') : t('db:er.fullscreenEnter')}>
                     <Button
-                        size="small"
-                        danger={isFullscreen}
+                        size="sm"
+                        variant={isFullscreen ? 'danger' : 'secondary'}
                         icon={isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
                         onClick={() => setIsFullscreen((v) => !v)}
                     >

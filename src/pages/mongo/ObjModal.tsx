@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Modal, Input, Switch, Alert, InputNumber, Space, Select, Checkbox, Tag } from 'antd'
+import { Alert, Button, Checkbox, Inline, Input, InputNumber, Modal, Select, Stack, Switch, Tag } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 
 export type MongoObjModalKind =
@@ -97,20 +97,29 @@ export default function ObjModal(props: Props) {
         <Modal
             open={true}
             title={titleMap[kind] || t('mongo.objModal.dbOp', '数据库操作')}
-            onCancel={() => !busy && onClose()}
-            onOk={handleOk}
-            confirmLoading={busy}
-            okText={needConfirm ? t('mongo.objModal.confirmExec', '确认执行') : t('common:confirm', '确定')}
-            cancelText={t('common:cancel', '取消')}
-            okButtonProps={{ danger: isDanger, disabled: busy || (needName && !name.trim()) }}
+            onOpenChange={(open) => !open && !busy && onClose()}
+            footer={
+                <Inline gap={8} justify="end">
+                    <Button disabled={busy} onClick={onClose}>
+                        {t('common:cancel', '取消')}
+                    </Button>
+                    <Button
+                        variant={isDanger ? 'danger' : 'primary'}
+                        loading={busy}
+                        disabled={busy || (needName && !name.trim())}
+                        onClick={handleOk}
+                    >
+                        {needConfirm ? t('mongo.objModal.confirmExec', '确认执行') : t('common:confirm', '确定')}
+                    </Button>
+                </Inline>
+            }
             width={kind === 'createcoll' || kind === 'clonecoll' ? 520 : 440}
         >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: '10px 0' }}>
                 {msg && (
                     <Alert
-                        type={msg.includes('失败') || msg.includes('错误') || msg.toLowerCase().includes('fail') || msg.toLowerCase().includes('error') ? 'error' : 'success'}
-                        showIcon
-                        message={msg}
+                        variant={msg.includes('失败') || msg.includes('错误') || msg.toLowerCase().includes('fail') || msg.toLowerCase().includes('error') ? 'error' : 'success'}
+                        title={msg}
                     />
                 )}
 
@@ -186,7 +195,7 @@ export default function ObjModal(props: Props) {
                             <label style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6, display: 'block' }}>
                                 {t('mongo.objModal.sourceColl', '源集合：')}
                             </label>
-                            <Tag color="blue" style={{ fontSize: 12, padding: '2px 8px' }}>
+                            <Tag tone="blue" style={{ fontSize: 12, padding: '2px 8px' }}>
                                 {db}.{coll}
                             </Tag>
                         </div>
@@ -198,7 +207,7 @@ export default function ObjModal(props: Props) {
                             <Select
                                 style={{ width: '100%' }}
                                 value={cloneTargetDb}
-                                onChange={setCloneTargetDb}
+                                onValueChange={setCloneTargetDb}
                                 options={databases.map((d) => ({ label: d, value: d }))}
                             />
                         </div>
@@ -216,7 +225,7 @@ export default function ObjModal(props: Props) {
                         </div>
 
                         <div style={{ marginTop: 4 }}>
-                            <Checkbox checked={cloneCopyData} onChange={(e) => setCloneCopyData(e.target.checked)}>
+                            <Checkbox checked={cloneCopyData} onCheckedChange={setCloneCopyData}>
                                 <span style={{ fontSize: 12.5, fontWeight: 500 }}>
                                     {t('mongo.objModal.includeData', '包含数据 (全量文档克隆)')}
                                 </span>
@@ -258,16 +267,16 @@ export default function ObjModal(props: Props) {
                                 <Switch
                                     checked={isCapped}
                                     disabled={isTimeseries}
-                                    onChange={(v) => {
+                                    onCheckedChange={(v) => {
                                         setIsCapped(v)
                                         if (v) setIsTimeseries(false)
                                     }}
-                                    size="small"
+                                    size="sm"
                                 />
                             </div>
 
                             {isCapped && (
-                                <Space direction="vertical" style={{ width: '100%', paddingLeft: 12 }} size={10}>
+                                <Stack style={{ width: '100%', paddingLeft: 12 }} gap={10}>
                                     <div>
                                         <span style={{ fontSize: 12, color: 'var(--text-dim)', display: 'block', marginBottom: 4 }}>
                                             {t('mongo.objModal.cappedSize', '最大存储容量 (Bytes，必填)')}
@@ -276,8 +285,8 @@ export default function ObjModal(props: Props) {
                                             style={{ width: '100%' }}
                                             min={4096}
                                             value={cappedSize}
-                                            onChange={(v) => setCappedSize(v ?? 10485760)}
-                                            addonAfter="Bytes (~10MB)"
+                                            onValueChange={(v) => setCappedSize(v ?? 10485760)}
+                                            suffix="Bytes (~10MB)"
                                         />
                                     </div>
                                     <div>
@@ -288,11 +297,11 @@ export default function ObjModal(props: Props) {
                                             style={{ width: '100%' }}
                                             min={1}
                                             value={cappedMax}
-                                            onChange={(v) => setCappedMax(v ?? undefined)}
+                                            onValueChange={(v) => setCappedMax(v ?? undefined)}
                                             placeholder={t('mongo.objModal.cappedMaxPlaceholder', '无上限限制')}
                                         />
                                     </div>
-                                </Space>
+                                </Stack>
                             )}
                         </div>
 
@@ -310,16 +319,16 @@ export default function ObjModal(props: Props) {
                                 <Switch
                                     checked={isTimeseries}
                                     disabled={isCapped}
-                                    onChange={(v) => {
+                                    onCheckedChange={(v) => {
                                         setIsTimeseries(v)
                                         if (v) setIsCapped(false)
                                     }}
-                                    size="small"
+                                    size="sm"
                                 />
                             </div>
 
                             {isTimeseries && (
-                                <Space direction="vertical" style={{ width: '100%', paddingLeft: 12 }} size={10}>
+                                <Stack style={{ width: '100%', paddingLeft: 12 }} gap={10}>
                                     <div>
                                         <span style={{ fontSize: 12, color: 'var(--text-dim)', display: 'block', marginBottom: 4 }}>
                                             {t('mongo.objModal.timeField', '时间戳字段名 (timeField，必填)：')}
@@ -347,7 +356,7 @@ export default function ObjModal(props: Props) {
                                         <Select
                                             style={{ width: '100%' }}
                                             value={granularity}
-                                            onChange={setGranularity}
+                                            onValueChange={setGranularity}
                                             options={[
                                                 { label: t('mongo.objModal.granularitySeconds', '秒级 (seconds) - 适用于高频 IoT 传感器'), value: 'seconds' },
                                                 { label: t('mongo.objModal.granularityMinutes', '分钟级 (minutes) - 适用于系统运行指标监控'), value: 'minutes' },
@@ -355,7 +364,7 @@ export default function ObjModal(props: Props) {
                                             ]}
                                         />
                                     </div>
-                                </Space>
+                                </Stack>
                             )}
                         </div>
                     </>

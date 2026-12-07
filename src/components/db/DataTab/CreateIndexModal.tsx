@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Modal, Form, Input, Select, Switch, App } from 'antd'
-import { KeyRound, Sparkles } from 'lucide-react'
+import { Modal, Form, FormItem, Input, Select, Switch, Button, Inline, Tooltip, toast } from '@/components/ui'
+import { KeyRound, Sparkles, HelpCircle } from 'lucide-react'
 import CodeEditor from '@/components/CodeEditor'
 import { DbAdapter } from '../types'
 
@@ -24,7 +24,6 @@ export const CreateIndexModal: React.FC<CreateIndexModalProps> = ({
     onCancel,
 }) => {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const [name, setName] = useState('')
     const [isUnique, setIsUnique] = useState(false)
     const [selectedCols, setSelectedCols] = useState<string[]>([])
@@ -75,15 +74,15 @@ export const CreateIndexModal: React.FC<CreateIndexModalProps> = ({
     const handleOk = async () => {
         const cleanName = name.trim()
         if (!cleanName) {
-            message.warning(t('db:modals.createIndex.enterIndexName'))
+            toast.warning(t('db:modals.createIndex.enterIndexName'))
             return
         }
         if (selectedCols.length === 0) {
-            message.warning(t('db:modals.createIndex.selectAtLeastOneCol'))
+            toast.warning(t('db:modals.createIndex.selectAtLeastOneCol'))
             return
         }
         if (!adapter.createIndex) {
-            message.error(t('db:modals.createIndex.unsupportedCreateIndex'))
+            toast.error(t('db:modals.createIndex.unsupportedCreateIndex'))
             return
         }
 
@@ -94,10 +93,10 @@ export const CreateIndexModal: React.FC<CreateIndexModalProps> = ({
                 isUnique,
                 columns: selectedCols,
             })
-            message.success(t('db:modals.createIndex.createIndexSuccess', { name: cleanName }))
+            toast.success(t('db:modals.createIndex.createIndexSuccess', { name: cleanName }))
             onSuccess()
         } catch (e: any) {
-            message.error(t('db:modals.createIndex.createIndexFail', { msg: e.message || e }))
+            toast.error(t('db:modals.createIndex.createIndexFail', { msg: e.message || e }))
         } finally {
             setLoading(false)
         }
@@ -114,46 +113,69 @@ export const CreateIndexModal: React.FC<CreateIndexModalProps> = ({
                 </div>
             }
             open={open}
-            onCancel={loading ? undefined : onCancel}
-            onOk={handleOk}
-            confirmLoading={loading}
-            okText={t('common:ok')}
-            cancelText={t('common:cancel')}
+            onOpenChange={(next) => {
+                if (!next && !loading) onCancel()
+            }}
             width={620}
-            destroyOnHidden
+            destroyOnClose
             maskClosable={false}
+            footer={
+                <Inline gap={8} justify="end">
+                    <Button onClick={onCancel} disabled={loading}>
+                        {t('common:cancel')}
+                    </Button>
+                    <Button variant="primary" loading={loading} onClick={handleOk}>
+                        {t('common:ok')}
+                    </Button>
+                </Inline>
+            }
         >
             <Form layout="vertical" style={{ marginTop: 16 }}>
-                <Form.Item
-                    label={t('db:modals.createIndex.columnsLabel')}
+                <FormItem
+                    label={
+                        <Inline gap={4}>
+                            <span>{t('db:modals.createIndex.columnsLabel')}</span>
+                            <Tooltip content={t('db:modals.createIndex.columnsTooltip')}>
+                                <HelpCircle size={13} style={{ color: 'var(--text-secondary)', cursor: 'help' }} />
+                            </Tooltip>
+                        </Inline>
+                    }
                     required
-                    tooltip={t('db:modals.createIndex.columnsTooltip')}
                 >
                     <Select
-                        mode="multiple"
+                        multiple
                         placeholder={t('db:modals.createIndex.columnsPlaceholder')}
                         value={selectedCols}
-                        onChange={(vals) => setSelectedCols(vals)}
+                        onValueChange={(vals) => setSelectedCols(vals)}
                         options={columns.map((colName) => ({ value: colName, label: colName }))}
                         style={{ width: '100%' }}
                     />
-                </Form.Item>
+                </FormItem>
 
                 <div style={{ display: 'flex', gap: 16 }}>
-                    <Form.Item
-                        label={t('db:modals.createIndex.uniqueType')}
-                        tooltip={t('db:modals.createIndex.uniqueTooltip')}
+                    <FormItem
+                        label={
+                            <Inline gap={4}>
+                                <span>{t('db:modals.createIndex.uniqueType')}</span>
+                                <Tooltip content={t('db:modals.createIndex.uniqueTooltip')}>
+                                    <HelpCircle size={13} style={{ color: 'var(--text-secondary)', cursor: 'help' }} />
+                                </Tooltip>
+                            </Inline>
+                        }
                         style={{ flex: '0 0 auto' }}
                     >
-                        <Switch
-                            checked={isUnique}
-                            checkedChildren={t('db:modals.createIndex.uniqueChecked')}
-                            unCheckedChildren={t('db:modals.createIndex.normalUnchecked')}
-                            onChange={(val) => setIsUnique(val)}
-                        />
-                    </Form.Item>
+                        <Inline gap={8} style={{ height: 32 }}>
+                            <Switch
+                                checked={isUnique}
+                                onCheckedChange={(val) => setIsUnique(val)}
+                            />
+                            <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                                {isUnique ? t('db:modals.createIndex.uniqueChecked') : t('db:modals.createIndex.normalUnchecked')}
+                            </span>
+                        </Inline>
+                    </FormItem>
 
-                    <Form.Item
+                    <FormItem
                         label={t('db:modals.createIndex.nameLabel')}
                         required
                         style={{ flex: 1 }}
@@ -173,12 +195,12 @@ export const CreateIndexModal: React.FC<CreateIndexModalProps> = ({
                                 ) : undefined
                             }
                         />
-                    </Form.Item>
+                    </FormItem>
                 </div>
 
-                <Form.Item label={t('db:modals.createIndex.ddlPreview')}>
+                <FormItem label={t('db:modals.createIndex.ddlPreview')}>
                     <CodeEditor value={previewSql} onChange={() => {}} lang="sql" height="110px" readOnly />
-                </Form.Item>
+                </FormItem>
             </Form>
         </Modal>
     )

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, Input, Modal, Segmented, Select, Tag, Tooltip, message } from 'antd'
+import { Button, Inline, Input, Modal, Segmented, Select, Tag, Tooltip, toast } from '@/components/ui'
 import {
     BookOpen,
     CheckCircle2,
@@ -70,7 +70,7 @@ export default function WikiPage({ settings, onUpdateSettings, active = true }: 
             setInfo(infoRes)
             setTree(treeRes)
         } catch (err) {
-            message.error(typeof err === 'string' ? err : String(err))
+            toast.error(typeof err === 'string' ? err : String(err))
         }
     }, [])
 
@@ -83,7 +83,7 @@ export default function WikiPage({ settings, onUpdateSettings, active = true }: 
             setPageDetail(detail)
         } catch (err) {
             if (seq !== pageSeqRef.current) return
-            message.error(typeof err === 'string' ? err : String(err))
+            toast.error(typeof err === 'string' ? err : String(err))
         }
     }, [])
 
@@ -179,7 +179,7 @@ export default function WikiPage({ settings, onUpdateSettings, active = true }: 
             if (found) {
                 void loadPage(found.relPath)
             } else {
-                message.warning(`${target} (${t('wiki:meta.broken')})`)
+                toast.warning(`${target} (${t('wiki:meta.broken')})`)
             }
         },
         [pageDetail, tree, loadPage, t]
@@ -194,7 +194,7 @@ export default function WikiPage({ settings, onUpdateSettings, active = true }: 
             void loadOverview()
             void loadPage('index.md')
         } catch (err) {
-            message.error(typeof err === 'string' ? err : String(err))
+            toast.error(typeof err === 'string' ? err : String(err))
         }
     }
 
@@ -206,7 +206,7 @@ export default function WikiPage({ settings, onUpdateSettings, active = true }: 
             void loadOverview()
             void loadPage('index.md')
         } catch (err) {
-            message.error(typeof err === 'string' ? err : String(err))
+            toast.error(typeof err === 'string' ? err : String(err))
         }
     }
 
@@ -222,7 +222,7 @@ export default function WikiPage({ settings, onUpdateSettings, active = true }: 
             await loadOverview()
             void loadPage('index.md')
         } catch (err) {
-            message.error(typeof err === 'string' ? err : String(err))
+            toast.error(typeof err === 'string' ? err : String(err))
         }
     }
 
@@ -230,7 +230,7 @@ export default function WikiPage({ settings, onUpdateSettings, active = true }: 
         const slugClean = newSlug.trim().replace(/\.md$/i, '')
         const headingClean = newHeading.trim() || slugClean
         if (!slugClean) {
-            message.warning(t('wiki:viewer.newPageNamePlaceholder'))
+            toast.warning(t('wiki:viewer.newPageNamePlaceholder'))
             return
         }
         try {
@@ -245,7 +245,7 @@ export default function WikiPage({ settings, onUpdateSettings, active = true }: 
             setNewHeading('')
             await loadOverview()
         } catch (err) {
-            message.error(typeof err === 'string' ? err : String(err))
+            toast.error(typeof err === 'string' ? err : String(err))
         }
     }
 
@@ -266,7 +266,7 @@ export default function WikiPage({ settings, onUpdateSettings, active = true }: 
             const report = await API.wikiLint()
             setLintReport(report)
         } catch (err) {
-            message.error(typeof err === 'string' ? err : String(err))
+            toast.error(typeof err === 'string' ? err : String(err))
             setLintOpen(false)
         } finally {
             setLintLoading(false)
@@ -283,7 +283,7 @@ export default function WikiPage({ settings, onUpdateSettings, active = true }: 
         <div className={s.page}>
             <div className={s.toolbar}>
                 <div className={s.toolbarLeft}>
-                    <Tooltip title={info?.vaultRoot || ''}>
+                    <Tooltip content={info?.vaultRoot || ''}>
                         <div className={s.vaultBadge}>
                             <Folder size={13} />
                             <span>
@@ -302,14 +302,14 @@ export default function WikiPage({ settings, onUpdateSettings, active = true }: 
                         </span>
                     )}
                     {onUpdateSettings && (
-                        <Button size="small" type="text" onClick={() => void handleSwitchVault()}>
+                        <Button size="sm" variant="ghost" onClick={() => void handleSwitchVault()}>
                             {t('wiki:vault.switch')}
                         </Button>
                     )}
                     {info?.isCustomDir && onUpdateSettings && (
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<RotateCcw size={12} />}
                             onClick={() => void handleResetVault()}
                         >
@@ -320,9 +320,9 @@ export default function WikiPage({ settings, onUpdateSettings, active = true }: 
 
                 <div className={s.toolbarRight}>
                     <Segmented
-                        size="small"
+                        size="sm"
                         value={viewMode}
-                        onChange={(v) => setViewMode(v as 'docs' | 'graph')}
+                        onValueChange={(v) => setViewMode(v as 'docs' | 'graph')}
                         options={[
                             {
                                 value: 'docs',
@@ -337,24 +337,24 @@ export default function WikiPage({ settings, onUpdateSettings, active = true }: 
                         ]}
                     />
                     <Button
-                        size="small"
-                        type="primary"
+                        size="sm"
+                        variant="primary"
                         icon={<FilePlus2 size={13} />}
                         onClick={() => setIngestOpen(true)}
                     >
                         {t('wiki:actions.ingest')}
                     </Button>
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<Stethoscope size={13} />}
                         loading={lintLoading}
                         onClick={() => void handleRunLint()}
                     >
                         {t('wiki:actions.lint')}
                     </Button>
-                    <Tooltip title={t('wiki:actions.rebuild')}>
+                    <Tooltip content={t('wiki:actions.rebuild')}>
                         <Button
-                            size="small"
+                            size="sm"
                             icon={<RefreshCw size={13} />}
                             onClick={() =>
                                 void API.wikiRebuildIndex()
@@ -362,21 +362,21 @@ export default function WikiPage({ settings, onUpdateSettings, active = true }: 
                                         setInfo(res)
                                         void loadOverview()
                                         if (viewMode === 'graph') void loadGraph()
-                                        message.success(t('wiki:actions.rebuildSuccess'))
+                                        toast.success(t('wiki:actions.rebuildSuccess'))
                                     })
                                     .catch((err) => {
-                                        message.error(typeof err === 'string' ? err : String(err))
+                                        toast.error(typeof err === 'string' ? err : String(err))
                                     })
                             }
                         />
                     </Tooltip>
-                    <Tooltip title={t('wiki:vault.openFolder')}>
+                    <Tooltip content={t('wiki:vault.openFolder')}>
                         <Button
-                            size="small"
+                            size="sm"
                             icon={<FolderOpen size={13} />}
                             onClick={() =>
                                 void API.wikiOpenFolder().catch((err) => {
-                                    message.error(typeof err === 'string' ? err : String(err))
+                                    toast.error(typeof err === 'string' ? err : String(err))
                                 })
                             }
                         />
@@ -427,11 +427,18 @@ export default function WikiPage({ settings, onUpdateSettings, active = true }: 
             <Modal
                 title={t('wiki:viewer.newPageTitle')}
                 open={newPageOpen}
-                onCancel={() => setNewPageOpen(false)}
-                onOk={() => void handleCreatePage()}
-                okText={t('wiki:viewer.create')}
-                cancelText={t('common:cancel')}
+                onOpenChange={(v) => { if (!v) setNewPageOpen(false) }}
                 width={420}
+                footer={
+                    <Inline gap={8} justify="flex-end">
+                        <Button variant="secondary" onClick={() => setNewPageOpen(false)}>
+                            {t('common:cancel')}
+                        </Button>
+                        <Button variant="primary" onClick={() => void handleCreatePage()}>
+                            {t('wiki:viewer.create')}
+                        </Button>
+                    </Inline>
+                }
             >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                     <div>
@@ -441,7 +448,7 @@ export default function WikiPage({ settings, onUpdateSettings, active = true }: 
                         <Select
                             style={{ width: '100%' }}
                             value={newCategory}
-                            onChange={setNewCategory}
+                            onValueChange={setNewCategory}
                             options={[
                                 { value: 'entities', label: 'entities' },
                                 { value: 'concepts', label: 'concepts' },
@@ -475,23 +482,24 @@ export default function WikiPage({ settings, onUpdateSettings, active = true }: 
             <Modal
                 title={t('wiki:actions.lint')}
                 open={lintOpen}
-                onCancel={() => setLintOpen(false)}
+                onOpenChange={(v) => { if (!v) setLintOpen(false) }}
                 width={540}
-                footer={[
-                    <Button key="close" onClick={() => setLintOpen(false)}>
-                        {t('common:close', '关闭')}
-                    </Button>,
-                    settings.aiEnabled ? (
-                        <Button
-                            key="ai-fix"
-                            type="primary"
-                            icon={<Sparkles size={13} />}
-                            onClick={handleFixLintWithAgent}
-                        >
-                            {t('wiki:lint.fixWithAi', '交由 AI Agent 修复')}
+                footer={
+                    <Inline gap={8} justify="flex-end">
+                        <Button onClick={() => setLintOpen(false)}>
+                            {t('common:close', '关闭')}
                         </Button>
-                    ) : null,
-                ]}
+                        {settings.aiEnabled && (
+                            <Button
+                                variant="primary"
+                                icon={<Sparkles size={13} />}
+                                onClick={handleFixLintWithAgent}
+                            >
+                                {t('wiki:lint.fixWithAi', '交由 AI Agent 修复')}
+                            </Button>
+                        )}
+                    </Inline>
+                }
             >
                 {lintLoading || !lintReport ? (
                     <div style={{ padding: '16px 0', color: 'var(--text-dim)', fontSize: 12.5 }}>
@@ -518,7 +526,7 @@ export default function WikiPage({ settings, onUpdateSettings, active = true }: 
                                         <a onClick={() => { setLintOpen(false); setViewMode('docs'); void loadPage(b.sourcePath) }}>
                                             {b.sourcePath}
                                         </a>
-                                        <Tag color="red">{b.targetRaw}</Tag>
+                                        <Tag tone="red">{b.targetRaw}</Tag>
                                     </div>
                                 ))}
                             </div>

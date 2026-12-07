@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { App, Button, Segmented, Space, Tag } from 'antd'
+import { Button, Inline, Segmented, Tag, toast } from '@/components/ui'
 import {
     Activity,
     AlertTriangle,
@@ -33,7 +33,6 @@ function fmtMb(mb?: number): string {
 
 export default function StatusPanel({ session, databases = [] }: Props) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const id = session.id
     const [subTab, setSubTab] = useState<'overview' | 'currentOps' | 'slowQueries' | 'serverStatus'>('overview')
     const [health, setHealth] = useState<MongoHealthInfo | null>(null)
@@ -120,10 +119,10 @@ export default function StatusPanel({ session, databases = [] }: Props) {
         setKillingOp(opid)
         try {
             await API.mongoRunCommand(id, 'admin', JSON.stringify({ killOp: 1, op: opid }))
-            message.success(t('mongo.status.currentOps.killSent', { opid, defaultValue: `已发送终止操作请求 (OpID: ${opid})` }))
+            toast.success(t('mongo.status.currentOps.killSent', { opid, defaultValue: `已发送终止操作请求 (OpID: ${opid})` }))
             void loadData()
         } catch (e) {
-            message.error(t('mongo.status.currentOps.killFail', { error: errorMessage(e), defaultValue: `终止操作失败: ${errorMessage(e)}` }))
+            toast.error(t('mongo.status.currentOps.killFail', { error: errorMessage(e), defaultValue: `终止操作失败: ${errorMessage(e)}` }))
         } finally {
             setKillingOp(null)
         }
@@ -187,7 +186,7 @@ export default function StatusPanel({ session, databases = [] }: Props) {
         setSavingProfiler(true)
         try {
             await API.mongoSetProfilingStatus(id, profilerDb, editLevel, editSlowMs)
-            message.success(
+            toast.success(
                 t('mongo.status.slowQueries.profilerUpdated', {
                     db: profilerDb,
                     level: editLevel,
@@ -197,7 +196,7 @@ export default function StatusPanel({ session, databases = [] }: Props) {
             setProfilerModalOpen(false)
             void loadSlowQueries()
         } catch (e: any) {
-            message.error(errorMessage(e))
+            toast.error(errorMessage(e))
         } finally {
             setSavingProfiler(false)
         }
@@ -256,11 +255,11 @@ export default function StatusPanel({ session, databases = [] }: Props) {
     return (
         <div className={s.statusWrap}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
-                <Space size={10}>
+                <Inline gap={10}>
                     <Segmented
-                        size="small"
+                        size="sm"
                         value={subTab}
-                        onChange={(v) => setSubTab(v as any)}
+                        onValueChange={(v) => setSubTab(v as any)}
                         options={[
                             { label: t('mongo.status.subTabs.overview', '运行指标概览'), value: 'overview', icon: <Activity size={12} /> },
                             {
@@ -276,20 +275,20 @@ export default function StatusPanel({ session, databases = [] }: Props) {
                             { label: t('mongo.status.subTabs.serverStatus', '系统参数检索'), value: 'serverStatus', icon: <Search size={12} /> },
                         ]}
                     />
-                </Space>
+                </Inline>
 
-                <Space size={8}>
+                <Inline gap={8}>
                     {error && <span style={{ color: '#ef4444', fontSize: 12 }}>{error}</span>}
                     <Button
-                        size="small"
-                        type="primary"
+                        size="sm"
+                        variant="primary"
                         icon={<RotateCw size={12} />}
                         loading={busy || loadingSlow}
                         onClick={() => (subTab === 'slowQueries' ? void loadSlowQueries() : void loadData())}
                     >
                         {t('mongo.status.refresh', '刷新指标')}
                     </Button>
-                </Space>
+                </Inline>
             </div>
 
             <div className={s.kpiRow}>
@@ -368,7 +367,7 @@ export default function StatusPanel({ session, databases = [] }: Props) {
                         <div className={s.sectionBox}>
                             <div className={s.sectionHeader}>
                                 <span>{t('mongo.status.overview.poolTitle', '连接池与全局状态')}</span>
-                                <Tag color="blue">{status.host}</Tag>
+                                <Tag tone="blue">{status.host}</Tag>
                             </div>
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
                                 <div>
@@ -415,11 +414,11 @@ export default function StatusPanel({ session, databases = [] }: Props) {
                         <div className={s.sectionBox}>
                             <div className={s.sectionHeader}>
                                 <span>{t('mongo.status.overview.clusterHosts', '集群成员主机 (Hosts)')}</span>
-                                <Tag color="purple">{health.setName || 'ReplicaSet'}</Tag>
+                                <Tag tone="purple">{health.setName || 'ReplicaSet'}</Tag>
                             </div>
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                                 {health.hosts.map((h) => (
-                                    <Tag key={h} color="blue" style={{ fontSize: 12, padding: '3px 8px' }}>{h}</Tag>
+                                    <Tag key={h} tone="blue" style={{ fontSize: 12, padding: '3px 8px' }}>{h}</Tag>
                                 ))}
                             </div>
                         </div>

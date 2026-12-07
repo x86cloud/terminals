@@ -1,18 +1,18 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import {
-    Table,
-    Space,
+    DataTable,
+    Inline,
     Tag,
     Button,
     Input,
     Select,
     Drawer,
-    App,
+    toast,
     Popconfirm,
     Tooltip,
     Switch,
-} from 'antd'
-import type { ColumnsType } from 'antd/es/table'
+    type DataTableColumn,
+} from '@/components/ui'
 import {
     Box,
     Terminal,
@@ -57,7 +57,6 @@ spec:
 
 export default function PodsTab({ serverId, currentNamespace, initialSearchKw, refreshSignal = 0 }: Props) {
     const { t } = useTranslation(['k8s', 'common', 'docker'])
-    const { message } = App.useApp()
     const [pods, setPods] = useState<K8sPodInfo[]>([])
     const [loading, setLoading] = useState(false)
     const [searchKw, setSearchKw] = useState(initialSearchKw || '')
@@ -115,13 +114,13 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
             setPods(list || [])
         } catch (err: unknown) {
             if (seq !== reqSeqRef.current) return
-            message.error(t('pods.fetchFail', { defaultValue: '获取 Pod 列表失败: {{error}}', error: errorMessage(err) }))
+            toast.error(t('pods.fetchFail', { defaultValue: '获取 Pod 列表失败: {{error}}', error: errorMessage(err) }))
         } finally {
             if (seq === reqSeqRef.current) {
                 setLoading(false)
             }
         }
-    }, [serverId, currentNamespace, message, t])
+    }, [serverId, currentNamespace, t])
 
     useEffect(() => {
         void fetchPods()
@@ -155,7 +154,7 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
             setLogsContent(text || t('docker:containers.noLogs', { defaultValue: '（暂无容器日志输出）' }))
         } catch (err: any) {
             if (seq !== logSeqRef.current) return
-            message.error(t('pods.fetchLogsFail', { defaultValue: '获取日志失败: {{error}}', error: err.message || String(err) }))
+            toast.error(t('pods.fetchLogsFail', { defaultValue: '获取日志失败: {{error}}', error: err.message || String(err) }))
             setLogsContent(`${t('common:error', { defaultValue: '错误' })}: ${err.message || String(err)}`)
         } finally {
             if (seq === logSeqRef.current) {
@@ -197,7 +196,7 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
             await API.k8sDeletePod(serverId, pod.namespace, pod.name)
             fetchPods()
         } catch (err: any) {
-            message.error(t('pods.deleteFail', { defaultValue: '删除 Pod 失败: {{error}}', error: err.message || String(err) }))
+            toast.error(t('pods.deleteFail', { defaultValue: '删除 Pod 失败: {{error}}', error: err.message || String(err) }))
         }
     }
 
@@ -217,33 +216,33 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
         )
     })
 
-    const columns: ColumnsType<K8sPodInfo> = [
+    const columns: DataTableColumn<K8sPodInfo>[] = [
         {
             title: t('pods.colPodName', { defaultValue: 'Pod 名称' }),
             dataIndex: 'name',
             key: 'name',
             render: (name: string) => (
-                <Space size={8}>
+                <Inline gap={8}>
                     <Box size={15} color="var(--accent)" />
                     <div>
                         <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--text)' }}>
                             {name}
                         </span>
-                        <Tooltip title={t('pods.copyPodName', { defaultValue: '复制 Pod 名称' })}>
+                        <Tooltip content={t('pods.copyPodName', { defaultValue: '复制 Pod 名称' })}>
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 icon={<Copy size={11} />}
                                 style={{ marginLeft: 4 }}
                                 onClick={async () => {
                                     if (await copyText(name)) {
-                                        message.success(t('pods.copiedPodName', { defaultValue: '已复制 Pod 名称' }))
+                                        toast.success(t('pods.copiedPodName', { defaultValue: '已复制 Pod 名称' }))
                                     }
                                 }}
                             />
                         </Tooltip>
                     </div>
-                </Space>
+                </Inline>
             ),
         },
         {
@@ -251,7 +250,7 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
             dataIndex: 'namespace',
             key: 'namespace',
             width: 140,
-            render: (ns: string) => <Tag color="blue">{ns}</Tag>,
+            render: (ns: string) => <Tag tone="blue">{ns}</Tag>,
         },
         {
             title: t('pods.colStatus', { defaultValue: '状态 (Status)' }),
@@ -340,16 +339,16 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
             width: 250,
             align: 'right',
             render: (_, record) => (
-                <Space size={6}>
+                <Inline gap={6} justify="flex-end">
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<FileText size={12} />}
                         onClick={() => openLogsDrawer(record)}
                     >
                         {t('pods.logsBtn', { defaultValue: '日志' })}
                     </Button>
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<Code size={12} />}
                         onClick={() => openEditYaml(record)}
                     >
@@ -358,20 +357,20 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
                     <Popconfirm
                         title={t('pods.deleteConfirm', { defaultValue: '确定删除 Pod [{{name}}] 吗？', name: record.name })}
                         description={t('pods.deleteDesc', { defaultValue: '删除后，如果该 Pod 由 Deployment 或 DaemonSet 管理，控制器将自动创建新的副本。' })}
-                        okText={t('common:confirm', { defaultValue: '确认删除' })}
+                        confirmText={t('common:confirm', { defaultValue: '确认删除' })}
                         cancelText={t('common:cancel', { defaultValue: '取消' })}
-                        okButtonProps={{ danger: true }}
+                        danger
                         onConfirm={() => handleDeletePod(record)}
                     >
                         <Button
-                            size="small"
-                            danger
+                            size="sm"
+                            variant="danger-ghost"
                             icon={<Trash2 size={12} />}
                         >
                             {t('pods.deleteBtn', { defaultValue: '删除' })}
                         </Button>
                     </Popconfirm>
-                </Space>
+                </Inline>
             ),
         },
     ]
@@ -390,14 +389,14 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
                             setPage(1)
                         }}
                         style={{ width: 280 }}
-                        size="small"
+                        size="sm"
                         allowClear
                     />
 
                     <Select
-                        size="small"
+                        size="sm"
                         value={statusFilter}
-                        onChange={(val) => {
+                        onValueChange={(val) => {
                             setStatusFilter(val)
                             setPage(1)
                         }}
@@ -413,16 +412,16 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
 
                 <div className={s.toolbarRight}>
                     <Button
-                        type="primary"
+                        variant="primary"
                         icon={<Plus size={13} />}
-                        size="small"
+                        size="sm"
                         onClick={openCreateYaml}
                     >
                         {t('common:create', { defaultValue: '新建' })}
                     </Button>
                     <Button
                         icon={<RefreshCw size={13} className={loading ? 'animate-spin' : ''} />}
-                        size="small"
+                        size="sm"
                         onClick={fetchPods}
                     >
                         {t('common:refresh', { defaultValue: '刷新' })}
@@ -431,12 +430,12 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
             </div>
 
             {/* Pod 表格 */}
-            <Table
+            <DataTable
                 columns={columns}
                 dataSource={filtered}
                 rowKey={(r) => `${r.namespace}/${r.name}`}
                 loading={loading}
-                size="small"
+                size="sm"
                 expandable={{
                     expandedRowRender: (record: K8sPodInfo) => {
                         const containers = record.containers || []
@@ -455,8 +454,8 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
                                         <span>Containers ({containers.length})</span>
                                     </div>
                                 </div>
-                                <Table
-                                    size="small"
+                                <DataTable
+                                    size="sm"
                                     pagination={false}
                                     rowKey="name"
                                     dataSource={containers}
@@ -467,16 +466,16 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
                                             key: 'name',
                                             width: 200,
                                             render: (name: string, c: K8sContainerSummary) => (
-                                                <Space size={6}>
+                                                <Inline gap={6}>
                                                     <span style={{ fontWeight: 600, fontSize: 12.5, color: 'var(--text)' }}>
                                                         {name}
                                                     </span>
                                                     {c.isInit && (
-                                                        <Tag color="purple" style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', margin: 0 }}>
+                                                        <Tag tone="purple" style={{ fontSize: 10, lineHeight: '16px', padding: '0 4px', margin: 0 }}>
                                                             Init
                                                         </Tag>
                                                     )}
-                                                </Space>
+                                                </Inline>
                                             ),
                                         },
                                         {
@@ -484,23 +483,23 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
                                             dataIndex: 'image',
                                             key: 'image',
                                             render: (img: string) => (
-                                                <Space size={6}>
+                                                <Inline gap={6}>
                                                     <span className={s.monoText} style={{ fontSize: 11.5, wordBreak: 'break-all' }}>
                                                         {img}
                                                     </span>
-                                                    <Tooltip title={t('docker:images.copyName', { defaultValue: '复制镜像名称' })} >
+                                                    <Tooltip content={t('docker:images.copyName', { defaultValue: '复制镜像名称' })} >
                                                         <Button
-                                                            size="small"
-                                                            type="text"
+                                                            size="sm"
+                                                            variant="ghost"
                                                             icon={<Copy size={11} />}
                                                             onClick={async () => {
                                                                 if (await copyText(img)) {
-                                                                    message.success(t('docker:images.copiedName', { defaultValue: '已复制镜像名称' }))
+                                                                    toast.success(t('docker:images.copiedName', { defaultValue: '已复制镜像名称' }))
                                                                 }
                                                             }}
                                                         />
                                                     </Tooltip>
-                                                </Space>
+                                                </Inline>
                                             ),
                                         },
                                         {
@@ -509,9 +508,9 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
                                             key: 'state',
                                             width: 140,
                                             render: (st: string, c: K8sContainerSummary) => {
-                                                if (st === 'running') return <Tag color="success">Running</Tag>
-                                                if (st === 'waiting') return <Tag color="warning">{c.reason || 'Waiting'}</Tag>
-                                                if (st === 'terminated') return <Tag color="default">{c.reason || 'Terminated'}</Tag>
+                                                if (st === 'running') return <Tag tone="success">Running</Tag>
+                                                if (st === 'waiting') return <Tag tone="warning">{c.reason || 'Waiting'}</Tag>
+                                                if (st === 'terminated') return <Tag tone="default">{c.reason || 'Terminated'}</Tag>
                                                 return <Tag>{st || 'Unknown'}</Tag>
                                             },
                                         },
@@ -521,7 +520,7 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
                                             key: 'ready',
                                             width: 100,
                                             render: (ready: boolean) => (
-                                                <Tag color={ready ? 'green' : 'default'}>
+                                                <Tag tone={ready ? 'green' : 'default'}>
                                                     {ready ? 'Ready' : 'Not Ready'}
                                                 </Tag>
                                             ),
@@ -548,9 +547,9 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
                                             render: (_, c: K8sContainerSummary) => {
                                                 const isRunning = c.state?.toLowerCase() === 'running'
                                                 return (
-                                                    <Space size={6}>
+                                                    <Inline gap={6} justify="flex-end">
                                                         <Button
-                                                            size="small"
+                                                            size="sm"
                                                             disabled={!isRunning}
                                                             icon={<Terminal size={12} />}
                                                             onClick={() => openTerminalModal(record, c)}
@@ -559,14 +558,14 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
                                                             {t('pods.termBtn', { defaultValue: '终端' })}
                                                         </Button>
                                                         <Button
-                                                            size="small"
+                                                            size="sm"
                                                             icon={<FileText size={12} />}
                                                             onClick={() => openLogsDrawer(record, c.name)}
                                                             title={t('pods.viewLogsTip', { defaultValue: '查看该容器运行日志' })}
                                                         >
                                                             {t('pods.logsBtn', { defaultValue: '日志' })}
                                                         </Button>
-                                                    </Space>
+                                                    </Inline>
                                                 )
                                             },
                                         },
@@ -583,7 +582,11 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
                     total: filtered.length,
                     showSizeChanger: true,
                     pageSizeOptions: ['10', '20', '50', '100'],
-                    showTotal: (total, range) => t('common:paginationTotal', { defaultValue: `第 ${range[0]}-${range[1]} 条 / 共 ${total} 条`, from: range[0], to: range[1], total }),
+                    showTotal: (total) => {
+                        const from = total === 0 ? 0 : (page - 1) * pageSize + 1
+                        const to = Math.min(page * pageSize, total)
+                        return t('common:paginationTotal', { defaultValue: `第 ${from}-${to} 条 / 共 ${total} 条`, from, to, total })
+                    },
                     onChange: (p, ps) => {
                         setPage(p)
                         setPageSize(ps)
@@ -601,15 +604,15 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
                     </div>
                 }
                 size={820}
-                onClose={() => setLogsDrawerOpen(false)}
-                destroyOnHidden
-                extra={
-                    <Space size={10}>
+                onOpenChange={(v) => { if (!v) setLogsDrawerOpen(false) }}
+                destroyOnClose
+                headerExtra={
+                    <Inline gap={10}>
                         {activePod && activePod.containers && activePod.containers.length > 1 && (
                             <Select
-                                size="small"
+                                size="sm"
                                 value={selectedContainer}
-                                onChange={(c) => {
+                                onValueChange={(c) => {
                                     setSelectedContainer(c)
                                     if (activePod) fetchLogs(activePod, c)
                                 }}
@@ -622,9 +625,9 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
                         )}
 
                         <Select
-                            size="small"
+                            size="sm"
                             value={logsTail}
-                            onChange={(tVal) => {
+                            onValueChange={(tVal) => {
                                 setLogsTail(tVal)
                                 if (activePod) void fetchLogs(activePod, selectedContainer, tVal, logsTimestamps)
                             }}
@@ -639,9 +642,9 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                             <Switch
-                                size="small"
+                                size="sm"
                                 checked={logsTimestamps}
-                                onChange={(checked) => {
+                                onCheckedChange={(checked) => {
                                     setLogsTimestamps(checked)
                                     if (activePod) void fetchLogs(activePod, selectedContainer, logsTail, checked)
                                 }}
@@ -650,7 +653,7 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
                         </div>
 
                         <Button
-                            size="small"
+                            size="sm"
                             icon={<RefreshCw size={12} className={logsLoading ? 'animate-spin' : ''} />}
                             onClick={() => activePod && fetchLogs(activePod, selectedContainer)}
                         >
@@ -658,11 +661,11 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
                         </Button>
 
                         <Button
-                            size="small"
+                            size="sm"
                             icon={<Copy size={12} />}
                             onClick={async () => {
                                 if (await copyText(logsContent)) {
-                                    message.success(t('pods.copiedLogs', { defaultValue: '已复制日志' }))
+                                    toast.success(t('pods.copiedLogs', { defaultValue: '已复制日志' }))
                                 }
                             }}
                         >
@@ -670,7 +673,7 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
                         </Button>
 
                         <Button
-                            size="small"
+                            size="sm"
                             icon={<Download size={12} />}
                             onClick={() => {
                                 downloadText(`${activePod?.name}_${selectedContainer || 'log'}.log`, logsContent)
@@ -678,7 +681,7 @@ export default function PodsTab({ serverId, currentNamespace, initialSearchKw, r
                         >
                             {t('common:export', { defaultValue: '导出' })}
                         </Button>
-                    </Space>
+                    </Inline>
                 }
             >
                 <div className={s.logTerminal} ref={logScrollRef}>

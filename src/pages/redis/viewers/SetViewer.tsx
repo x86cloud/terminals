@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react'
-import { Table, Input, Button, Space, Tooltip, Modal, Drawer, Tag, Popconfirm, App } from 'antd'
+import { DataTable, type DataTableColumn, Input, Textarea, Button, Inline, Tooltip, Modal, Drawer, Tag, Popconfirm, toast } from '@/components/ui'
 import { Search, Plus, Trash2, Eye, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
@@ -24,7 +24,6 @@ interface SetRow {
 
 export default function SetViewer({ session, selected, value, onReload, flash }: Props) {
     const { t } = useTranslation('redis')
-    const { message } = App.useApp()
     const [searchText, setSearchText] = useState('')
     const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([])
 
@@ -67,18 +66,18 @@ export default function SetViewer({ session, selected, value, onReload, flash }:
             .map((s) => s.trim())
             .filter(Boolean)
         if (members.length === 0) {
-            message.warning(t('viewers.set.reqMember'))
+            toast.warning(t('viewers.set.reqMember'))
             return
         }
         setAdding(true)
         try {
             await API.redisSetAdd(session.id, selected, members)
-            message.success(t('viewers.set.membersAdded', { count: members.length }))
+            toast.success(t('viewers.set.membersAdded', { count: members.length }))
             setAddModalOpen(false)
             setAddText('')
             onReload()
         } catch (e: any) {
-            message.error(t('viewers.set.addFail', { error: e?.message || e }))
+            toast.error(t('viewers.set.addFail', { error: e?.message || e }))
         } finally {
             setAdding(false)
         }
@@ -87,10 +86,10 @@ export default function SetViewer({ session, selected, value, onReload, flash }:
     const handleDeleteSingle = async (member: string) => {
         try {
             await API.redisSetRem(session.id, selected, [member])
-            message.success(t('viewers.set.memberRemoved'))
+            toast.success(t('viewers.set.memberRemoved'))
             onReload()
         } catch (e: any) {
-            message.error(t('viewers.set.removeFail', { error: e?.message || e }))
+            toast.error(t('viewers.set.removeFail', { error: e?.message || e }))
         }
     }
 
@@ -99,15 +98,15 @@ export default function SetViewer({ session, selected, value, onReload, flash }:
         if (members.length === 0) return
         try {
             await API.redisSetRem(session.id, selected, members)
-            message.success(t('viewers.set.batchRemoved', { count: members.length }))
+            toast.success(t('viewers.set.batchRemoved', { count: members.length }))
             setSelectedRowKeys([])
             onReload()
         } catch (e: any) {
-            message.error(t('viewers.set.batchRemoveFail', { error: e?.message || e }))
+            toast.error(t('viewers.set.batchRemoveFail', { error: e?.message || e }))
         }
     }
 
-    const columns = [
+    const columns: DataTableColumn<SetRow>[] = [
         {
             title: '#',
             width: 50,
@@ -132,7 +131,7 @@ export default function SetViewer({ session, selected, value, onReload, flash }:
                         >
                             {member}
                         </span>
-                        {isJson && <Tag color="geekblue" style={{ fontSize: 10, padding: '0 4px', lineHeight: '16px' }}>JSON</Tag>}
+                        {isJson && <Tag tone="blue" style={{ fontSize: 10, padding: '0 4px', lineHeight: '16px' }}>JSON</Tag>}
                     </div>
                 )
             },
@@ -152,11 +151,11 @@ export default function SetViewer({ session, selected, value, onReload, flash }:
             width: 90,
             align: 'right' as const,
             render: (_: any, row: SetRow) => (
-                <Space size={2}>
-                    <Tooltip title={t('viewers.set.inspectTooltip')}>
+                <Inline gap={2}>
+                    <Tooltip content={t('viewers.set.inspectTooltip')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Eye size={12} />}
                             onClick={() => setInspectDrawer({ open: true, member: row.member })}
                         />
@@ -164,15 +163,15 @@ export default function SetViewer({ session, selected, value, onReload, flash }:
                     <Popconfirm
                         title={t('viewers.set.removeConfirm')}
                         onConfirm={() => handleDeleteSingle(row.member)}
-                        okText={t('viewers.common.delete')}
+                        confirmText={t('viewers.common.delete')}
                         cancelText={t('viewers.common.cancel')}
-                        okButtonProps={{ danger: true }}
+                        danger
                     >
-                        <Tooltip title={t('viewers.set.removeTooltip')}>
-                            <Button size="small" type="text" danger icon={<Trash2 size={12} />} />
+                        <Tooltip content={t('viewers.set.removeTooltip')}>
+                            <Button size="sm" variant="danger-ghost" icon={<Trash2 size={12} />} />
                         </Tooltip>
                     </Popconfirm>
-                </Space>
+                </Inline>
             ),
         },
     ]
@@ -182,7 +181,7 @@ export default function SetViewer({ session, selected, value, onReload, flash }:
             <div className={s.viewerToolbar}>
                 <div className={s.toolbarLeft}>
                     <Input
-                        size="small"
+                        size="sm"
                         prefix={<Search size={12} style={{ color: 'var(--text-dim)' }} />}
                         placeholder={t('viewers.set.searchPlaceholder')}
                         value={searchText}
@@ -198,11 +197,11 @@ export default function SetViewer({ session, selected, value, onReload, flash }:
                         <Popconfirm
                             title={t('viewers.set.batchRemoveConfirm', { count: selectedRowKeys.length })}
                             onConfirm={handleBatchDelete}
-                            okText={t('viewers.common.batchRemove')}
+                            confirmText={t('viewers.common.batchRemove')}
                             cancelText={t('viewers.common.cancel')}
-                            okButtonProps={{ danger: true }}
+                            danger
                         >
-                            <Button size="small" danger icon={<Trash2 size={12} />}>
+                            <Button size="sm" variant="danger" icon={<Trash2 size={12} />}>
                                 {t('viewers.set.batchRemoveBtn', { count: selectedRowKeys.length })}
                             </Button>
                         </Popconfirm>
@@ -210,39 +209,36 @@ export default function SetViewer({ session, selected, value, onReload, flash }:
                 </div>
 
                 <div className={s.toolbarRight}>
-                    <Button size="small" type="primary" icon={<Plus size={12} />} onClick={() => setAddModalOpen(true)}>
+                    <Button size="sm" variant="primary" icon={<Plus size={12} />} onClick={() => setAddModalOpen(true)}>
                         {t('viewers.set.addMemberBtn')}
                     </Button>
                 </div>
             </div>
 
             <div className={s.tableArea}>
-                <Table
-                    size="small"
+                <DataTable
+                    size="sm"
                     rowKey="member"
                     dataSource={filteredRows}
                     columns={columns}
                     pagination={{
-                        defaultPageSize: 50,
+                        pageSize: 50,
                         pageSizeOptions: ['20', '50', '100', '200'],
                         showSizeChanger: true,
                         showTotal: (total) => t('viewers.common.totalRecords', { total }),
-                        size: 'small',
                     }}
                     rowSelection={{
                         selectedRowKeys,
                         onChange: setSelectedRowKeys,
                     }}
-                    locale={{
-                        emptyText: (
-                            <div className={s.emptyTip}>
-                                <span>{t('viewers.set.emptySet')}</span>
-                                <Button size="small" type="primary" icon={<Plus size={12} />} onClick={() => setAddModalOpen(true)}>
-                                    {t('viewers.set.addFirstMember')}
-                                </Button>
-                            </div>
-                        ),
-                    }}
+                    emptyText={
+                        <div className={s.emptyTip}>
+                            <span>{t('viewers.set.emptySet')}</span>
+                            <Button size="sm" variant="primary" icon={<Plus size={12} />} onClick={() => setAddModalOpen(true)}>
+                                {t('viewers.set.addFirstMember')}
+                            </Button>
+                        </div>
+                    }
                 />
             </div>
 
@@ -250,18 +246,24 @@ export default function SetViewer({ session, selected, value, onReload, flash }:
             <Modal
                 title={t('viewers.set.addModalTitle')}
                 open={addModalOpen}
-                onOk={handleAddMembers}
-                confirmLoading={adding}
-                onCancel={() => setAddModalOpen(false)}
-                okText={t('viewers.common.add')}
-                cancelText={t('viewers.common.cancel')}
+                onOpenChange={setAddModalOpen}
                 width={540}
+                footer={
+                    <>
+                        <Button size="sm" onClick={() => setAddModalOpen(false)} disabled={adding}>
+                            {t('viewers.common.cancel')}
+                        </Button>
+                        <Button size="sm" variant="primary" loading={adding} onClick={handleAddMembers}>
+                            {t('viewers.common.add')}
+                        </Button>
+                    </>
+                }
             >
                 <div style={{ marginTop: 16 }}>
                     <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6 }}>
                         {t('viewers.set.membersLabel')}
                     </div>
-                    <Input.TextArea
+                    <Textarea
                         rows={6}
                         value={addText}
                         onChange={(e) => setAddText(e.target.value)}
@@ -274,10 +276,10 @@ export default function SetViewer({ session, selected, value, onReload, flash }:
             <Drawer
                 title={t('viewers.set.inspectTitle')}
                 open={inspectDrawer.open}
-                onClose={() => setInspectDrawer({ open: false, member: '' })}
+                onOpenChange={(open) => { if (!open) setInspectDrawer({ open: false, member: '' }) }}
                 size={600}
-                extra={
-                    <Button size="small" icon={<Copy size={12} />} onClick={async () => { if (await copyText(inspectDrawer.member)) message.success(t('viewers.common.copiedMember')) }}>
+                headerExtra={
+                    <Button size="sm" icon={<Copy size={12} />} onClick={async () => { if (await copyText(inspectDrawer.member)) toast.success(t('viewers.common.copiedMember')) }}>
                         {t('viewers.set.copyContent')}
                     </Button>
                 }

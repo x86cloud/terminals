@@ -1,4 +1,4 @@
-import { Button } from 'antd'
+import { Button } from '@/components/ui'
 import { RefreshCw, WifiOff } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { SessionInfo, SshDisconnectCode } from '@/types'
@@ -85,7 +85,7 @@ export default function DisconnectOverlay({
 
                 <div className={s.actions}>
                     <Button
-                        type="primary"
+                        variant="primary"
                         disabled={reconnectDisabled}
                         onClick={onReconnect}
                     >

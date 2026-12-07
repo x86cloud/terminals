@@ -1,17 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
-    Modal as AntdModal,
+    Modal,
     Button,
-    Space,
-    Tabs,
+    Inline,
     Alert,
-} from 'antd'
+} from '@/components/ui'
 import { Server } from 'lucide-react'
 import { API } from '@/api'
 import ClientIcon from '@/components/ClientIcon'
 import { emptyServer, ServerConfig, ServerGroup, ConnType } from '@/types'
 import { errorMessage } from '@/utils'
 import { useTranslation } from 'react-i18next'
+import s from './ServerDialog.module.less'
 import {
     serverFormComponents,
     initServerForm,
@@ -140,22 +140,22 @@ export default function ServerDialog({
         }
     }
 
-    const protocolItems: { key: ConnType; label: React.ReactNode }[] = [
-        { key: 'ssh', label: <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><ClientIcon kind="ssh" size={14} /><span>SSH</span></span> },
-        { key: 'docker', label: <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><ClientIcon kind="docker" size={14} /><span>Docker</span></span> },
-        { key: 'k8s', label: <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><ClientIcon kind="k8s" size={14} /><span>K8s</span></span> },
-        { key: 'redis', label: <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><ClientIcon kind="redis" size={14} /><span>Redis</span></span> },
-        { key: 'mysql', label: <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><ClientIcon kind="mysql" size={14} /><span>MySQL</span></span> },
-        { key: 'postgres', label: <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><ClientIcon kind="postgres" size={14} /><span>PostgreSQL</span></span> },
-        { key: 'mongo', label: <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><ClientIcon kind="mongo" size={14} /><span>MongoDB</span></span> },
-        { key: 'sqlite', label: <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><ClientIcon kind="sqlite" size={14} /><span>SQLite</span></span> },
-        { key: 'mqtt', label: <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><ClientIcon kind="mqtt" size={14} /><span>MQTT</span></span> },
+    const protocolItems: { key: ConnType; label: string }[] = [
+        { key: 'ssh', label: 'SSH' },
+        { key: 'docker', label: 'Docker' },
+        { key: 'k8s', label: 'K8s' },
+        { key: 'redis', label: 'Redis' },
+        { key: 'mysql', label: 'MySQL' },
+        { key: 'postgres', label: 'PostgreSQL' },
+        { key: 'mongo', label: 'MongoDB' },
+        { key: 'sqlite', label: 'SQLite' },
+        { key: 'mqtt', label: 'MQTT' },
     ]
 
     const ActiveForm = serverFormComponents[form.type || 'ssh'] || serverFormComponents.ssh
 
     return (
-        <AntdModal
+        <Modal
             open={open}
             closable={false}
             title={
@@ -164,12 +164,19 @@ export default function ServerDialog({
                     <span style={{ lineHeight: '18px' }}>{initial ? t('server:titleEdit') : t('server:titleNew')}</span>
                 </div>
             }
-            onCancel={onClose}
-            width={620}
-            destroyOnHidden
+            onOpenChange={(v) => { if (!v) onClose() }}
+            width="min(820px, 90vw)"
+            styles={{
+                body: {
+                    padding: 0,
+                    height: 'min(560px, 74vh)',
+                    overflow: 'hidden',
+                },
+            }}
+            destroyOnClose
             centered
             footer={
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: 12 }}>
                     <div>
                         {['ssh', 'mongo', 'redis', 'mysql', 'postgres', 'mqtt', 'docker', 'k8s'].includes(form.type || 'ssh') && (
                             <Button onClick={handleTestConnection} loading={busy}>
@@ -177,57 +184,69 @@ export default function ServerDialog({
                             </Button>
                         )}
                     </div>
-                    <Space size={8}>
+                    <Inline gap={8}>
                         <Button onClick={onClose}>{t('common:cancel')}</Button>
                         <Button onClick={() => save(false)} loading={busy}>
                             {t('server:saveOnly')}
                         </Button>
-                        <Button type="primary" onClick={() => save(true)} loading={busy}>
+                        <Button variant="primary" onClick={() => save(true)} loading={busy}>
                             {t('server:saveAndConnect')}
                         </Button>
-                    </Space>
+                    </Inline>
                 </div>
             }
         >
-            <div style={{ marginTop: 12 }}>
-                {error && (
-                    <Alert
-                        type="error"
-                        message={error}
-                        showIcon
-                        closable
-                        onClose={() => setError('')}
-                        style={{ marginBottom: 14 }}
-                    />
-                )}
-                {testResult && (
-                    <Alert
-                        type={testResult.success ? 'success' : 'error'}
-                        message={testResult.message}
-                        showIcon
-                        closable
-                        onClose={() => setTestResult(null)}
-                        style={{ marginBottom: 14 }}
-                    />
-                )}
+            <div className={s.layout}>
+                {/* 左侧竖向协议类型列表 */}
+                <div className={s.protocolNav} role="tablist" aria-orientation="vertical">
+                    {protocolItems.map((item) => {
+                        const active = (form.type || 'ssh') === item.key
+                        return (
+                            <button
+                                key={item.key}
+                                type="button"
+                                role="tab"
+                                aria-selected={active}
+                                className={`${s.protocolItem} ${active ? s.active : ''}`}
+                                onClick={() => switchType(item.key)}
+                            >
+                                <ClientIcon kind={item.key} size={15} />
+                                <span>{item.label}</span>
+                            </button>
+                        )
+                    })}
+                </div>
 
-                {/* 协议类型选择 */}
-                <Tabs
-                    activeKey={form.type}
-                    onChange={(k) => switchType(k as ConnType)}
-                    items={protocolItems}
-                    style={{ marginBottom: 16 }}
-                />
+                {/* 右侧对应协议子表单组件 */}
+                <div className={s.formPane}>
+                    {error && (
+                        <Alert
+                            variant="error"
+                            title={error}
+                            closable
+                            onClose={() => setError('')}
+                            style={{ marginBottom: 14 }}
+                        />
+                    )}
+                    {testResult && (
+                        <Alert
+                            variant={testResult.success ? 'success' : 'error'}
+                            title={testResult.message}
+                            closable
+                            onClose={() => setTestResult(null)}
+                            style={{ marginBottom: 14 }}
+                        />
+                    )}
 
-                {/* 对应协议子表单组件 */}
-                <ActiveForm
-                    form={form}
-                    update={update}
-                    groups={groups}
-                    setError={setError}
-                    setTestResult={setTestResult}
-                />
+                    <ActiveForm
+                        form={form}
+                        update={update}
+                        groups={groups}
+                        setError={setError}
+                        setTestResult={setTestResult}
+                    />
+                </div>
             </div>
-        </AntdModal>
+        </Modal>
     )
 }

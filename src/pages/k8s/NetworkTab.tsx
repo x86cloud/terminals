@@ -1,16 +1,16 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import {
-    Table,
-    Space,
+    DataTable,
+    Inline,
     Tag,
     Button,
     Input,
     Segmented,
-    App,
+    toast,
     Tooltip,
     Popconfirm,
-} from 'antd'
-import type { ColumnsType } from 'antd/es/table'
+    type DataTableColumn,
+} from '@/components/ui'
 import {
     Network,
     Globe,
@@ -78,7 +78,6 @@ spec:
 
 export default function NetworkTab({ serverId, currentNamespace, initialSearchKw, initialSubTab, refreshSignal = 0 }: Props) {
     const { t } = useTranslation(['k8s', 'common'])
-    const { message } = App.useApp()
     const [subTab, setSubTab] = useState<'service' | 'ingress'>(initialSubTab || 'service')
     const [services, setServices] = useState<K8sServiceInfo[]>([])
     const [ingresses, setIngresses] = useState<K8sIngressInfo[]>([])
@@ -127,13 +126,13 @@ export default function NetworkTab({ serverId, currentNamespace, initialSearchKw
             }
         } catch (err: any) {
             if (seq !== reqSeqRef.current) return
-            message.error(t('k8s:network.fetchFail', { error: err.message || String(err) }))
+            toast.error(t('k8s:network.fetchFail', { error: err.message || String(err) }))
         } finally {
             if (seq === reqSeqRef.current) {
                 setLoading(false)
             }
         }
-    }, [serverId, currentNamespace, subTab, message, t])
+    }, [serverId, currentNamespace, subTab, t])
 
     useEffect(() => {
         void fetchData()
@@ -150,7 +149,7 @@ export default function NetworkTab({ serverId, currentNamespace, initialSearchKw
             await API.k8sDeleteService(serverId, record.namespace, record.name)
             fetchData()
         } catch (err: any) {
-            message.error(t('k8s:network.deleteServiceFail', { error: err.message || String(err) }))
+            toast.error(t('k8s:network.deleteServiceFail', { error: err.message || String(err) }))
         }
     }
 
@@ -159,7 +158,7 @@ export default function NetworkTab({ serverId, currentNamespace, initialSearchKw
             await API.k8sDeleteIngress(serverId, record.namespace, record.name)
             fetchData()
         } catch (err: any) {
-            message.error(t('k8s:network.deleteIngressFail', { error: err.message || String(err) }))
+            toast.error(t('k8s:network.deleteIngressFail', { error: err.message || String(err) }))
         }
     }
 
@@ -198,28 +197,28 @@ export default function NetworkTab({ serverId, currentNamespace, initialSearchKw
         )
     })
 
-    const serviceColumns: ColumnsType<K8sServiceInfo> = [
+    const serviceColumns: DataTableColumn<K8sServiceInfo>[] = [
         {
             title: t('k8s:network.colServiceName'),
             dataIndex: 'name',
             key: 'name',
-            render: (name: string, record) => (
-                <Space size={8}>
+            render: (name: string) => (
+                <Inline gap={8}>
                     <Network size={14} color="var(--accent)" />
                     <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--text)' }}>{name}</span>
-                    <Tooltip title={t('k8s:network.copyServiceName')}>
+                    <Tooltip content={t('k8s:network.copyServiceName')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Copy size={11} />}
                             onClick={async () => {
                                 if (await copyText(name)) {
-                                    message.success(t('k8s:network.copiedServiceName'))
+                                    toast.success(t('k8s:network.copiedServiceName'))
                                 }
                             }}
                         />
                     </Tooltip>
-                </Space>
+                </Inline>
             ),
         },
         {
@@ -227,7 +226,7 @@ export default function NetworkTab({ serverId, currentNamespace, initialSearchKw
             dataIndex: 'namespace',
             key: 'namespace',
             width: 140,
-            render: (ns: string) => <Tag color="blue">{ns}</Tag>,
+            render: (ns: string) => <Tag tone="blue">{ns}</Tag>,
         },
         {
             title: t('k8s:network.colType'),
@@ -235,11 +234,11 @@ export default function NetworkTab({ serverId, currentNamespace, initialSearchKw
             key: 'type',
             width: 140,
             render: (type: string) => {
-                let color = 'default'
-                if (type === 'ClusterIP') color = 'processing'
-                if (type === 'NodePort') color = 'warning'
-                if (type === 'LoadBalancer') color = 'success'
-                return <Tag color={color}>{type}</Tag>
+                let tone: 'default' | 'primary' | 'warning' | 'success' = 'default'
+                if (type === 'ClusterIP') tone = 'primary'
+                if (type === 'NodePort') tone = 'warning'
+                if (type === 'LoadBalancer') tone = 'success'
+                return <Tag tone={tone}>{type}</Tag>
             },
         },
         {
@@ -254,13 +253,13 @@ export default function NetworkTab({ serverId, currentNamespace, initialSearchKw
             dataIndex: 'ports',
             key: 'ports',
             render: (ports: string[]) => (
-                <Space size={4} wrap>
+                <Inline gap={4} wrap>
                     {(ports || []).map((p, idx) => (
-                        <Tag key={idx} color="geekblue" style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                        <Tag key={idx} tone="blue" style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
                             {p}
                         </Tag>
                     ))}
-                </Space>
+                </Inline>
             ),
         },
         {
@@ -278,9 +277,9 @@ export default function NetworkTab({ serverId, currentNamespace, initialSearchKw
             width: 170,
             align: 'right',
             render: (_, record) => (
-                <Space size={6}>
+                <Inline gap={6} justify="flex-end">
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<Code size={12} />}
                         onClick={() => openEditYaml('Service', record.namespace, record.name)}
                     >
@@ -289,42 +288,42 @@ export default function NetworkTab({ serverId, currentNamespace, initialSearchKw
                     <Popconfirm
                         title={t('k8s:network.deleteConfirm', { name: record.name })}
                         description={t('k8s:network.deleteDesc', { namespace: record.namespace })}
-                        okText={t('common:confirm')}
+                        confirmText={t('common:confirm')}
                         cancelText={t('common:cancel')}
-                        okButtonProps={{ danger: true }}
+                        danger
                         onConfirm={() => handleDeleteService(record)}
                     >
-                        <Button size="small" danger icon={<Trash2 size={12} />}>
+                        <Button size="sm" variant="danger-ghost" icon={<Trash2 size={12} />}>
                             {t('common:delete')}
                         </Button>
                     </Popconfirm>
-                </Space>
+                </Inline>
             ),
         },
     ]
 
-    const ingressColumns: ColumnsType<K8sIngressInfo> = [
+    const ingressColumns: DataTableColumn<K8sIngressInfo>[] = [
         {
             title: t('k8s:network.colIngressName'),
             dataIndex: 'name',
             key: 'name',
-            render: (name: string, record) => (
-                <Space size={8}>
+            render: (name: string) => (
+                <Inline gap={8}>
                     <Globe size={14} color="var(--accent)" />
                     <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--text)' }}>{name}</span>
-                    <Tooltip title={t('k8s:network.copyIngressName')}>
+                    <Tooltip content={t('k8s:network.copyIngressName')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Copy size={11} />}
                             onClick={async () => {
                                 if (await copyText(name)) {
-                                    message.success(t('k8s:network.copiedIngressName'))
+                                    toast.success(t('k8s:network.copiedIngressName'))
                                 }
                             }}
                         />
                     </Tooltip>
-                </Space>
+                </Inline>
             ),
         },
         {
@@ -332,27 +331,27 @@ export default function NetworkTab({ serverId, currentNamespace, initialSearchKw
             dataIndex: 'namespace',
             key: 'namespace',
             width: 140,
-            render: (ns: string) => <Tag color="blue">{ns}</Tag>,
+            render: (ns: string) => <Tag tone="blue">{ns}</Tag>,
         },
         {
             title: t('k8s:network.colClass'),
             dataIndex: 'ingressClass',
             key: 'ingressClass',
             width: 120,
-            render: (cls: string) => <Tag color="purple">{cls || 'default'}</Tag>,
+            render: (cls: string) => <Tag tone="purple">{cls || 'default'}</Tag>,
         },
         {
             title: t('k8s:network.colHosts'),
             dataIndex: 'hosts',
             key: 'hosts',
             render: (hosts: string[]) => (
-                <Space size={4} wrap>
+                <Inline gap={4} wrap>
                     {(hosts || []).map((h, idx) => (
-                        <Tag key={idx} color="volcano" style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
+                        <Tag key={idx} tone="orange" style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
                             {h}
                         </Tag>
                     ))}
-                </Space>
+                </Inline>
             ),
         },
         {
@@ -384,9 +383,9 @@ export default function NetworkTab({ serverId, currentNamespace, initialSearchKw
             width: 170,
             align: 'right',
             render: (_, record) => (
-                <Space size={6}>
+                <Inline gap={6} justify="flex-end">
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<Code size={12} />}
                         onClick={() => openEditYaml('Ingress', record.namespace, record.name)}
                     >
@@ -395,19 +394,36 @@ export default function NetworkTab({ serverId, currentNamespace, initialSearchKw
                     <Popconfirm
                         title={t('k8s:network.deleteIngressConfirm', { name: record.name })}
                         description={t('k8s:network.deleteIngressDesc', { namespace: record.namespace })}
-                        okText={t('common:confirm')}
+                        confirmText={t('common:confirm')}
                         cancelText={t('common:cancel')}
-                        okButtonProps={{ danger: true }}
+                        danger
                         onConfirm={() => handleDeleteIngress(record)}
                     >
-                        <Button size="small" danger icon={<Trash2 size={12} />}>
+                        <Button size="sm" variant="danger-ghost" icon={<Trash2 size={12} />}>
                             {t('common:delete')}
                         </Button>
                     </Popconfirm>
-                </Space>
+                </Inline>
             ),
         },
     ]
+
+    const paginationConfig = (totalCount: number) => ({
+        current: page,
+        pageSize: pageSize,
+        total: totalCount,
+        showSizeChanger: true,
+        pageSizeOptions: ['10', '20', '50', '100'],
+        showTotal: (total: number) => {
+            const from = total === 0 ? 0 : (page - 1) * pageSize + 1
+            const to = Math.min(page * pageSize, total)
+            return t('common:paginationTotal', { defaultValue: `第 ${from}-${to} 条 / 共 ${total} 条`, from, to, total })
+        },
+        onChange: (p: number, ps: number) => {
+            setPage(p)
+            setPageSize(ps)
+        },
+    })
 
     return (
         <div>
@@ -415,29 +431,21 @@ export default function NetworkTab({ serverId, currentNamespace, initialSearchKw
             <div className={s.toolbar}>
                 <div className={s.toolbarLeft}>
                     <Segmented
-                        size="small"
+                        size="sm"
                         value={subTab}
-                        onChange={(v) => {
-                            setSubTab(v as any)
+                        onValueChange={(v) => {
+                            setSubTab(v as 'service' | 'ingress')
                             setPage(1)
                         }}
                         options={[
                             {
-                                label: (
-                                    <Space size={6}>
-                                        <Network size={13} />
-                                        <span>{t('k8s:network.servicesTab', { count: services.length })}</span>
-                                    </Space>
-                                ),
+                                icon: <Network size={13} />,
+                                label: t('k8s:network.servicesTab', { count: services.length }),
                                 value: 'service',
                             },
                             {
-                                label: (
-                                    <Space size={6}>
-                                        <Globe size={13} />
-                                        <span>{t('k8s:network.ingressTab', { count: ingresses.length })}</span>
-                                    </Space>
-                                ),
+                                icon: <Globe size={13} />,
+                                label: t('k8s:network.ingressTab', { count: ingresses.length }),
                                 value: 'ingress',
                             },
                         ]}
@@ -452,23 +460,23 @@ export default function NetworkTab({ serverId, currentNamespace, initialSearchKw
                             setPage(1)
                         }}
                         style={{ width: 280 }}
-                        size="small"
+                        size="sm"
                         allowClear
                     />
                 </div>
 
                 <div className={s.toolbarRight}>
                     <Button
-                        type="primary"
+                        variant="primary"
                         icon={<Plus size={13} />}
-                        size="small"
+                        size="sm"
                         onClick={() => openCreateYaml(subTab === 'service' ? 'Service' : 'Ingress')}
                     >
                         {`${t('common:create')} ${subTab === 'service' ? 'Service' : 'Ingress'}`}
                     </Button>
                     <Button
                         icon={<RefreshCw size={13} className={loading ? 'animate-spin' : ''} />}
-                        size="small"
+                        size="sm"
                         onClick={fetchData}
                     >
                         {t('common:refresh')}
@@ -478,44 +486,22 @@ export default function NetworkTab({ serverId, currentNamespace, initialSearchKw
 
             {/* 表格 */}
             {subTab === 'service' ? (
-                <Table
+                <DataTable
                     columns={serviceColumns}
                     dataSource={filteredServices}
                     rowKey={(r) => `${r.namespace}/${r.name}`}
                     loading={loading}
-                    size="small"
-                    pagination={{
-                        current: page,
-                        pageSize: pageSize,
-                        total: filteredServices.length,
-                        showSizeChanger: true,
-                        pageSizeOptions: ['10', '20', '50', '100'],
-                        showTotal: (total, range) => t('common:paginationTotal', { defaultValue: `第 ${range[0]}-${range[1]} 条 / 共 ${total} 条`, from: range[0], to: range[1], total }),
-                        onChange: (p, ps) => {
-                            setPage(p)
-                            setPageSize(ps)
-                        },
-                    }}
+                    size="sm"
+                    pagination={paginationConfig(filteredServices.length)}
                 />
             ) : (
-                <Table
+                <DataTable
                     columns={ingressColumns}
                     dataSource={filteredIngresses}
                     rowKey={(r) => `${r.namespace}/${r.name}`}
                     loading={loading}
-                    size="small"
-                    pagination={{
-                        current: page,
-                        pageSize: pageSize,
-                        total: filteredIngresses.length,
-                        showSizeChanger: true,
-                        pageSizeOptions: ['10', '20', '50', '100'],
-                        showTotal: (total, range) => t('common:paginationTotal', { defaultValue: `第 ${range[0]}-${range[1]} 条 / 共 ${total} 条`, from: range[0], to: range[1], total }),
-                        onChange: (p, ps) => {
-                            setPage(p)
-                            setPageSize(ps)
-                        },
-                    }}
+                    size="sm"
+                    pagination={paginationConfig(filteredIngresses.length)}
                 />
             )}
 

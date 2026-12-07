@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { Modal, Form, Input, Select } from 'antd'
+import { Button, Form, FormItem, Input, Modal, Select, useForm } from '@/components/ui'
 import { FileCode } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { getFolderOptions } from './apiTypes'
@@ -25,7 +25,7 @@ export default function SaveApiModal({ state }: Props) {
         currentApiId,
     } = state
 
-    const [form] = Form.useForm()
+    const form = useForm()
     const folderOptions = useMemo(() => getFolderOptions(apiTree), [apiTree])
     const prevOpenRef = useRef(false)
 
@@ -67,23 +67,30 @@ export default function SaveApiModal({ state }: Props) {
                 </div>
             }
             open={saveModalOpen}
-            onOk={handleOk}
-            onCancel={() => setSaveModalOpen(false)}
-            okText={t('common:save', { defaultValue: '保存' })}
-            cancelText={t('common:cancel', { defaultValue: '取消' })}
-            destroyOnHidden
+            onOpenChange={(open) => { if (!open) setSaveModalOpen(false) }}
+            destroyOnClose
             width={480}
+            footer={
+                <>
+                    <Button onClick={() => setSaveModalOpen(false)}>
+                        {t('common:cancel', { defaultValue: '取消' })}
+                    </Button>
+                    <Button variant="primary" onClick={() => void handleOk()}>
+                        {t('common:save', { defaultValue: '保存' })}
+                    </Button>
+                </>
+            }
         >
             <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
-                <Form.Item
+                <FormItem
                     label={t('api:saveModal.apiName', { defaultValue: '接口名称' })}
                     name="name"
                     rules={[{ required: true, message: t('api:saveModal.apiNameRequired', { defaultValue: '请输入接口名称' }) }]}
                 >
                     <Input style={{ height: 34 }} placeholder={t('api:saveModal.apiNamePlaceholder', { defaultValue: '例如: 获取用户信息' })} autoFocus spellCheck={false} />
-                </Form.Item>
+                </FormItem>
 
-                <Form.Item label={t('api:saveModal.belongFolder', { defaultValue: '归属分组' })} name="folderId">
+                <FormItem label={t('api:saveModal.belongFolder', { defaultValue: '归属分组' })} name="folderId">
                     <Select
                         style={{ height: 34 }}
                         placeholder={t('api:saveModal.selectFolderPlaceholder', { defaultValue: '选择分组 (可选，默认根目录)' })}
@@ -93,7 +100,7 @@ export default function SaveApiModal({ state }: Props) {
                             ...folderOptions,
                         ]}
                     />
-                </Form.Item>
+                </FormItem>
             </Form>
         </Modal>
     )

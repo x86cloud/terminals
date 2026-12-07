@@ -1,0 +1,71 @@
+@import (reference) '../../styles/variables.less';
+
+.tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 7px;
+    border-radius: @radius-xs;
+    font-size: 11.5px;
+    line-height: 18px;
+    font-weight: 500;
+    border: 1px solid @border;
+    background: @bg-2;
+    color: @text;
+    white-space: nowrap;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.primary {
+    background: @accent-soft;
+    border-color: color-mix(in srgb, @accent 35%, transparent);
+    color: @accent;
+}
+
+.success {
+    background: @ok-bg;
+    border-color: color-mix(in srgb, @ok 35%, transparent);
+    color: @ok;
+}
+
+.warning {
+    background: @warn-bg;
+    border-color: color-mix(in srgb, @warn 35%, transparent);
+    color: @warn;
+}
+
+.danger {
+    background: @danger-bg;
+    border-color: color-mix(in srgb, @danger 35%, transparent);
+    color: @danger;
+}
+
+.purple {
+    background: rgba(168, 85, 247, 0.12);
+    border-color: rgba(168, 85, 247, 0.35);
+    color: #a855f7;
+}
+
+.cyan {
+    background: rgba(6, 182, 212, 0.12);
+    border-color: rgba(6, 182, 212, 0.35);
+    color: #06b6d4;
+}
+
+.closeBtn {
+    display: inline-flex;
+    align-items: center;
+    border: none;
+    background: transparent;
+    color: inherit;
+    opacity: 0.7;
+    cursor: pointer;
+    padding: 0;
+    margin-left: 2px;
+
+    &:hover {
+        opacity: 1;
+    }
+}

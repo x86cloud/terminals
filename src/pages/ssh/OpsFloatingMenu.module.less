@@ -3,10 +3,8 @@
 .fabWrap {
     position: absolute;
     z-index: 40;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
+    width: 44px;
+    height: 44px;
     transition: right 0.28s cubic-bezier(0.16, 1, 0.3, 1);
 
     &.dragging {
@@ -14,19 +12,22 @@
     }
 }
 
-.bubbleMenu {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
+.fanSlot {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 38px;
+    height: 38px;
+    margin-left: -19px;
+    margin-top: -19px;
     opacity: 0;
-    transform: translateY(8px) scale(0.92);
     pointer-events: none;
-    transition: opacity 0.18s ease, transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    transition:
+        transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+        opacity 0.18s ease;
 
     &.open {
         opacity: 1;
-        transform: translateY(0) scale(1);
         pointer-events: auto;
     }
 }
@@ -66,8 +67,6 @@
     justify-content: center;
     cursor: grab;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
     user-select: none;
     -webkit-user-select: none;
     transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;

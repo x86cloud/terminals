@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { message } from 'antd'
+import { toast } from '@/components/ui'
 import { API, subscribe } from '@/api'
 import { useSession } from '@/contexts/SessionContext'
 import type { AgentEventEnvelope, SubAgentInfo } from '@/types'
@@ -110,7 +110,7 @@ export function useSubAgents(active = true) {
             const next = await API.agentSetSubagentEnabled(agentId, enabled)
             setSubagents(next || [])
         } catch (err) {
-            message.error(typeof err === 'string' ? err : err instanceof Error ? err.message : String(err))
+            toast.error(typeof err === 'string' ? err : err instanceof Error ? err.message : String(err))
         }
     }, [])
 

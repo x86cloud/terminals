@@ -1,6 +1,5 @@
 import React, { useRef, useEffect, useState, useMemo } from 'react'
-import { Dropdown, Button, Tooltip } from 'antd'
-import type { MenuProps } from 'antd'
+import { Dropdown, Button, Tooltip, type DropdownItem } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { X, ChevronDown, Check, ExternalLink } from 'lucide-react'
 import s from './TabBar.module.less'
@@ -156,14 +155,14 @@ export default function TabBar({
     }
 
     // 构建右键上下文菜单
-    const getContextMenuItems = (item: TabItem, index: number): MenuProps['items'] => {
+    const getContextMenuItems = (item: TabItem, index: number): DropdownItem[] => {
         const isClosable = item.closable !== false
         const isDetachable = !!onDetach && item.detachable === true
         const hasLeftClosable = items.slice(0, index).some((i) => i.closable !== false)
         const hasRightClosable = items.slice(index + 1).some((i) => i.closable !== false)
         const hasAnyClosable = items.some((i) => i.closable !== false)
 
-        const menuList: MenuProps['items'] = []
+        const menuList: DropdownItem[] = []
         if (isDetachable) {
             menuList.push(
                 {
@@ -173,7 +172,8 @@ export default function TabBar({
                     onClick: () => onDetach?.(item.key),
                 },
                 {
-                    type: 'divider',
+                    key: 'detach-div',
+                    divider: true,
                 }
             )
         }
@@ -289,7 +289,7 @@ export default function TabBar({
     }
 
     // 构建右侧下拉溢出菜单
-    const overflowMenuItems: MenuProps['items'] = useMemo(() => {
+    const overflowMenuItems: DropdownItem[] = useMemo(() => {
         return items.map((item) => {
             const isActive = item.key === activeKey
             const isClosable = item.closable !== false
@@ -309,8 +309,8 @@ export default function TabBar({
                             {isActive && <Check size={13} style={{ color: 'var(--accent)' }} />}
                             {isClosable && (
                                 <Button
-                                    type="text"
-                                    size="small"
+                                    variant="ghost"
+                                    size="sm"
                                     className={s.tabCloseBtn}
                                     icon={<X size={10} />}
                                     onClick={(e) => {
@@ -338,8 +338,8 @@ export default function TabBar({
                     return (
                         <Dropdown
                             key={item.key}
-                            menu={{ items: getContextMenuItems(item, index) }}
-                            trigger={['contextMenu']}
+                            items={getContextMenuItems(item, index)}
+                            trigger="contextMenu"
                         >
                             <div
                                 ref={(el) => { tabRefs.current[item.key] = el }}
@@ -362,8 +362,8 @@ export default function TabBar({
                                 <span className={s.tabTitle}>{item.label}</span>
                                 {item.extra}
                                 {isClosable && <Button
-                                    size="small"
-                                    type="text"
+                                    size="sm"
+                                    variant="ghost"
                                     className={s.tabCloseBtn}
                                     icon={<X size={11} />}
                                     onClick={(e) => {
@@ -382,14 +382,14 @@ export default function TabBar({
                 <div className={s.actionArea}>
                     {hasOverflow && (
                         <Dropdown
-                            menu={{ items: overflowMenuItems }}
-                            trigger={['click']}
-                            placement="bottomRight"
+                            items={overflowMenuItems}
+                            trigger="click"
+                            placement="bottom-end"
                         >
-                            <Tooltip title={t('viewAllTabs', '查看全部标签页')}>
+                            <Tooltip content={t('viewAllTabs', '查看全部标签页')}>
                                 <Button
-                                    size="small"
-                                    type="text"
+                                    size="sm"
+                                    variant="ghost"
                                     className={s.moreBtn}
                                     icon={<ChevronDown size={14} />}
                                 />

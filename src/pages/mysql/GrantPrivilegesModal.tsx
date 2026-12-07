@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react'
-import { Modal, Form, Select, Segmented, Checkbox, Switch, Button, Tag, Space, Alert, Divider } from 'antd'
+import { Modal, Form, useForm, Select, Segmented, Checkbox, Switch, Button, Tag, Inline, Alert, Divider } from '@/components/ui'
 import { Shield, Eye, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
@@ -48,7 +48,7 @@ export const GrantPrivilegesModal: React.FC<Props> = ({
     onSuccess,
 }) => {
     const { t } = useTranslation(['db', 'common'])
-    const [form] = Form.useForm()
+    const form = useForm()
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
 
@@ -214,26 +214,26 @@ export const GrantPrivilegesModal: React.FC<Props> = ({
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <Shield size={18} color="var(--accent)" />
                     <span style={{ fontWeight: 600 }}>{t('db:mysql.grantModal.title')}</span>
-                    <Tag color="processing" style={{ margin: 0, fontFamily: 'var(--font-mono)' }}>
+                    <Tag tone="primary" style={{ margin: 0, fontFamily: 'var(--font-mono)' }}>
                         {user}@{host}
                     </Tag>
                 </div>
             }
             open={open}
-            onCancel={onClose}
-            onOk={handleOk}
-            confirmLoading={busy}
-            okText={t('db:mysql.grantModal.ok')}
-            cancelText={t('common:cancel')}
+            onOpenChange={(v) => { if (!v && !busy) onClose() }}
             width={680}
-            destroyOnHidden
+            footer={
+                <Inline gap={8} justify="end">
+                    <Button onClick={onClose} disabled={busy}>{t('common:cancel')}</Button>
+                    <Button variant="primary" loading={busy} onClick={handleOk}>{t('db:mysql.grantModal.ok')}</Button>
+                </Inline>
+            }
         >
             {error && (
                 <Alert
-                    type="error"
-                    message={t('db:mysql.grantModal.fail')}
+                    variant="error"
+                    title={t('db:mysql.grantModal.fail')}
                     description={error}
-                    showIcon
                     style={{ marginBottom: 16 }}
                 />
             )}
@@ -244,17 +244,18 @@ export const GrantPrivilegesModal: React.FC<Props> = ({
                     <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
                         <span>{t('db:mysql.grantModal.scopeTitle')}</span>
                     </div>
-                    <Segmented
-                        block
-                        value={scope}
-                        onChange={(v) => setScope(v as any)}
-                        options={[
-                            { label: t('db:mysql.grantModal.scopeGlobal'), value: 'global' },
-                            { label: t('db:mysql.grantModal.scopeDb'), value: 'database' },
-                            { label: t('db:mysql.grantModal.scopeTable'), value: 'table' },
-                        ]}
-                        style={{ marginBottom: 12 }}
-                    />
+                    <div style={{ marginBottom: 12 }}>
+                        <Segmented
+                            block
+                            value={scope}
+                            onValueChange={(v) => setScope(v as any)}
+                            options={[
+                                { label: t('db:mysql.grantModal.scopeGlobal'), value: 'global' },
+                                { label: t('db:mysql.grantModal.scopeDb'), value: 'database' },
+                                { label: t('db:mysql.grantModal.scopeTable'), value: 'table' },
+                            ]}
+                        />
+                    </div>
 
                     {scope !== 'global' && (
                         <div style={{ display: 'grid', gridTemplateColumns: scope === 'table' ? '1fr 1fr' : '1fr', gap: 12 }}>
@@ -263,13 +264,13 @@ export const GrantPrivilegesModal: React.FC<Props> = ({
                                 <Select
                                     style={{ width: '100%' }}
                                     value={selectedDb}
-                                    onChange={(v) => {
+                                    onValueChange={(v) => {
                                         setSelectedDb(v)
                                         setSelectedTable('')
                                     }}
                                     options={databases.map((d) => ({ label: d, value: d }))}
                                     placeholder={t('db:mysql.grantModal.selectDbPlaceholder')}
-                                    showSearch
+                                    searchable
                                 />
                             </div>
                             {scope === 'table' && (
@@ -278,11 +279,11 @@ export const GrantPrivilegesModal: React.FC<Props> = ({
                                     <Select
                                         style={{ width: '100%' }}
                                         value={selectedTable}
-                                        onChange={(v) => setSelectedTable(v)}
+                                        onValueChange={(v) => setSelectedTable(v)}
                                         options={tables.map((t) => ({ label: t, value: t }))}
                                         placeholder={t('db:mysql.grantModal.selectTablePlaceholder')}
-                                        loading={loadingTables}
-                                        showSearch
+                                        disabled={loadingTables}
+                                        searchable
                                     />
                                 </div>
                             )}
@@ -298,29 +299,29 @@ export const GrantPrivilegesModal: React.FC<Props> = ({
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
                         <Button
-                            size="middle"
+                            size="md"
                             onClick={() => applyPreset('readonly')}
                             style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, height: 34, fontSize: 12.5 }}
                         >
                             {t('db:mysql.grantModal.presetReadonly')}
                         </Button>
                         <Button
-                            size="middle"
+                            size="md"
                             onClick={() => applyPreset('readwrite')}
                             style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, height: 34, fontSize: 12.5 }}
                         >
                             {t('db:mysql.grantModal.presetReadwrite')}
                         </Button>
                         <Button
-                            size="middle"
+                            size="md"
                             onClick={() => applyPreset('structure')}
                             style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, height: 34, fontSize: 12.5 }}
                         >
                             {t('db:mysql.grantModal.presetStructure')}
                         </Button>
                         <Button
-                            size="middle"
-                            danger
+                            size="md"
+                            variant="danger"
                             onClick={() => applyPreset('all')}
                             style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, height: 34, fontSize: 12.5 }}
                         >
@@ -337,10 +338,10 @@ export const GrantPrivilegesModal: React.FC<Props> = ({
                             <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text)' }}>
                                 {t('db:mysql.grantModal.categoryDml')}
                             </span>
-                            <Space size={4}>
-                                <Button size="small" type="link" style={{ padding: 0, fontSize: 11 }} onClick={() => selectCategory(DML_PRIVS, true)}>{t('db:mysql.grantModal.selectAll')}</Button>
-                                <Button size="small" type="link" style={{ padding: 0, fontSize: 11, color: 'var(--text-dim)' }} onClick={() => selectCategory(DML_PRIVS, false)}>{t('db:mysql.grantModal.deselect')}</Button>
-                            </Space>
+                            <Inline gap={4}>
+                                <Button size="sm" variant="link" style={{ padding: 0, fontSize: 11 }} onClick={() => selectCategory(DML_PRIVS, true)}>{t('db:mysql.grantModal.selectAll')}</Button>
+                                <Button size="sm" variant="link" style={{ padding: 0, fontSize: 11, color: 'var(--text-dim)' }} onClick={() => selectCategory(DML_PRIVS, false)}>{t('db:mysql.grantModal.deselect')}</Button>
+                            </Inline>
                         </div>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px 12px' }}>
                             {DML_PRIVS.map((p) => (
@@ -348,7 +349,7 @@ export const GrantPrivilegesModal: React.FC<Props> = ({
                                     key={p}
                                     checked={checkedPrivs.includes('ALL PRIVILEGES') || checkedPrivs.includes(p)}
                                     disabled={checkedPrivs.includes('ALL PRIVILEGES')}
-                                    onChange={() => togglePriv(p)}
+                                    onCheckedChange={() => togglePriv(p)}
                                     style={{ fontSize: 12 }}
                                 >
                                     {p}
@@ -365,10 +366,10 @@ export const GrantPrivilegesModal: React.FC<Props> = ({
                             <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text)' }}>
                                 {t('db:mysql.grantModal.categoryDdl')}
                             </span>
-                            <Space size={4}>
-                                <Button size="small" type="link" style={{ padding: 0, fontSize: 11 }} onClick={() => selectCategory(DDL_PRIVS, true)}>{t('db:mysql.grantModal.selectAll')}</Button>
-                                <Button size="small" type="link" style={{ padding: 0, fontSize: 11, color: 'var(--text-dim)' }} onClick={() => selectCategory(DDL_PRIVS, false)}>{t('db:mysql.grantModal.deselect')}</Button>
-                            </Space>
+                            <Inline gap={4}>
+                                <Button size="sm" variant="link" style={{ padding: 0, fontSize: 11 }} onClick={() => selectCategory(DDL_PRIVS, true)}>{t('db:mysql.grantModal.selectAll')}</Button>
+                                <Button size="sm" variant="link" style={{ padding: 0, fontSize: 11, color: 'var(--text-dim)' }} onClick={() => selectCategory(DDL_PRIVS, false)}>{t('db:mysql.grantModal.deselect')}</Button>
+                            </Inline>
                         </div>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px 12px' }}>
                             {DDL_PRIVS.map((p) => (
@@ -376,7 +377,7 @@ export const GrantPrivilegesModal: React.FC<Props> = ({
                                     key={p}
                                     checked={checkedPrivs.includes('ALL PRIVILEGES') || checkedPrivs.includes(p)}
                                     disabled={checkedPrivs.includes('ALL PRIVILEGES')}
-                                    onChange={() => togglePriv(p)}
+                                    onCheckedChange={() => togglePriv(p)}
                                     style={{ fontSize: 12 }}
                                 >
                                     {p}
@@ -399,7 +400,7 @@ export const GrantPrivilegesModal: React.FC<Props> = ({
                                         <Checkbox
                                             key={p}
                                             checked={checkedPrivs.includes(p)}
-                                            onChange={() => togglePriv(p)}
+                                            onCheckedChange={() => togglePriv(p)}
                                             style={{ fontSize: 12 }}
                                         >
                                             {p}
@@ -417,7 +418,7 @@ export const GrantPrivilegesModal: React.FC<Props> = ({
                         <div style={{ fontSize: 13, fontWeight: 500 }}>{t('db:mysql.grantModal.withGrantOption')}</div>
                         <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>{t('db:mysql.grantModal.withGrantOptionDesc')}</div>
                     </div>
-                    <Switch size="small" checked={withGrantOption} onChange={setWithGrantOption} />
+                    <Switch size="sm" checked={withGrantOption} onCheckedChange={setWithGrantOption} />
                 </div>
 
                 {/* 5. SQL 实时预览 */}

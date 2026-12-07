@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Tooltip, Segmented, Space, Table, Tree, App } from 'antd'
+import { Button, Tooltip, Segmented, Inline, DataTable, toast } from '@/components/ui'
 import {
     Play,
     Plus,
@@ -33,9 +33,24 @@ export interface DbSqlEditorProps {
     initialSql?: string
 }
 
+function PlanTreeNodes({ nodes, depth = 0 }: { nodes: any[]; depth?: number }) {
+    if (!nodes || nodes.length === 0) return null
+    return (
+        <div style={{ paddingLeft: depth > 0 ? 18 : 0, borderLeft: depth > 0 ? '1px dashed var(--border)' : undefined, marginLeft: depth > 0 ? 8 : 0 }}>
+            {nodes.map((node, i) => (
+                <div key={node.key || i} style={{ marginTop: 4 }}>
+                    <div>{node.title}</div>
+                    {node.children && node.children.length > 0 && (
+                        <PlanTreeNodes nodes={node.children} depth={depth + 1} />
+                    )}
+                </div>
+            ))}
+        </div>
+    )
+}
+
 export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const { dialect, placeholder, defaultSql } = adapter
 
     const [tabs, setTabs] = useState<QueryTab[]>([
@@ -118,7 +133,7 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
     const handleRunSql = async () => {
         const sqlText = activeTab.sql.trim()
         if (!sqlText) {
-            message.warning(t('db:sql.inputSqlPlaceholder'))
+            toast.warning(t('db:sql.inputSqlPlaceholder'))
             return
         }
 
@@ -134,7 +149,7 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
                 resultMode: 'table',
             })
             if (res.error) {
-                message.error(t('db:sql.execError', { error: res.error }))
+                toast.error(t('db:sql.execError', { error: res.error }))
             }
         } catch (e: any) {
             const durationMs = Math.round(performance.now() - t0)
@@ -145,7 +160,7 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
                 error: errStr,
                 resultMode: 'table',
             })
-            message.error(t('db:sql.execFail', { error: errStr }))
+            toast.error(t('db:sql.execFail', { error: errStr }))
         } finally {
             setRunning(false)
         }
@@ -155,12 +170,12 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
     const handleExplain = async () => {
         const sqlText = activeTab.sql.trim()
         if (!sqlText) {
-            message.warning(t('db:sql.inputExplainPlaceholder'))
+            toast.warning(t('db:sql.inputExplainPlaceholder'))
             return
         }
 
         if (!adapter.explainSql) {
-            message.info(t('db:sql.noExplainSupport'))
+            toast.info(t('db:sql.noExplainSupport'))
             return
         }
 
@@ -172,7 +187,7 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
                 resultMode: 'explain',
             })
         } catch (e: any) {
-            message.error(t('db:sql.explainFail', { error: e.message || e }))
+            toast.error(t('db:sql.explainFail', { error: e.message || e }))
         } finally {
             setRunning(false)
         }
@@ -181,7 +196,7 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
     // 导出 CSV
     const handleExportCsv = () => {
         if (!activeTab.result?.rows?.length) {
-            message.info(t('db:sql.noResultToExport'))
+            toast.info(t('db:sql.noResultToExport'))
             return
         }
         const cols = activeTab.result.columns || []
@@ -192,7 +207,7 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
             ),
         ].join('\n')
         void copyText(csv).then((ok) => {
-            if (ok) message.success(t('db:sql.copiedCsv'))
+            if (ok) toast.success(t('db:sql.copiedCsv'))
         })
     }
 
@@ -215,10 +230,10 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
                 size="small"
                 className={s.tabBar}
                 extraRight={
-                    <Tooltip title={t('db:sql.newQueryTooltip')}>
+                    <Tooltip content={t('db:sql.newQueryTooltip')}>
                         <Button
-                            type="text"
-                            size="small"
+                            variant="ghost"
+                            size="sm"
                             style={{
                                 width: 26,
                                 height: 26,
@@ -251,9 +266,9 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
 
             {/* 快捷操作栏 */}
             <div className={s.runBar}>
-                <Space size={8}>
+                <Inline gap={8}>
                     <Button
-                        type="primary"
+                        variant="primary"
                         icon={<Play size={14} />}
                         loading={running}
                         onClick={handleRunSql}
@@ -269,13 +284,13 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
                             {t('db:sql.explainBtn')}
                         </Button>
                     )}
-                </Space>
+                </Inline>
 
                 {activeTab.result && (
                     <Segmented
-                        size="small"
+                        size="sm"
                         value={activeTab.resultMode}
-                        onChange={(v) => updateActiveTab({ resultMode: v as any })}
+                        onValueChange={(v) => updateActiveTab({ resultMode: v as any })}
                         options={[
                             {
                                 label: t('db:sql.resultModeTable', { count: activeTab.result.rows?.length ?? 0 }),
@@ -308,26 +323,26 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
                 {activeTab.resultMode === 'table' && activeTab.result && (
                     <>
                         <div className={s.resultHead}>
-                            <Space size={12}>
+                            <Inline gap={12}>
                                 <span className={s.metaTag}>
                                     <Clock size={12} /> {t('db:sql.duration', { ms: activeTab.durationMs || 0 })}
                                 </span>
                                 <span className={s.metaTag}>
                                     <Zap size={12} /> {t('db:sql.returns', { count: activeTab.result.rows?.length ?? activeTab.result.affected ?? 0 })}
                                 </span>
-                            </Space>
+                            </Inline>
 
-                            <Button size="small" icon={<Download size={13} />} onClick={handleExportCsv}>
+                            <Button size="sm" icon={<Download size={13} />} onClick={handleExportCsv}>
                                 {t('db:sql.exportCsv')}
                             </Button>
                         </div>
 
                         <div className={s.tableWrap}>
-                            <Table
-                                size="small"
+                            <DataTable<Record<string, any>>
+                                size="sm"
                                 pagination={{ pageSize: 50, showSizeChanger: true }}
-                                dataSource={activeTab.result.rows || []}
-                                rowKey={(_, idx) => idx!}
+                                dataSource={(activeTab.result.rows || []).map((r, idx) => ({ ...r, __dtKey: idx }))}
+                                rowKey="__dtKey"
                                 scroll={{ x: 'max-content', y: 'calc(100vh - 420px)' }}
                                 columns={(activeTab.result.columns || []).map((col) => ({
                                     title: col,
@@ -358,13 +373,13 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
                 {activeTab.resultMode === 'explain' && activeTab.explainResult && (
                     <div className={s.explainTreeWrap}>
                         {planTreeData.length > 0 ? (
-                            <Tree defaultExpandAll showLine treeData={planTreeData} />
+                            <PlanTreeNodes nodes={planTreeData} />
                         ) : activeTab.explainResult.tableResult ? (
-                            <Table
-                                size="small"
+                            <DataTable<Record<string, any>>
+                                size="sm"
                                 pagination={false}
-                                dataSource={activeTab.explainResult.tableResult.rows}
-                                rowKey={(_, idx) => idx!}
+                                dataSource={activeTab.explainResult.tableResult.rows.map((r: any, idx: number) => ({ ...r, __dtKey: idx }))}
+                                rowKey="__dtKey"
                                 columns={activeTab.explainResult.tableResult.columns.map(
                                     (col: string) => ({
                                         title: col,

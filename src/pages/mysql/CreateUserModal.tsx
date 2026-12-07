@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react'
-import { Modal, Form, Input, Select, Switch, Segmented, Space, Button, Alert } from 'antd'
+import { Modal, Form, FormItem, useForm, Input, PasswordInput, Select, Switch, Segmented, Inline, Button, Alert } from '@/components/ui'
 import { KeyRound, Shield, Dices, Eye } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
@@ -14,7 +14,7 @@ interface Props {
 
 export const CreateUserModal: React.FC<Props> = ({ open, sessionId, onClose, onSuccess }) => {
     const { t } = useTranslation(['db', 'common'])
-    const [form] = Form.useForm()
+    const form = useForm()
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
 
@@ -120,20 +120,20 @@ export const CreateUserModal: React.FC<Props> = ({ open, sessionId, onClose, onS
                 </div>
             }
             open={open}
-            onCancel={onClose}
-            onOk={handleOk}
-            confirmLoading={busy}
-            okText={t('db:mysql.createUser.ok')}
-            cancelText={t('common:cancel')}
+            onOpenChange={(v) => { if (!v && !busy) onClose() }}
             width={580}
-            destroyOnHidden
+            footer={
+                <Inline gap={8} justify="end">
+                    <Button onClick={onClose} disabled={busy}>{t('common:cancel')}</Button>
+                    <Button variant="primary" loading={busy} onClick={handleOk}>{t('db:mysql.createUser.ok')}</Button>
+                </Inline>
+            }
         >
             {error && (
                 <Alert
-                    type="error"
-                    message={t('db:mysql.createUser.fail')}
+                    variant="error"
+                    title={t('db:mysql.createUser.fail')}
                     description={error}
-                    showIcon
                     style={{ marginBottom: 16 }}
                 />
             )}
@@ -142,16 +142,9 @@ export const CreateUserModal: React.FC<Props> = ({ open, sessionId, onClose, onS
                 form={form}
                 layout="vertical"
                 initialValues={{ host: '%', locked: false, initialPriv: 'none' }}
-                onValuesChange={(_, all) => {
-                    if (all.user !== undefined) setUser(all.user)
-                    if (all.host !== undefined) setHost(all.host)
-                    if (all.password !== undefined) setPassword(all.password)
-                    if (all.locked !== undefined) setLocked(all.locked)
-                    if (all.initialPriv !== undefined) setInitialPriv(all.initialPriv)
-                }}
             >
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 16px' }}>
-                    <Form.Item
+                    <FormItem
                         name="user"
                         label={t('db:mysql.createUser.username')}
                         rules={[
@@ -159,52 +152,71 @@ export const CreateUserModal: React.FC<Props> = ({ open, sessionId, onClose, onS
                             { pattern: /^[a-zA-Z0-9_.-]+$/, message: t('db:mysql.createUser.usernamePattern') },
                         ]}
                     >
-                        <Input placeholder={t('db:mysql.createUser.usernamePlaceholder')} autoFocus />
-                    </Form.Item>
+                        <Input
+                            placeholder={t('db:mysql.createUser.usernamePlaceholder')}
+                            onValueChange={(v) => setUser(v)}
+                            autoFocus
+                        />
+                    </FormItem>
 
-                    <Form.Item
+                    <FormItem
                         name="host"
                         label={t('db:mysql.createUser.host')}
                         rules={[{ required: true, message: t('db:mysql.createUser.hostRequired') }]}
                     >
                         <Select
                             options={hostPresets}
-                            showSearch
+                            searchable
                             allowClear={false}
                             placeholder={t('db:mysql.createUser.hostPlaceholder')}
+                            onValueChange={(v) => setHost(v)}
                         />
-                    </Form.Item>
+                    </FormItem>
                 </div>
 
-                <Form.Item label={t('db:mysql.createUser.password')} style={{ marginBottom: 12 }}>
-                    <Space.Compact style={{ width: '100%' }}>
-                        <Form.Item name="password" noStyle>
-                            <Input.Password
+                <FormItem
+                    name="password"
+                    label={t('db:mysql.createUser.password')}
+                    style={{ marginBottom: 12 }}
+                >
+                    <Inline gap={6} style={{ width: '100%' }}>
+                        <div style={{ flex: 1 }}>
+                            <PasswordInput
                                 prefix={<KeyRound size={14} color="var(--text-dim)" />}
                                 placeholder={t('db:mysql.createUser.passwordPlaceholder')}
+                                value={password}
+                                onValueChange={(v) => {
+                                    setPassword(v)
+                                    form.setFieldValue('password', v)
+                                }}
                             />
-                        </Form.Item>
+                        </div>
                         <Button icon={<Dices size={14} />} onClick={generateRandomPassword} title={t('db:mysql.createUser.randomGenTitle')}>
                             {t('db:mysql.createUser.randomGen')}
                         </Button>
-                    </Space.Compact>
-                </Form.Item>
+                    </Inline>
+                </FormItem>
 
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, padding: '8px 12px', background: 'var(--bg-2)', borderRadius: 6 }}>
                     <div>
                         <div style={{ fontSize: 13, fontWeight: 500 }}>{t('db:mysql.createUser.lockAccount')}</div>
                         <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>{t('db:mysql.createUser.lockAccountDesc')}</div>
                     </div>
-                    <Form.Item name="locked" valuePropName="checked" noStyle>
-                        <Switch size="small" />
-                    </Form.Item>
+                    <Switch
+                        size="sm"
+                        checked={locked}
+                        onCheckedChange={(v) => {
+                            setLocked(v)
+                            form.setFieldValue('locked', v)
+                        }}
+                    />
                 </div>
 
-                <Form.Item name="initialPriv" label={t('db:mysql.createUser.initialPriv')}>
+                <FormItem name="initialPriv" label={t('db:mysql.createUser.initialPriv')}>
                     <Segmented
                         block
                         value={initialPriv}
-                        onChange={(v) => {
+                        onValueChange={(v) => {
                             setInitialPriv(v as any)
                             form.setFieldsValue({ initialPriv: v })
                         }}
@@ -215,7 +227,7 @@ export const CreateUserModal: React.FC<Props> = ({ open, sessionId, onClose, onS
                             { label: t('db:mysql.createUser.privAll'), value: 'all' },
                         ]}
                     />
-                </Form.Item>
+                </FormItem>
 
                 <div style={{ marginTop: 8 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-dim)', marginBottom: 4 }}>

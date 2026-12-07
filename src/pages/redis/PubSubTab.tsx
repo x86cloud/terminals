@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Input, Button, Tag } from 'antd'
+import { Input, Button, Tag } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { subscribe } from '@/api'
 import { RedisPubsubMessage } from '@/types'
@@ -71,32 +71,32 @@ export default function PubSubTab({
         <div className={ps.panel} style={{ display: visible ? undefined : 'none' }}>
             <div className={ps.row} style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
                 <Input
-                    size="small"
+                    size="sm"
                     style={{ maxWidth: 220 }}
                     placeholder={t('pubsub.channelPlaceholder', '频道名称 (Channel)')}
                     value={psChannel}
                     onChange={(e) => setPsChannel(e.target.value)}
                 />
-                <Button size="small" type="primary" onClick={doSubscribe}>{t('pubsub.subscribe', '订阅')}</Button>
+                <Button size="sm" variant="primary" onClick={doSubscribe}>{t('pubsub.subscribe', '订阅')}</Button>
                 <Input
-                    size="small"
+                    size="sm"
                     style={{ maxWidth: 280 }}
                     placeholder={t('pubsub.payloadPlaceholder', '消息内容 (Payload)')}
                     value={psPayload}
                     onChange={(e) => setPsPayload(e.target.value)}
                     onPressEnter={doPublish}
                 />
-                <Button size="small" onClick={doPublish}>{t('pubsub.publish', '发布')}</Button>
+                <Button size="sm" onClick={doPublish}>{t('pubsub.publish', '发布')}</Button>
             </div>
             <div className={ps.row} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                 <Input
-                    size="small"
+                    size="sm"
                     style={{ maxWidth: 260 }}
                     placeholder={t('pubsub.patternPlaceholder', '模式 (如 news.*)')}
                     value={psPattern}
                     onChange={(e) => setPsPattern(e.target.value)}
                 />
-                <Button size="small" onClick={doPSubscribe}>{t('pubsub.psubscribe', '模式订阅')}</Button>
+                <Button size="sm" onClick={doPSubscribe}>{t('pubsub.psubscribe', '模式订阅')}</Button>
             </div>
             <div className={ps.subs} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{t('pubsub.currentSubs', '当前订阅:')}</span>
@@ -104,7 +104,7 @@ export default function PubSubTab({
                     <Tag
                         key={s}
                         closable
-                        color="processing"
+                        tone="primary"
                         onClose={(e) => {
                             e.preventDefault()
                             void doUnsub(s)

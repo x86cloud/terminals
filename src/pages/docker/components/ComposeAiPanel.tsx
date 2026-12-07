@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Select, Tag, App } from 'antd'
+import { Select, Tag, toast } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
 import type {
@@ -34,7 +34,6 @@ export default function ComposeAiPanel({
     onClose,
 }: Props) {
     const { t } = useTranslation(['docker', 'common'])
-    const { message } = App.useApp()
 
     const [images, setImages] = useState<DockerImageInfo[]>([])
     const [networks, setNetworks] = useState<DockerNetworkInfo[]>([])
@@ -85,7 +84,7 @@ export default function ComposeAiPanel({
             else failures.push(t('tabs.volumes', '数据卷'))
 
             if (failures.length > 0) {
-                message.warning(
+                toast.warning(
                     t('compose.aiLoadResourcesPartialFail', {
                         defaultValue: '部分 Docker 资源加载失败: {{items}}',
                         items: failures.join('、'),
@@ -105,7 +104,7 @@ export default function ComposeAiPanel({
 
     const imageOptions = useMemo(() => {
         const seen = new Set<string>()
-        const opts: Array<{ label: string; value: string; sizeStr: string }> = []
+        const opts: Array<{ label: React.ReactNode; value: string }> = []
         for (const img of images) {
             const tags = img.repoTags?.length
                 ? img.repoTags
@@ -116,9 +115,26 @@ export default function ComposeAiPanel({
                 if (!tag || tag === '<none>:<none>' || seen.has(tag)) continue
                 seen.add(tag)
                 opts.push({
-                    label: tag,
                     value: tag,
-                    sizeStr: img.sizeStr,
+                    label: (
+                        <div
+                            style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: 8,
+                            }}
+                        >
+                            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
+                                {tag}
+                            </span>
+                            {img.sizeStr && (
+                                <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>
+                                    {img.sizeStr}
+                                </span>
+                            )}
+                        </div>
+                    ),
                 })
             }
         }
@@ -129,9 +145,20 @@ export default function ComposeAiPanel({
         return networks
             .filter((n) => n.name && n.name !== 'none' && n.name !== 'host')
             .map((n) => ({
-                label: n.name,
                 value: n.name,
-                driver: n.driver,
+                label: (
+                    <div
+                        style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 8,
+                        }}
+                    >
+                        <span style={{ fontSize: 12 }}>{n.name}</span>
+                        <Tag style={{ margin: 0, fontSize: 10 }}>{n.driver}</Tag>
+                    </div>
+                ),
             }))
     }, [networks])
 
@@ -139,9 +166,20 @@ export default function ComposeAiPanel({
         return volumes
             .filter((v) => v.name)
             .map((v) => ({
-                label: v.name,
                 value: v.name,
-                driver: v.driver,
+                label: (
+                    <div
+                        style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 8,
+                        }}
+                    >
+                        <span style={{ fontSize: 12 }}>{v.name}</span>
+                        <Tag style={{ margin: 0, fontSize: 10 }}>{v.driver}</Tag>
+                    </div>
+                ),
             }))
     }, [volumes])
 
@@ -149,14 +187,14 @@ export default function ComposeAiPanel({
 
     const handleStop = () => {
         void stopGeneration(() => {
-            message.info(t('compose.aiGenerateCancelled', { defaultValue: '已停止 AI 生成' }))
+            toast.info(t('compose.aiGenerateCancelled', { defaultValue: '已停止 AI 生成' }))
         })
     }
 
     const handleGenerate = () => {
         if (generating) return
         if (selectedImages.length === 0 && !prompt.trim()) {
-            message.warning(
+            toast.warning(
                 t('compose.aiNeedInput', {
                     defaultValue: '请先选择至少一个本地镜像或填写需求描述',
                 })
@@ -183,19 +221,19 @@ export default function ComposeAiPanel({
                 }
             },
             () => {
-                message.success(
+                toast.success(
                     t('compose.aiGenerateSuccess', {
                         defaultValue: 'AI Compose 编排生成完成',
                     })
                 )
             },
             (msg) => {
-                message.error(
+                toast.error(
                     t('compose.aiGenerateFail', {
                         defaultValue: 'AI 生成 Compose 失败: {{error}}',
                         error: msg,
                     }),
-                    5
+                    5000
                 )
             }
         )
@@ -246,40 +284,18 @@ export default function ComposeAiPanel({
                     {t('compose.aiImagesLabel', { defaultValue: '本地镜像' })}
                 </div>
                 <Select
-                    mode="multiple"
-                    size="small"
+                    multiple
+                    size="sm"
                     style={{ width: '100%' }}
-                    loading={loadingResources}
-                    disabled={generating}
-                    showSearch
+                    disabled={generating || loadingResources}
+                    searchable
                     allowClear
-                    maxTagCount="responsive"
                     placeholder={t('compose.aiImagesPlaceholder', {
                         defaultValue: '搜索并选择本地镜像（自动提取镜像端口/卷/环境变量）',
                     })}
                     value={selectedImages}
-                    onChange={setSelectedImages}
+                    onValueChange={setSelectedImages}
                     options={imageOptions}
-                    optionFilterProp="label"
-                    optionRender={(opt) => (
-                        <div
-                            style={{
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                alignItems: 'center',
-                                gap: 8,
-                            }}
-                        >
-                            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
-                                {opt.data.label}
-                            </span>
-                            {opt.data.sizeStr && (
-                                <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>
-                                    {opt.data.sizeStr}
-                                </span>
-                            )}
-                        </div>
-                    )}
                 />
             </div>
 
@@ -295,34 +311,18 @@ export default function ComposeAiPanel({
                         {t('compose.aiNetworksLabel', { defaultValue: '已有网络（可选）' })}
                     </div>
                     <Select
-                        mode="multiple"
-                        size="small"
+                        multiple
+                        size="sm"
                         style={{ width: '100%' }}
-                        loading={loadingResources}
-                        disabled={generating}
-                        showSearch
+                        disabled={generating || loadingResources}
+                        searchable
                         allowClear
-                        maxTagCount="responsive"
                         placeholder={t('compose.aiNetworksPlaceholder', {
                             defaultValue: '选择需要接入的 Docker 网络',
                         })}
                         value={selectedNetworks}
-                        onChange={setSelectedNetworks}
+                        onValueChange={setSelectedNetworks}
                         options={networkOptions}
-                        optionFilterProp="label"
-                        optionRender={(opt) => (
-                            <div
-                                style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    gap: 8,
-                                }}
-                            >
-                                <span style={{ fontSize: 12 }}>{opt.data.label}</span>
-                                <Tag style={{ margin: 0, fontSize: 10 }}>{opt.data.driver}</Tag>
-                            </div>
-                        )}
                     />
                 </div>
 
@@ -331,34 +331,18 @@ export default function ComposeAiPanel({
                         {t('compose.aiVolumesLabel', { defaultValue: '已有数据卷（可选）' })}
                     </div>
                     <Select
-                        mode="multiple"
-                        size="small"
+                        multiple
+                        size="sm"
                         style={{ width: '100%' }}
-                        loading={loadingResources}
-                        disabled={generating}
-                        showSearch
+                        disabled={generating || loadingResources}
+                        searchable
                         allowClear
-                        maxTagCount="responsive"
                         placeholder={t('compose.aiVolumesPlaceholder', {
                             defaultValue: '选择需要挂载的 Docker 数据卷',
                         })}
                         value={selectedVolumes}
-                        onChange={setSelectedVolumes}
+                        onValueChange={setSelectedVolumes}
                         options={volumeOptions}
-                        optionFilterProp="label"
-                        optionRender={(opt) => (
-                            <div
-                                style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    gap: 8,
-                                }}
-                            >
-                                <span style={{ fontSize: 12 }}>{opt.data.label}</span>
-                                <Tag style={{ margin: 0, fontSize: 10 }}>{opt.data.driver}</Tag>
-                            </div>
-                        )}
                     />
                 </div>
             </div>

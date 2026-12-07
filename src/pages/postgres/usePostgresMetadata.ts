@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react'
-import { App } from 'antd'
+import { toast } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
 import { createPostgresAdapter, createPostgresSqlAdapter } from '@/components/db/adapters'
@@ -21,7 +21,6 @@ export function usePostgresMetadata({
     handleCloseTab: (key: string) => void
 }) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
 
     const [databases, setDatabases] = useState<PgDatabase[]>([])
     const [schemasMap, setSchemasMap] = useState<Record<string, PgSchema[]>>({})
@@ -124,7 +123,7 @@ export function usePostgresMetadata({
                     await loadSchemas(defaultDatabase)
                     setExpandedKeys([`db_${defaultDatabase}`, `schema_${defaultDatabase}_public`])
                 } else {
-                    message.warning(t('db:postgres.dbNotFound', { db: defaultDatabase, defaultValue: `未找到指定的默认数据库: ${defaultDatabase}` }))
+                    toast.warning(t('db:postgres.dbNotFound', { db: defaultDatabase, defaultValue: `未找到指定的默认数据库: ${defaultDatabase}` }))
                     setCurrentDb('')
                     setExpandedKeys([])
                 }
@@ -133,11 +132,11 @@ export function usePostgresMetadata({
                 setExpandedKeys([])
             }
         } catch (e: any) {
-            message.error(t('postgres.connectFailed', { error: e.message || e }))
+            toast.error(t('postgres.connectFailed', { error: e.message || e }))
         } finally {
             setLoadingTree(false)
         }
-    }, [serverId, defaultDatabase, loadSchemas, setCurrentDb, t, message])
+    }, [serverId, defaultDatabase, loadSchemas, setCurrentDb, t])
 
     // F-05: ConfirmModal for Drop DB / Drop Schema (CASCADE) / Drop Table (CASCADE) / Truncate Table
     const handleDropDb = useCallback(
@@ -153,12 +152,12 @@ export function usePostgresMetadata({
                         await API.postgresDropDatabase(serverId, dbName)
                         await refreshDatabasesOnly()
                     } catch (e: any) {
-                        message.error(t('postgres.roles.dropFail', { error: e.message || e }))
+                        toast.error(t('postgres.roles.dropFail', { error: e.message || e }))
                     }
                 },
             })
         },
-        [serverId, refreshDatabasesOnly, t, message]
+        [serverId, refreshDatabasesOnly, t]
     )
 
     const handleDropSchema = useCallback(
@@ -177,12 +176,12 @@ export function usePostgresMetadata({
                         await API.postgresDropSchema(serverId, dbName, schema, true)
                         await loadSchemas(dbName)
                     } catch (e: any) {
-                        message.error(t('postgres.roles.dropFail', { error: e.message || e }))
+                        toast.error(t('postgres.roles.dropFail', { error: e.message || e }))
                     }
                 },
             })
         },
-        [serverId, loadSchemas, t, message]
+        [serverId, loadSchemas, t]
     )
 
     const handleDropTable = useCallback(
@@ -202,12 +201,12 @@ export function usePostgresMetadata({
                         await loadTables(dbName, schema)
                         handleCloseTab(`tbl_${dbName}_${schema}_${table}`)
                     } catch (e: any) {
-                        message.error(t('postgres.roles.dropFail', { error: e.message || e }))
+                        toast.error(t('postgres.roles.dropFail', { error: e.message || e }))
                     }
                 },
             })
         },
-        [serverId, loadTables, handleCloseTab, t, message]
+        [serverId, loadTables, handleCloseTab, t]
     )
 
     const handleTruncateTable = useCallback(
@@ -226,12 +225,12 @@ export function usePostgresMetadata({
                         await API.postgresTruncateTable(serverId, dbName, schema, table, true, false)
                         await loadTables(dbName, schema)
                     } catch (e: any) {
-                        message.error(t('postgres.roles.opFail', { error: e.message || e }))
+                        toast.error(t('postgres.roles.opFail', { error: e.message || e }))
                     }
                 },
             })
         },
-        [serverId, loadTables, t, message]
+        [serverId, loadTables, t]
     )
 
     return {

@@ -50,9 +50,6 @@ export default defineConfig(() => ({
             if (id.includes("react") || id.includes("scheduler")) {
               return "vendor-react";
             }
-            if (id.includes("antd") || id.includes("@ant-design")) {
-              return "vendor-antd";
-            }
             if (id.includes("@xterm")) {
               return "vendor-xterm";
             }

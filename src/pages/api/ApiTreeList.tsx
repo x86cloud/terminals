@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react'
-import { Input, Button, Tag, Tooltip, Dropdown, App } from 'antd'
-import type { MenuProps } from 'antd'
+import { Input, Button, Tag, Tooltip, Dropdown, toast, type DropdownItem } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import Tree, { TreeNodeData, TreeDropInfo } from '@/components/common/Tree'
 import {
@@ -28,7 +27,7 @@ interface Props {
 
 export default function ApiTreeList({ state }: Props) {
     const { t } = useTranslation(['api', 'common'])
-    const { message } = App.useApp()
+    // removed App.useApp()
     const {
         apiTree,
         currentApiId,
@@ -75,7 +74,7 @@ export default function ApiTreeList({ state }: Props) {
         if (targetParent) {
             setApiTreeExpandedKeys((prev) => Array.from(new Set([...prev, targetParent])))
         }
-        message.success(t('api:tree.movedSuccess', { defaultValue: '已移动' }))
+        toast.success(t('api:tree.movedSuccess', { defaultValue: '已移动' }))
         setMoveModal({ open: false, targetId: '', targetName: '', isFolder: false })
     }
 
@@ -178,7 +177,7 @@ export default function ApiTreeList({ state }: Props) {
         onDuplicateApi: duplicateApiItem,
         onContextMenu: setContextMenu,
         onCopy: state.copy,
-        onCopiedCurl: () => message.success(t('api:tree.copiedCurl', { defaultValue: '已复制 cURL 到剪贴板' })),
+        onCopiedCurl: () => toast.success(t('api:tree.copiedCurl', { defaultValue: '已复制 cURL 到剪贴板' })),
     }
 
     const treeData = useMemo(() => {
@@ -234,7 +233,7 @@ export default function ApiTreeList({ state }: Props) {
     const handleSaveNameModal = () => {
         const val = nameInputValue.trim()
         if (!val) {
-            message.warning(t('api:tree.nameRequired', { defaultValue: '名称不能为空' }))
+            toast.warning(t('api:tree.nameRequired', { defaultValue: '名称不能为空' }))
             return
         }
         if (nameModal.type === 'folder') {
@@ -249,10 +248,10 @@ export default function ApiTreeList({ state }: Props) {
         try {
             const savedPath = await exportApis()
             if (savedPath) {
-                message.success(t('api:tree.exportSuccess', { path: savedPath, defaultValue: `接口列表已成功导出至：${savedPath}` }))
+                toast.success(t('api:tree.exportSuccess', { path: savedPath, defaultValue: `接口列表已成功导出至：${savedPath}` }))
             }
         } catch (e: any) {
-            message.error(t('api:tree.exportFail', { error: e.message || String(e), defaultValue: `导出失败: ${e.message || String(e)}` }))
+            toast.error(t('api:tree.exportFail', { error: e.message || String(e), defaultValue: `导出失败: ${e.message || String(e)}` }))
         }
     }
 
@@ -260,10 +259,10 @@ export default function ApiTreeList({ state }: Props) {
         try {
             const res = await importApis()
             if (res) {
-                message.success(t('api:tree.importSuccess', { count: res.count, defaultValue: `成功导入 ${res.count} 个节点并自动同步至本地文件` }))
+                toast.success(t('api:tree.importSuccess', { count: res.count, defaultValue: `成功导入 ${res.count} 个节点并自动同步至本地文件` }))
             }
         } catch (e: any) {
-            message.error(t('api:tree.importFail', { error: e.message || String(e), defaultValue: `导入失败: ${e.message || String(e)}` }))
+            toast.error(t('api:tree.importFail', { error: e.message || String(e), defaultValue: `导入失败: ${e.message || String(e)}` }))
         }
     }
 
@@ -284,11 +283,11 @@ export default function ApiTreeList({ state }: Props) {
         ? t('api:tree.collapseAll', { defaultValue: '收起全部' })
         : t('api:tree.expandAll', { defaultValue: '展开全部' })
 
-    const moreMenuItems: MenuProps['items'] = [
+    const moreMenuItems: DropdownItem[] = [
         { key: 'new-folder', icon: <FolderPlus size={14} />, label: t('api:tree.newFolder', { defaultValue: '新建分组' }), onClick: openNewRootFolder },
-        { type: 'divider' },
+        { key: 'd1', divider: true },
         { key: 'toggle-expand', icon: <ChevronsUpDown size={14} />, label: toggleExpandLabel, onClick: toggleExpandAll },
-        { type: 'divider' },
+        { key: 'd2', divider: true },
         { key: 'import-apis', icon: <Upload size={14} />, label: t('api:tree.importJson', { defaultValue: '导入接口 JSON' }), onClick: handleImport },
         { key: 'export-apis', icon: <Download size={14} />, label: t('api:tree.exportJson', { defaultValue: '导出接口 JSON' }), onClick: handleExport },
     ]
@@ -311,16 +310,16 @@ export default function ApiTreeList({ state }: Props) {
         <aside className={a.treePanel}>
             <div className={a.treeHead}>
                 <span className={a.treeTitle}>{t('api:tree.apiList', { defaultValue: '接口列表' })}</span>
-                <Tag color="geekblue" style={{ fontSize: 11, fontWeight: 700, borderRadius: 10, padding: '0 7px', height: 20, lineHeight: '18px', flexShrink: 0 }}>
+                <Tag tone="primary" style={{ fontSize: 11, fontWeight: 700, borderRadius: 10, padding: '0 7px', height: 20, lineHeight: '18px', flexShrink: 0 }}>
                     {totalApiCount}
                 </Tag>
                 <div className={a.headActions}>
-                    <Tooltip title={t('api:tree.newApi', { defaultValue: '新建接口' })}>
-                        <Button type="text" className={a.headBtn} icon={<Plus size={15} />} onClick={safeNewBlankApi} />
+                    <Tooltip content={t('api:tree.newApi', { defaultValue: '新建接口' })}>
+                        <Button variant="ghost" className={a.headBtn} icon={<Plus size={15} />} onClick={safeNewBlankApi} />
                     </Tooltip>
-                    <Dropdown menu={{ items: moreMenuItems }} trigger={['click']} placement="bottomRight">
-                        <Tooltip title={t('api:tree.moreActions', { defaultValue: '更多操作' })}>
-                            <Button type="text" className={a.headBtn} icon={<MoreHorizontal size={15} />} />
+                    <Dropdown items={moreMenuItems} trigger="click" placement="bottom-end">
+                        <Tooltip content={t('api:tree.moreActions', { defaultValue: '更多操作' })}>
+                            <Button variant="ghost" className={a.headBtn} icon={<MoreHorizontal size={15} />} />
                         </Tooltip>
                     </Dropdown>
                 </div>
@@ -333,7 +332,7 @@ export default function ApiTreeList({ state }: Props) {
                     value={keyword}
                     allowClear
                     prefix={<Search size={14} style={{ color: 'var(--text-faint)' }} />}
-                    onChange={(e) => setKeyword(e.target.value)}
+                    onValueChange={setKeyword}
                 />
             </div>
 
@@ -343,7 +342,7 @@ export default function ApiTreeList({ state }: Props) {
                         <FileCode size={36} style={{ opacity: 0.4 }} />
                         <span>{keyword ? t('api:tree.noMatchingApis', { defaultValue: '未找到匹配的接口' }) : t('api:tree.noSavedApis', { defaultValue: '暂无保存的接口' })}</span>
                         {!keyword && (
-                            <Button type="primary" style={{ height: 32, marginTop: 4 }} icon={<Plus size={14} />} onClick={safeNewBlankApi}>
+                            <Button variant="primary" style={{ height: 32, marginTop: 4 }} icon={<Plus size={14} />} onClick={safeNewBlankApi}>
                                 {t('api:tree.newApi', { defaultValue: '新建接口' })}
                             </Button>
                         )}

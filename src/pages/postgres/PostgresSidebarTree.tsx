@@ -1,5 +1,6 @@
-import React, { useState, useMemo, useCallback } from 'react'
-import { Button, Dropdown, MenuProps, Tooltip, Space } from 'antd'
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
+import { Button, Tooltip, Inline, type DropdownItem } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import Tree from '@/components/common/Tree'
 import {
@@ -98,6 +99,24 @@ export default function PostgresSidebarTree({
 }: PostgresSidebarTreeProps) {
     const { t } = useTranslation(['db', 'common'])
     const [ctxMenu, setCtxMenu] = useState<PgTreeCtxMenu | null>(null)
+    const ctxMenuRef = useRef<HTMLDivElement | null>(null)
+
+    useEffect(() => {
+        if (!ctxMenu) return
+        const onDocDown = (e: MouseEvent) => {
+            if (ctxMenuRef.current?.contains(e.target as Node)) return
+            setCtxMenu(null)
+        }
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setCtxMenu(null)
+        }
+        document.addEventListener('mousedown', onDocDown)
+        window.addEventListener('keydown', onKey)
+        return () => {
+            document.removeEventListener('mousedown', onDocDown)
+            window.removeEventListener('keydown', onKey)
+        }
+    }, [ctxMenu])
 
     const treeData = useMemo(() => {
         return databases.map((db) => {
@@ -147,7 +166,7 @@ export default function PostgresSidebarTree({
         setCtxMenu(menu)
     }, [])
 
-    const contextMenuItems: MenuProps['items'] = useMemo(() => {
+    const contextMenuItems: DropdownItem[] = useMemo(() => {
         if (!ctxMenu) return []
         if (ctxMenu.kind === 'db') {
             const dbName = ctxMenu.dbName
@@ -172,7 +191,7 @@ export default function PostgresSidebarTree({
                     },
                 },
                 { key: 'refresh', icon: <RotateCw size={14} />, label: t('postgres.menu.refreshMeta'), onClick: () => loadSchemas(dbName) },
-                { type: 'divider' },
+                { key: 'div-db', divider: true },
                 { key: 'drop-db', icon: <Trash2 size={14} />, danger: true, label: t('postgres.menu.dropDb'), onClick: () => handleDropDb(dbName) },
             ]
         }
@@ -192,7 +211,7 @@ export default function PostgresSidebarTree({
                 { key: 'er-diagram', icon: <Network size={14} />, label: t('postgres.menu.erDiagram'), onClick: () => openErTab(dbName, schema) },
                 { key: 'functions', icon: <Code2 size={14} />, label: t('postgres.menu.funcs'), onClick: () => openFunctionsTab(dbName, schema) },
                 { key: 'refresh', icon: <RotateCw size={14} />, label: t('postgres.menu.refreshTables'), onClick: () => loadTables(dbName, schema) },
-                { type: 'divider' },
+                { key: 'div-schema', divider: true },
                 { key: 'drop-schema', icon: <Trash2 size={14} />, danger: true, label: t('postgres.menu.dropSchema'), onClick: () => handleDropSchema(dbName, schema) },
             ]
         }
@@ -212,7 +231,7 @@ export default function PostgresSidebarTree({
                     label: t('postgres.menu.importData'),
                     onClick: () => setImportModal({ open: true, db: dbName, schema, table: tableName }),
                 },
-                { type: 'divider' },
+                { key: 'div-table', divider: true },
                 { key: 'truncate', icon: <Eraser size={14} />, danger: true, label: t('postgres.menu.truncateTable'), onClick: () => handleTruncateTable(dbName, schema, tableName) },
                 { key: 'drop-table', icon: <Trash2 size={14} />, danger: true, label: t('postgres.menu.dropTable'), onClick: () => handleDropTable(dbName, schema, tableName) },
             ]
@@ -231,20 +250,20 @@ export default function PostgresSidebarTree({
                     <ClientIcon kind="postgres" size={18} />
                     PostgreSQL
                 </span>
-                <Space size={4}>
-                    <Tooltip title={t('postgres.menu.newQuery', { defaultValue: '新建查询' })}>
-                        <Button size="small" type="text" icon={<Play size={14} />} onClick={() => openSqlTab(currentDb)} />
+                <Inline gap={4}>
+                    <Tooltip content={t('postgres.menu.newQuery', { defaultValue: '新建查询' })}>
+                        <Button size="sm" variant="ghost" icon={<Play size={14} />} onClick={() => openSqlTab(currentDb)} />
                     </Tooltip>
-                    <Tooltip title={t('postgres.menu.newDb')}>
-                        <Button size="small" type="text" icon={<Plus size={15} />} onClick={() => setCreateDbOpen(true)} />
+                    <Tooltip content={t('postgres.menu.newDb')}>
+                        <Button size="sm" variant="ghost" icon={<Plus size={15} />} onClick={() => setCreateDbOpen(true)} />
                     </Tooltip>
-                    <Tooltip title={t('postgres.menu.rolesAndPrivs')}>
-                        <Button size="small" type="text" icon={<Users size={15} />} onClick={openRolesTab} />
+                    <Tooltip content={t('postgres.menu.rolesAndPrivs')}>
+                        <Button size="sm" variant="ghost" icon={<Users size={15} />} onClick={openRolesTab} />
                     </Tooltip>
-                    <Tooltip title={t('postgres.menu.refreshAll')}>
-                        <Button size="small" type="text" icon={<RotateCw size={14} />} loading={loadingTree} onClick={initConnection} />
+                    <Tooltip content={t('postgres.menu.refreshAll')}>
+                        <Button size="sm" variant="ghost" icon={<RotateCw size={14} />} loading={loadingTree} onClick={initConnection} />
                     </Tooltip>
-                </Space>
+                </Inline>
             </div>
 
             <div className={pg.treeWrap} onContextMenu={(e) => openMenu(e, { open: true, x: e.clientX, y: e.clientY, kind: 'blank' })}>
@@ -330,11 +349,64 @@ export default function PostgresSidebarTree({
                 />
             </div>
 
-            {ctxMenu && (
-                <Dropdown menu={{ items: contextMenuItems }} open={ctxMenu.open} onOpenChange={(v) => !v && setCtxMenu(null)}>
-                    <span style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y, width: 1, height: 1, pointerEvents: 'none' }} />
-                </Dropdown>
-            )}
+            {ctxMenu?.open &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                    <div
+                        ref={ctxMenuRef}
+                        role="menu"
+                        style={{
+                            position: 'fixed',
+                            left: ctxMenu.x,
+                            top: ctxMenu.y,
+                            zIndex: 1200,
+                            minWidth: 160,
+                            padding: 4,
+                            borderRadius: 8,
+                            background: 'var(--bg-surface)',
+                            border: '1px solid var(--border-color)',
+                            boxShadow: '0 6px 20px rgba(0, 0, 0, 0.25)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 2,
+                        }}
+                    >
+                        {contextMenuItems.map((item) =>
+                            item.divider ? (
+                                <div key={item.key} style={{ height: 1, background: 'var(--border-color)', margin: '3px 4px' }} />
+                            ) : (
+                                <button
+                                    key={item.key}
+                                    type="button"
+                                    role="menuitem"
+                                    disabled={item.disabled}
+                                    onClick={() => {
+                                        setCtxMenu(null)
+                                        item.onClick?.()
+                                    }}
+                                    style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 8,
+                                        width: '100%',
+                                        padding: '6px 10px',
+                                        border: 'none',
+                                        borderRadius: 6,
+                                        background: 'transparent',
+                                        color: item.danger ? 'var(--danger, #ff4d4f)' : 'var(--text-primary)',
+                                        fontSize: 12.5,
+                                        textAlign: 'left',
+                                        cursor: item.disabled ? 'not-allowed' : 'pointer',
+                                    }}
+                                >
+                                    {item.icon}
+                                    <span>{item.label}</span>
+                                </button>
+                            ),
+                        )}
+                    </div>,
+                    document.body,
+                )}
         </aside>
     )
 }

@@ -1,6 +1,6 @@
 import { useState, useMemo, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { App } from 'antd'
+import { toast } from '@/components/ui'
 import { isSameCellValue, coerceCellValue } from '@/utils'
 import { ColumnFilterState } from '@/components/ColumnFilterPopover'
 import { DbAdapter } from '../types'
@@ -14,7 +14,6 @@ interface UseDbTableDataParams {
 
 export function useDbTableData({ adapter, pkList }: UseDbTableDataParams) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
 
     const [loading, setLoading] = useState(false)
     const [rows, setRows] = useState<Record<string, any>[]>([])
@@ -81,12 +80,12 @@ export function useDbTableData({ adapter, pkList }: UseDbTableDataParams) {
                     })
             } catch (e: any) {
                 if (reqId !== loadDataReqIdRef.current) return
-                message.error(t('db:dataTab.queryFail', { msg: e.message || e, defaultValue: '查询数据失败: ' + (e.message || e) }))
+                toast.error(t('db:dataTab.queryFail', { msg: e.message || e, defaultValue: '查询数据失败: ' + (e.message || e) }))
             } finally {
                 if (reqId === loadDataReqIdRef.current) setLoading(false)
             }
         },
-        [adapter, page, pageSize, activeWhere, sortCol, sortOrder, message, t]
+        [adapter, page, pageSize, activeWhere, sortCol, sortOrder, t]
     )
 
     const handleFilterChange = useCallback(
@@ -169,7 +168,7 @@ export function useDbTableData({ adapter, pkList }: UseDbTableDataParams) {
             const hasNew = targetNewRows.length > 0
             if (!hasDrafts && !hasNew) return
             if (pkList.length === 0 && hasDrafts) {
-                message.error(t('db:dataTab.noPkForUpdate'))
+                toast.error(t('db:dataTab.noPkForUpdate'))
                 return
             }
             setSaving(true)
@@ -180,15 +179,15 @@ export function useDbTableData({ adapter, pkList }: UseDbTableDataParams) {
                 setNewRows([])
                 setEditingCell(null)
                 setEditingNewCell(null)
-                message.success(t('db:dataTab.saveSuccess'))
+                toast.success(t('db:dataTab.saveSuccess'))
                 void loadData(page, pageSize, activeWhere)
             } catch (e: any) {
-                message.error(t('db:dataTab.saveFail', { msg: e.message || e }))
+                toast.error(t('db:dataTab.saveFail', { msg: e.message || e }))
             } finally {
                 setSaving(false)
             }
         },
-        [rowDrafts, newRows, pkList, adapter, rows, page, pageSize, activeWhere, loadData, message, t]
+        [rowDrafts, newRows, pkList, adapter, rows, page, pageSize, activeWhere, loadData, t]
     )
 
     const handleSaveCellInline = useCallback(
@@ -235,18 +234,18 @@ export function useDbTableData({ adapter, pkList }: UseDbTableDataParams) {
     const handleDeleteRow = useCallback(
         async (rowIdx: number) => {
             if (pkList.length === 0) {
-                message.error(t('db:dataTab.noPkForDelete'))
+                toast.error(t('db:dataTab.noPkForDelete'))
                 return
             }
             try {
                 await adapter.deleteRow(rows[rowIdx], pkList)
-                message.success(t('db:dataTab.deleteRowSuccess'))
+                toast.success(t('db:dataTab.deleteRowSuccess'))
                 void loadData(page, pageSize, activeWhere)
             } catch (e: any) {
-                message.error(t('db:dataTab.deleteRowFail', { msg: e.message || e }))
+                toast.error(t('db:dataTab.deleteRowFail', { msg: e.message || e }))
             }
         },
-        [pkList, adapter, rows, page, pageSize, activeWhere, loadData, message, t]
+        [pkList, adapter, rows, page, pageSize, activeWhere, loadData, t]
     )
 
     // F-04: Initialize new row as {} so untouched columns stay undefined (preserving AUTO_INCREMENT/SERIAL/DEFAULT)
@@ -257,17 +256,17 @@ export function useDbTableData({ adapter, pkList }: UseDbTableDataParams) {
     const handleExport = useCallback(
         async (mode: 'csv' | 'json') => {
             if (!adapter.exportToFile) {
-                message.info(t('db:dataTab.unsupportedExport'))
+                toast.info(t('db:dataTab.unsupportedExport'))
                 return
             }
             try {
                 const savedPath = await adapter.exportToFile(mode, 0)
-                if (savedPath) message.success(t('db:dataTab.exportSuccess', { path: savedPath }))
+                if (savedPath) toast.success(t('db:dataTab.exportSuccess', { path: savedPath }))
             } catch (e: any) {
-                message.error(t('db:dataTab.exportFail', { msg: e.message || e }))
+                toast.error(t('db:dataTab.exportFail', { msg: e.message || e }))
             }
         },
-        [adapter, message, t]
+        [adapter, t]
     )
 
     const resetQueryState = useCallback(() => {

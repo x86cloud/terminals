@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { Button, Tag, Tooltip, Popconfirm, App } from 'antd'
+import { Button, Tag, Tooltip, Popconfirm, toast } from '@/components/ui'
 import { Trash2, Copy } from 'lucide-react'
 import { copyText } from '@/utils'
 import { DbAdapter, DbTableStructure, DbConstraintMeta } from '../types'
@@ -54,11 +54,11 @@ export function DbIndexesView({
                                 <td><strong style={{ fontFamily: 'monospace' }}>{idx.name}</strong></td>
                                 <td>
                                     {idx.isPrimary ? (
-                                        <Tag color="red">PRIMARY KEY</Tag>
+                                        <Tag tone="red">PRIMARY KEY</Tag>
                                     ) : idx.isUnique ? (
-                                        <Tag color="orange">UNIQUE</Tag>
+                                        <Tag tone="orange">UNIQUE</Tag>
                                     ) : (
-                                        <Tag color="geekblue">{idx.type || 'INDEX'}</Tag>
+                                        <Tag tone="blue">{idx.type || 'INDEX'}</Tag>
                                     )}
                                 </td>
                                 <td style={{ fontFamily: 'monospace', fontSize: 12 }}>
@@ -70,22 +70,21 @@ export function DbIndexesView({
                                 </td>
                                 <td style={{ textAlign: 'center' }}>
                                     {idx.isPrimary ? (
-                                        <Tooltip title={t('db:dataTab.indexes.pkIndexTooltip')}>
-                                            <Button size="small" type="text" disabled icon={<Trash2 size={13} />} />
+                                        <Tooltip content={t('db:dataTab.indexes.pkIndexTooltip')}>
+                                            <Button size="sm" variant="ghost" disabled icon={<Trash2 size={13} />} />
                                         </Tooltip>
                                     ) : (
                                         <Popconfirm
                                             title={t('db:dataTab.indexes.deleteIndexConfirmTitle')}
                                             description={t('db:dataTab.indexes.deleteIndexConfirmContent', { name: idx.name })}
-                                            okText={t('common:delete', '删除')}
+                                            confirmText={t('common:delete', '删除')}
                                             cancelText={t('common:cancel', '取消')}
-                                            okButtonProps={{ danger: true }}
+                                            danger
                                             onConfirm={() => onDropIndex(idx.name)}
                                         >
                                             <Button
-                                                size="small"
-                                                type="text"
-                                                danger
+                                                size="sm"
+                                                variant="danger-ghost"
                                                 icon={<Trash2 size={13} />}
                                                 title={t('db:dataTab.indexes.deleteIndexTooltip')}
                                             />
@@ -161,7 +160,7 @@ export function DbConstraintsView({
                                 <td style={{ textAlign: 'center', color: 'var(--text-faint)' }}>{i + 1}</td>
                                 <td><strong style={{ fontFamily: 'monospace' }}>{c.name}</strong></td>
                                 <td>
-                                    <Tag color={c.type === 'PRIMARY KEY' ? 'red' : c.type === 'FOREIGN KEY' ? 'purple' : 'cyan'}>
+                                    <Tag tone={c.type === 'PRIMARY KEY' ? 'red' : c.type === 'FOREIGN KEY' ? 'purple' : 'cyan'}>
                                         {c.type}
                                     </Tag>
                                 </td>
@@ -178,8 +177,8 @@ export function DbConstraintsView({
                                 </td>
                                 <td style={{ textAlign: 'center' }}>
                                     {c.type === 'PRIMARY KEY' ? (
-                                        <Tooltip title={t('db:dataTab.constraints.pkConstraintTooltip')}>
-                                            <Button size="small" type="text" disabled icon={<Trash2 size={13} />} />
+                                        <Tooltip content={t('db:dataTab.constraints.pkConstraintTooltip')}>
+                                            <Button size="sm" variant="ghost" disabled icon={<Trash2 size={13} />} />
                                         </Tooltip>
                                     ) : (
                                         <Popconfirm
@@ -189,15 +188,14 @@ export function DbConstraintsView({
                                                     ? t('db:dataTab.constraints.deleteConstraintSqlite', { name: c.name })
                                                     : t('db:dataTab.constraints.deleteConstraintDefault', { name: c.name })
                                             }
-                                            okText={t('common:delete', '删除')}
+                                            confirmText={t('common:delete', '删除')}
                                             cancelText={t('common:cancel', '取消')}
-                                            okButtonProps={{ danger: true }}
+                                            danger
                                             onConfirm={() => onDropConstraint(c)}
                                         >
                                             <Button
-                                                size="small"
-                                                type="text"
-                                                danger
+                                                size="sm"
+                                                variant="danger-ghost"
                                                 icon={<Trash2 size={13} />}
                                                 title={t('db:dataTab.constraints.deleteConstraintTooltip')}
                                             />
@@ -230,16 +228,15 @@ export function DbConstraintsView({
 
 export function DbDdlView({ ddlText }: { ddlText: string }) {
     const { t } = useTranslation(['db'])
-    const { message } = App.useApp()
 
     return (
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%', position: 'relative' }}>
             <div style={{ position: 'absolute', top: 12, right: 16, zIndex: 10 }}>
                 <Button
-                    size="small"
+                    size="sm"
                     icon={<Copy size={13} />}
                     onClick={async () => {
-                        if (await copyText(ddlText)) message.success(t('db:dataTab.ddl.copySuccess'))
+                        if (await copyText(ddlText)) toast.success(t('db:dataTab.ddl.copySuccess'))
                     }}
                 >
                     {t('db:dataTab.copyDdl')}

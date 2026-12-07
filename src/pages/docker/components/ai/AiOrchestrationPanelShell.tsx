@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Button, Input, Radio, Space, Tooltip } from 'antd'
+import { Button, Textarea, RadioGroup, Inline, Tooltip } from '@/components/ui'
 import { RefreshCw, Sparkles, Square, X } from 'lucide-react'
 
 interface AiOrchestrationPanelShellProps {
@@ -81,25 +81,24 @@ export default function AiOrchestrationPanelShell({
                     </span>
                 </div>
 
-                <Space size={8} align="center">
+                <Inline gap={8} align="center">
                     {hasCustomYaml && (
-                        <Radio.Group
-                            size="small"
+                        <RadioGroup
+                            size="sm"
+                            variant="button"
                             value={mode}
-                            onChange={(e) => onModeChange(e.target.value)}
+                            onValueChange={onModeChange}
                             disabled={generating}
-                            optionType="button"
-                            buttonStyle="solid"
                             options={[
                                 { label: modeModifyLabel, value: 'modify' },
                                 { label: modeCreateLabel, value: 'create' },
                             ]}
                         />
                     )}
-                    <Tooltip title={refreshResourcesTip}>
+                    <Tooltip content={refreshResourcesTip}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={
                                 <RefreshCw
                                     size={12}
@@ -110,16 +109,16 @@ export default function AiOrchestrationPanelShell({
                             onClick={onRefreshResources}
                         />
                     </Tooltip>
-                    <Tooltip title={closeBtnTip}>
+                    <Tooltip content={closeBtnTip}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<X size={13} />}
                             disabled={generating}
                             onClick={onClose}
                         />
                     </Tooltip>
-                </Space>
+                </Inline>
             </div>
 
             {children}
@@ -129,7 +128,7 @@ export default function AiOrchestrationPanelShell({
                 <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 4 }}>
                     {promptLabel}
                 </div>
-                <Input.TextArea
+                <Textarea
                     rows={3}
                     value={prompt}
                     onChange={(e) => onPromptChange(e.target.value)}
@@ -157,11 +156,11 @@ export default function AiOrchestrationPanelShell({
                     {generating ? streamingHint : 'Ctrl + Enter'}
                 </span>
 
-                <Space size={8}>
+                <Inline gap={8}>
                     {generating ? (
                         <Button
-                            size="small"
-                            danger
+                            size="sm"
+                            variant="danger"
                             icon={<Square size={12} />}
                             onClick={onStop}
                         >
@@ -169,15 +168,15 @@ export default function AiOrchestrationPanelShell({
                         </Button>
                     ) : (
                         <Button
-                            size="small"
-                            type="primary"
+                            size="sm"
+                            variant="primary"
                             icon={<Sparkles size={12} />}
                             onClick={onGenerate}
                         >
                             {generateActionLabel}
                         </Button>
                     )}
-                </Space>
+                </Inline>
             </div>
         </div>
     )

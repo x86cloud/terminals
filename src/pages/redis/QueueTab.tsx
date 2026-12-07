@@ -1,4 +1,4 @@
-import { Input, Select, Button, InputNumber } from 'antd'
+import { Input, Select, Button, InputNumber } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { RedisQueueItem } from '@/types'
 import { fmtFields } from '@/pages/redis/redisTypes'
@@ -45,7 +45,7 @@ export default function QueueTab({
                 <Select
                     style={{ width: 190 }}
                     value={qMode}
-                    onChange={(v) => setQMode(v)}
+                    onValueChange={(v) => setQMode(v)}
                     options={[
                         { value: 'list', label: 'List (RPUSH/BLPOP)' },
                         { value: 'stream', label: 'Stream (XADD/XREAD)' },
@@ -62,7 +62,7 @@ export default function QueueTab({
                     value={qPayload}
                     onChange={(e) => setQPayload(e.target.value)}
                 />
-                <Button type="primary" onClick={enqueue}>
+                <Button variant="primary" onClick={enqueue}>
                     {t('queue.enqueue')}
                 </Button>
                 <span style={{ fontSize: 12, opacity: 0.85 }}>{t('queue.timeoutSec')}</span>
@@ -70,7 +70,7 @@ export default function QueueTab({
                     min={0}
                     style={{ width: 80 }}
                     value={qTimeout}
-                    onChange={(v) => setQTimeout(v || 0)}
+                    onValueChange={(v) => setQTimeout(v || 0)}
                 />
                 <Button onClick={dequeue}>{t('queue.dequeue')}</Button>
             </div>

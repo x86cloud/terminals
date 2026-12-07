@@ -1,5 +1,5 @@
-import { useState, useMemo } from 'react'
-import { Button, Tag, Space, Tooltip, Input, Modal, App } from 'antd'
+import React, { useState, useMemo } from 'react'
+import { Button, Tag, Inline, Tooltip, Input, Modal, toast } from '@/components/ui'
 import {
     ShieldCheck,
     User,
@@ -47,7 +47,6 @@ export default function UsersPanel({
     onRefreshGrants,
 }: Props) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const [copied, setCopied] = useState(false)
     const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
     const [searchKeyword, setSearchKeyword] = useState('')
@@ -57,13 +56,21 @@ export default function UsersPanel({
     const [createUserOpen, setCreateUserOpen] = useState(false)
     const [grantModalOpen, setGrantModalOpen] = useState(false)
     const [changePwdUser, setChangePwdUser] = useState<{ user: string; host: string } | null>(null)
+    const [confirmModal, setConfirmModal] = useState<{
+        title: string
+        content: React.ReactNode
+        okText: string
+        danger?: boolean
+        onOk: () => Promise<void>
+    } | null>(null)
+    const [confirmBusy, setConfirmBusy] = useState(false)
 
     const notify = (msg: string) => {
-        message.success(msg)
+        toast.success(msg)
     }
 
     const notifyError = (msg: string) => {
-        message.error(msg)
+        toast.error(msg)
     }
 
     const handleCopyAll = async () => {
@@ -104,11 +111,10 @@ export default function UsersPanel({
     // Toggle user lock
     const handleToggleLock = (targetUser: string, targetHost: string, currentLocked: boolean) => {
         const actionText = currentLocked ? t('db:mysql.users.unlockAction') : t('db:mysql.users.lockAction')
-        Modal.confirm({
+        setConfirmModal({
             title: t('db:mysql.users.lockConfirmTitle', { action: actionText }),
             content: t('db:mysql.users.lockConfirmContent', { action: actionText, user: targetUser, host: targetHost }),
             okText: t('db:mysql.users.lockOk', { action: actionText }),
-            cancelText: t('common:cancel'),
             onOk: async () => {
                 try {
                     await API.mysqlToggleUserLock(sessionId, targetUser, targetHost, !currentLocked)
@@ -123,12 +129,11 @@ export default function UsersPanel({
 
     // Drop user
     const handleDropUser = (targetUser: string, targetHost: string) => {
-        Modal.confirm({
+        setConfirmModal({
             title: t('db:mysql.users.dropConfirmTitle'),
             content: t('db:mysql.users.dropConfirmContent', { user: targetUser, host: targetHost }),
             okText: t('db:mysql.users.dropOk'),
-            okType: 'danger',
-            cancelText: t('common:cancel'),
+            danger: true,
             onOk: async () => {
                 try {
                     await API.mysqlDropUser(sessionId, targetUser, targetHost)
@@ -147,12 +152,11 @@ export default function UsersPanel({
 
     // Revoke all privileges
     const handleRevokeAll = (targetUser: string, targetHost: string) => {
-        Modal.confirm({
+        setConfirmModal({
             title: t('db:mysql.users.revokeAllConfirmTitle'),
             content: t('db:mysql.users.revokeAllConfirmContent', { user: targetUser, host: targetHost }),
             okText: t('db:mysql.users.revokeAllOk'),
-            okType: 'danger',
-            cancelText: t('common:cancel'),
+            danger: true,
             onOk: async () => {
                 try {
                     await API.mysqlRevokeAllPrivileges(sessionId, targetUser, targetHost)
@@ -182,7 +186,7 @@ export default function UsersPanel({
             }
         }
 
-        Modal.confirm({
+        setConfirmModal({
             title: t('db:mysql.users.revokeSingleConfirmTitle'),
             content: (
                 <div>
@@ -203,8 +207,7 @@ export default function UsersPanel({
                 </div>
             ),
             okText: t('db:mysql.users.revokeSingleOk'),
-            okType: 'danger',
-            cancelText: t('common:cancel'),
+            danger: true,
             onOk: async () => {
                 try {
                     await API.mysqlRun(sessionId, 'mysql', revokeSql)
@@ -251,9 +254,9 @@ export default function UsersPanel({
                         {t('db:mysql.users.userCount', { count: users.length })}
                     </Tag>
                 </div>
-                <Space size={8}>
+                <Inline gap={8}>
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<RotateCw size={13} className={refreshing ? 'spin-icon' : ''} />}
                         onClick={handleRefresh}
                         loading={refreshing}
@@ -262,14 +265,14 @@ export default function UsersPanel({
                         {t('db:mysql.users.refresh')}
                     </Button>
                     <Button
-                        size="small"
-                        type="primary"
+                        size="sm"
+                        variant="primary"
                         icon={<UserPlus size={13} />}
                         onClick={() => setCreateUserOpen(true)}
                     >
                         {t('db:mysql.users.newUser')}
                     </Button>
-                </Space>
+                </Inline>
             </div>
 
             <div className={my.mgmtBody}>
@@ -277,7 +280,7 @@ export default function UsersPanel({
                 <div className={my.userList}>
                     <div className={my.searchWrap}>
                         <Input
-                            size="small"
+                            size="sm"
                             prefix={<Search size={12} color="var(--text-dim)" />}
                             placeholder={t('db:mysql.users.searchPlaceholder')}
                             value={searchKeyword}
@@ -308,7 +311,7 @@ export default function UsersPanel({
                                     <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                                         <span className={my.userName}>{u.User || t('db:mysql.users.anonymous')}</span>
                                         {isRoot && (
-                                            <Tag color="gold" style={{ fontSize: 10, lineHeight: '14px', padding: '0 3px', margin: 0 }}>
+                                            <Tag tone="gold" style={{ fontSize: 10, lineHeight: '14px', padding: '0 3px', margin: 0 }}>
                                                 {t('db:mysql.users.rootTag')}
                                             </Tag>
                                         )}
@@ -318,29 +321,28 @@ export default function UsersPanel({
                                 </div>
 
                                 <div className={my.userQuickActions} onClick={(e) => e.stopPropagation()}>
-                                    <Tooltip title={t('db:mysql.users.changePassword')}>
+                                    <Tooltip content={t('db:mysql.users.changePassword')}>
                                         <Button
-                                            size="small"
-                                            type="text"
+                                            size="sm"
+                                            variant="ghost"
                                             icon={<KeyRound size={12} />}
                                             onClick={() => setChangePwdUser({ user: u.User, host: u.Host })}
                                         />
                                     </Tooltip>
                                     {!isRoot && (
                                         <>
-                                            <Tooltip title={isLocked ? t('db:mysql.users.unlockAccount') : t('db:mysql.users.lockAccount')}>
+                                            <Tooltip content={isLocked ? t('db:mysql.users.unlockAccount') : t('db:mysql.users.lockAccount')}>
                                                 <Button
-                                                    size="small"
-                                                    type="text"
+                                                    size="sm"
+                                                    variant="ghost"
                                                     icon={isLocked ? <Unlock size={12} /> : <Lock size={12} />}
                                                     onClick={() => handleToggleLock(u.User, u.Host, isLocked)}
                                                 />
                                             </Tooltip>
-                                            <Tooltip title={t('db:mysql.users.deleteUser')}>
+                                            <Tooltip content={t('db:mysql.users.deleteUser')}>
                                                 <Button
-                                                    size="small"
-                                                    type="text"
-                                                    danger
+                                                    size="sm"
+                                                    variant="danger-ghost"
                                                     icon={<Trash2 size={12} />}
                                                     onClick={() => handleDropUser(u.User, u.Host)}
                                                 />
@@ -366,20 +368,20 @@ export default function UsersPanel({
                                                 <Shield size={16} color="var(--accent)" />
                                                 <span>{selUser.user}@{selUser.host}</span>
                                                 {isSelUserRoot && (
-                                                    <Tag color="gold" style={{ margin: 0, fontWeight: 500 }}>
+                                                    <Tag tone="gold" style={{ margin: 0, fontWeight: 500 }}>
                                                         {t('db:mysql.users.superAdminProtected')}
                                                     </Tag>
                                                 )}
                                                 {currentSelectedObj?.locked === 'Y' && (
-                                                    <Tag color="error">{t('db:mysql.users.accountLocked')}</Tag>
+                                                    <Tag tone="error">{t('db:mysql.users.accountLocked')}</Tag>
                                                 )}
                                             </div>
 
-                                            <Space size={8}>
+                                            <Inline gap={8}>
                                                 {!isSelUserRoot && (
                                                     <Button
-                                                        size="small"
-                                                        type="primary"
+                                                        size="sm"
+                                                        variant="primary"
                                                         icon={<Plus size={13} />}
                                                         onClick={() => setGrantModalOpen(true)}
                                                     >
@@ -388,7 +390,7 @@ export default function UsersPanel({
                                                 )}
 
                                                 <Button
-                                                    size="small"
+                                                    size="sm"
                                                     icon={<KeyRound size={13} />}
                                                     onClick={() => setChangePwdUser({ user: selUser.user, host: selUser.host })}
                                                 >
@@ -397,7 +399,7 @@ export default function UsersPanel({
 
                                                 {grants && (
                                                     <Button
-                                                        size="small"
+                                                        size="sm"
                                                         icon={copied ? <Check size={12} /> : <Copy size={12} />}
                                                         onClick={handleCopyAll}
                                                     >
@@ -407,8 +409,8 @@ export default function UsersPanel({
 
                                                 {!isSelUserRoot && (
                                                     <Button
-                                                        size="small"
-                                                        danger
+                                                        size="sm"
+                                                        variant="danger"
                                                         icon={<Trash2 size={12} />}
                                                         onClick={() => handleRevokeAll(selUser.user, selUser.host)}
                                                         title={t('db:mysql.users.revokeAllTooltip')}
@@ -416,7 +418,7 @@ export default function UsersPanel({
                                                         {t('db:mysql.users.revokeAll')}
                                                     </Button>
                                                 )}
-                                            </Space>
+                                            </Inline>
                                         </div>
 
                                         <div className={my.grantsList}>
@@ -427,25 +429,24 @@ export default function UsersPanel({
                                                         <div key={idx} className={my.grantCard}>
                                                             <div className={my.grantCardHead}>
                                                                 <div className={my.grantIdx}>
-                                                                    <Tag color="cyan" style={{ margin: 0, fontSize: 10, lineHeight: '16px' }}>
+                                                                    <Tag tone="cyan" style={{ margin: 0, fontSize: 10, lineHeight: '16px' }}>
                                                                         {t('db:mysql.users.ruleNumber', { idx: idx + 1 })}
                                                                     </Tag>
                                                                 </div>
 
                                                                 <div className={my.grantCardActions}>
                                                                     <Button
-                                                                        size="small"
-                                                                        type="text"
+                                                                        size="sm"
+                                                                        variant="ghost"
                                                                         icon={copiedIdx === idx ? <Check size={12} /> : <Copy size={12} />}
                                                                         onClick={() => handleCopyCard(stmt, idx)}
                                                                         title={t('db:mysql.users.copyRuleTooltip')}
                                                                     />
                                                                     {!isSelUserRoot && isGrant && (
-                                                                        <Tooltip title={t('db:mysql.users.revokeRuleTooltip')}>
+                                                                        <Tooltip content={t('db:mysql.users.revokeRuleTooltip')}>
                                                                             <Button
-                                                                                size="small"
-                                                                                type="text"
-                                                                                danger
+                                                                                size="sm"
+                                                                                variant="danger-ghost"
                                                                                 icon={<X size={13} />}
                                                                                 onClick={() => handleRevokeSingleGrant(stmt, selUser.user, selUser.host)}
                                                                             />
@@ -516,6 +517,40 @@ export default function UsersPanel({
                     }}
                 />
             )}
+
+            <Modal
+                open={!!confirmModal}
+                onOpenChange={(v) => { if (!v && !confirmBusy) setConfirmModal(null) }}
+                title={confirmModal?.title}
+                width={440}
+                footer={
+                    <Inline gap={8} justify="end">
+                        <Button onClick={() => setConfirmModal(null)} disabled={confirmBusy}>
+                            {t('common:cancel')}
+                        </Button>
+                        <Button
+                            variant={confirmModal?.danger ? 'danger' : 'primary'}
+                            loading={confirmBusy}
+                            onClick={async () => {
+                                if (!confirmModal) return
+                                setConfirmBusy(true)
+                                try {
+                                    await confirmModal.onOk()
+                                    setConfirmModal(null)
+                                } finally {
+                                    setConfirmBusy(false)
+                                }
+                            }}
+                        >
+                            {confirmModal?.okText}
+                        </Button>
+                    </Inline>
+                }
+            >
+                <div style={{ fontSize: 13, padding: '6px 0' }}>
+                    {confirmModal?.content}
+                </div>
+            </Modal>
         </div>
     )
 }

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Input, Button, Switch, Table, Modal, Alert, Space, Tooltip, App } from 'antd'
-import type { ColumnsType } from 'antd/es/table'
+import { Input, Button, Switch, DataTable, Modal, Alert, Inline, Tooltip, toast, type DataTableColumn } from '@/components/ui'
 import { Plus, Search, RotateCw, Play, Edit, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { ConfirmModal, ConfirmState } from '@/components/Modal'
@@ -8,7 +7,6 @@ import CronModal, { explainCron } from '@/pages/ssh/cron/CronModal'
 import { API } from '@/api'
 import { SSHCronItem } from '@/types'
 import { errorMessage } from '@/utils'
-import { useTableScrollY } from '@/pages/ssh/useTableScrollY'
 import c from '@/pages/ssh/cron/CronPanel.module.less'
 
 interface Props {
@@ -19,7 +17,6 @@ interface Props {
 
 export default function CronPanel({ sessionId, active, reconnectSeq = 0 }: Props) {
     const { t } = useTranslation(['ssh', 'common'])
-    const { message } = App.useApp()
     const [items, setItems] = useState<SSHCronItem[]>([])
     const [busy, setBusy] = useState(false)
     const [loaded, setLoaded] = useState(false)
@@ -72,7 +69,7 @@ export default function CronPanel({ sessionId, active, reconnectSeq = 0 }: Props
         } catch (e) {
             const msg = errorMessage(e)
             setError(msg)
-            message.error(msg)
+            toast.error(msg)
         } finally {
             setBusy(false)
             setLoaded(true)
@@ -96,18 +93,15 @@ export default function CronPanel({ sessionId, active, reconnectSeq = 0 }: Props
         )
     }, [items, keyword])
 
-    const tableWrapRef = useRef<HTMLDivElement | null>(null)
-    const tableScrollY = useTableScrollY(tableWrapRef, filteredItems.length)
-
     const handleSaveList = async (nextList: SSHCronItem[]) => {
         setBusy(true)
         try {
             await API.sshSaveCronList(sessionId, nextList)
             setItems(nextList)
-            message.success(t('ssh:cron.saveSuccess'))
+            toast.success(t('ssh:cron.saveSuccess'))
         } catch (e) {
             const msg = errorMessage(e)
-            message.error(msg)
+            toast.error(msg)
             await fetchCrons()
         } finally {
             setBusy(false)
@@ -180,15 +174,15 @@ export default function CronPanel({ sessionId, active, reconnectSeq = 0 }: Props
         }
     }
 
-    const columns: ColumnsType<SSHCronItem> = [
+    const columns: DataTableColumn<SSHCronItem>[] = [
         {
             title: t('common:status'),
             dataIndex: 'enabled',
             key: 'enabled',
             width: 70,
             render: (enabled, record) => (
-                <Tooltip title={enabled ? 'Disable' : 'Enable'}>
-                    <Switch size="small" checked={enabled} onChange={() => handleToggleEnabled(record)} />
+                <Tooltip content={enabled ? 'Disable' : 'Enable'}>
+                    <Switch size="sm" checked={enabled} onCheckedChange={() => handleToggleEnabled(record)} />
                 </Tooltip>
             ),
         },
@@ -223,33 +217,32 @@ export default function CronPanel({ sessionId, active, reconnectSeq = 0 }: Props
             key: 'actions',
             width: 110,
             render: (_, item) => (
-                <Space size={4}>
-                    <Tooltip title={t('ssh:cron.testRun')}>
+                <Inline gap={4}>
+                    <Tooltip content={t('ssh:cron.testRun')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Play size={13} />}
                             onClick={() => handleRunNow(item)}
                         />
                     </Tooltip>
-                    <Tooltip title={t('ssh:cron.edit')}>
+                    <Tooltip content={t('ssh:cron.edit')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Edit size={13} />}
                             onClick={() => handleOpenEdit(item)}
                         />
                     </Tooltip>
-                    <Tooltip title={t('ssh:cron.delete')}>
+                    <Tooltip content={t('ssh:cron.delete')}>
                         <Button
-                            size="small"
-                            type="text"
-                            danger
+                            size="sm"
+                            variant="danger-ghost"
                             icon={<Trash2 size={13} />}
                             onClick={() => handleDelete(item)}
                         />
                     </Tooltip>
-                </Space>
+                </Inline>
             ),
         },
     ]
@@ -260,8 +253,8 @@ export default function CronPanel({ sessionId, active, reconnectSeq = 0 }: Props
         <div className={c.cronPanel}>
             <div className={c.toolbar}>
                 <Button
-                    size="small"
-                    type="primary"
+                    size="sm"
+                    variant="primary"
                     icon={<Plus size={13} />}
                     onClick={handleOpenCreate}
                 >
@@ -269,7 +262,7 @@ export default function CronPanel({ sessionId, active, reconnectSeq = 0 }: Props
                 </Button>
 
                 <Input
-                    size="small"
+                    size="sm"
                     className={c.searchInput}
                     value={keyword}
                     placeholder="Search command / expression..."
@@ -281,7 +274,7 @@ export default function CronPanel({ sessionId, active, reconnectSeq = 0 }: Props
                 <div className={c.toolbarActions}>
                     {lastUpdate && <span className={c.lastUpdate}>{t('ssh:cron.updatedAt', { time: lastUpdate })}</span>}
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<RotateCw size={12} />}
                         loading={busy}
                         onClick={fetchCrons}
@@ -293,27 +286,26 @@ export default function CronPanel({ sessionId, active, reconnectSeq = 0 }: Props
 
             {error && (
                 <Alert
-                    type="error"
-                    showIcon
-                    message={error}
+                    variant="error"
+                    title={error}
                     className={c.alertBox}
                     action={
-                        <Button size="small" type="primary" danger onClick={fetchCrons}>
+                        <Button size="sm" variant="danger" onClick={fetchCrons}>
                             {t('common:retry')}
                         </Button>
                     }
                 />
             )}
 
-            <div ref={tableWrapRef} className={c.tableWrap}>
-                <Table<SSHCronItem>
+            <div className={c.tableWrap}>
+                <DataTable<SSHCronItem>
                     rowKey="id"
-                    size="small"
+                    size="sm"
                     columns={columns}
                     dataSource={filteredItems}
                     loading={busy}
                     pagination={{ pageSize: 50, showSizeChanger: true, pageSizeOptions: ['20', '50', '100', '200'] }}
-                    scroll={{ x: 'max-content', y: tableScrollY }}
+                    scroll={{ x: 'max-content', y: 'flex' }}
                 />
             </div>
 
@@ -329,7 +321,7 @@ export default function CronPanel({ sessionId, active, reconnectSeq = 0 }: Props
             <Modal
                 open={!!runCommand}
                 title={`${t('ssh:cron.testRun')}: ${runCommand}`}
-                onCancel={() => setRunCommand('')}
+                onOpenChange={(v) => { if (!v) setRunCommand('') }}
                 width={720}
                 footer={<Button onClick={() => setRunCommand('')}>{t('common:close')}</Button>}
             >

@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Input, Button, Table, Tag, Tooltip, Alert, App } from 'antd'
-import type { ColumnsType } from 'antd/es/table'
+import { Input, Button, DataTable, Tag, Tooltip, Alert, toast, type DataTableColumn } from '@/components/ui'
 import { Search, RotateCw, Power } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
 import { SSHProcessInfo } from '@/types'
 import { errorMessage, formatBytes } from '@/utils'
 import { ConfirmModal, ConfirmState } from '@/components/Modal'
-import { useTableScrollY } from '@/pages/ssh/useTableScrollY'
 import p from '@/pages/ssh/process/ProcessPanel.module.less'
 
 interface Props {
@@ -20,7 +18,6 @@ const emptyConfirm: ConfirmState = { open: false, title: '', message: '' }
 
 export default function ProcessPanel({ sessionId, active, reconnectSeq = 0 }: Props) {
     const { t } = useTranslation(['ssh', 'common'])
-    const { message } = App.useApp()
     const [procs, setProcs] = useState<SSHProcessInfo[]>([])
     const [busy, setBusy] = useState(false)
     const [loaded, setLoaded] = useState(false)
@@ -62,7 +59,7 @@ export default function ProcessPanel({ sessionId, active, reconnectSeq = 0 }: Pr
         } catch (e) {
             const msg = errorMessage(e)
             setError(msg)
-            message.error(msg)
+            toast.error(msg)
         } finally {
             setBusy(false)
             setLoaded(true)
@@ -86,9 +83,6 @@ export default function ProcessPanel({ sessionId, active, reconnectSeq = 0 }: Pr
         )
     }, [procs, keyword])
 
-    const tableWrapRef = useRef<HTMLDivElement | null>(null)
-    const tableScrollY = useTableScrollY(tableWrapRef, filtered.length)
-
     const handleKill = (proc: SSHProcessInfo) => {
         setConfirm({
             open: true,
@@ -99,25 +93,25 @@ export default function ProcessPanel({ sessionId, active, reconnectSeq = 0 }: Pr
                 setConfirm(emptyConfirm)
                 try {
                     await API.sshKillProcess(sessionId, proc.pid)
-                    message.success(t('ssh:process.killSuccess', { pid: proc.pid }))
+                    toast.success(t('ssh:process.killSuccess', { pid: proc.pid }))
                     await fetchProcesses()
                 } catch (e) {
                     const msg = errorMessage(e)
                     setError(msg)
-                    message.error(msg)
+                    toast.error(msg)
                 }
             },
         })
     }
 
-    const columns: ColumnsType<SSHProcessInfo> = [
+    const columns: DataTableColumn<SSHProcessInfo>[] = [
         {
             title: t('ssh:process.pid'),
             dataIndex: 'pid',
             key: 'pid',
             width: 80,
             sorter: (a, b) => a.pid - b.pid,
-            render: (pid) => <Tag color="blue">{pid}</Tag>,
+            render: (pid) => <Tag tone="blue">{pid}</Tag>,
         },
         {
             title: t('ssh:process.user'),
@@ -168,11 +162,10 @@ export default function ProcessPanel({ sessionId, active, reconnectSeq = 0 }: Pr
             key: 'action',
             width: 90,
             render: (_, record) => (
-                <Tooltip title={`${t('ssh:process.kill')} (PID: ${record.pid})`}>
+                <Tooltip content={`${t('ssh:process.kill')} (PID: ${record.pid})`}>
                     <Button
-                        size="small"
-                        type="text"
-                        danger
+                        size="sm"
+                        variant="danger-ghost"
                         icon={<Power size={13} />}
                         onClick={() => handleKill(record)}
                     />
@@ -187,7 +180,7 @@ export default function ProcessPanel({ sessionId, active, reconnectSeq = 0 }: Pr
         <div className={p.processPanel}>
             <div className={p.toolbar}>
                 <Input
-                    size="small"
+                    size="sm"
                     className={p.searchInput}
                     value={keyword}
                     placeholder={t('ssh:process.searchPlaceholder')}
@@ -198,7 +191,7 @@ export default function ProcessPanel({ sessionId, active, reconnectSeq = 0 }: Pr
                 <div className={p.toolbarActions}>
                     {lastUpdate && <span className={p.lastUpdate}>{t('ssh:process.updatedAt', { time: lastUpdate })}</span>}
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<RotateCw size={12} />}
                         loading={busy}
                         onClick={fetchProcesses}
@@ -210,22 +203,21 @@ export default function ProcessPanel({ sessionId, active, reconnectSeq = 0 }: Pr
 
             {error && (
                 <Alert
-                    type="error"
-                    showIcon
-                    message={error}
+                    variant="error"
+                    title={error}
                     className={p.alertBox}
                     action={
-                        <Button size="small" type="primary" danger onClick={fetchProcesses}>
+                        <Button size="sm" variant="danger" onClick={fetchProcesses}>
                             {t('common:retry')}
                         </Button>
                     }
                 />
             )}
 
-            <div ref={tableWrapRef} className={p.tableWrap}>
-                <Table<SSHProcessInfo>
+            <div className={p.tableWrap}>
+                <DataTable<SSHProcessInfo>
                     rowKey="pid"
-                    size="small"
+                    size="sm"
                     columns={columns}
                     dataSource={filtered}
                     loading={busy}
@@ -236,13 +228,12 @@ export default function ProcessPanel({ sessionId, active, reconnectSeq = 0 }: Pr
                         showSizeChanger: true,
                         pageSizeOptions: ['10', '20', '50', '100'],
                         showTotal: (total) => `${t('common:total', { defaultValue: '共' })} ${total}`,
-                        size: 'small',
                         onChange: (p, ps) => {
                             setPage(p)
                             setPageSize(ps)
                         },
                     }}
-                    scroll={{ y: tableScrollY }}
+                    scroll={{ y: 'flex' }}
                 />
             </div>
 

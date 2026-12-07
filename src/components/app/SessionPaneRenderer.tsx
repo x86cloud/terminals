@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { useTranslation } from 'react-i18next'
 import ErrorBoundary from '@/components/ErrorBoundary'
 import ConnectionGuard from '@/components/common/ConnectionGuard'
@@ -32,7 +33,7 @@ export interface SessionPaneRendererProps {
     onDbSelect?: (kind: 'mysql' | 'postgres' | 'mongo', id: string, database: string) => void
 }
 
-export default function SessionPaneRenderer({
+function SessionPaneRenderer({
     kind,
     session,
     active,
@@ -215,3 +216,14 @@ export default function SessionPaneRenderer({
             return null
     }
 }
+
+export default memo(SessionPaneRenderer, (prev, next) => {
+    // Only re-render a mounted pane when its own session/active/settings/drop state changes
+    return (
+        prev.kind === next.kind &&
+        prev.session === next.session &&
+        prev.active === next.active &&
+        prev.nativeDrop === next.nativeDrop &&
+        prev.settings === next.settings
+    )
+})

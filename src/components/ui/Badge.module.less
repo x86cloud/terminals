@@ -1,0 +1,43 @@
+@import (reference) '../../styles/variables.less';
+
+.statusWrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: @font-size;
+    color: @text;
+}
+
+.dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: @text-faint;
+
+    &.success { background: @ok; }
+    &.error { background: @danger; }
+    &.warning { background: @warn; }
+    &.processing { background: @accent; }
+}
+
+.countWrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+
+.countBadge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: @radius-pill;
+    background: @danger;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+}

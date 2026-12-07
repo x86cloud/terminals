@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { Table, Space, Tag, Button, Input, Tooltip, App } from 'antd'
-import type { ColumnsType } from 'antd/es/table'
+import { DataTable, Inline, Tag, Button, Input, Tooltip, toast, type DataTableColumn } from '@/components/ui'
 import {
     Server,
     Layers,
@@ -28,7 +27,6 @@ interface Props {
 
 export default function OverviewTab({ serverId, overview, loading, refreshSignal = 0, onRefresh }: Props) {
     const { t } = useTranslation(['k8s', 'common'])
-    const { message } = App.useApp()
     const [nodes, setNodes] = useState<K8sNodeInfo[]>([])
     const [nodeLoading, setNodeLoading] = useState(false)
     const [searchKw, setSearchKw] = useState('')
@@ -45,13 +43,13 @@ export default function OverviewTab({ serverId, overview, loading, refreshSignal
             setNodes(list)
         } catch (err: any) {
             if (seq !== reqSeqRef.current) return
-            message.error(t('overview.fetchNodesFail', { defaultValue: '获取节点列表失败: {{error}}', error: err.message || String(err) }))
+            toast.error(t('overview.fetchNodesFail', { defaultValue: '获取节点列表失败: {{error}}', error: err.message || String(err) }))
         } finally {
             if (seq === reqSeqRef.current) {
                 setNodeLoading(false)
             }
         }
-    }, [serverId, message, t])
+    }, [serverId, t])
 
     useEffect(() => {
         void fetchNodes()
@@ -74,29 +72,29 @@ export default function OverviewTab({ serverId, overview, loading, refreshSignal
         )
     })
 
-    const columns: ColumnsType<K8sNodeInfo> = [
+    const columns: DataTableColumn<K8sNodeInfo>[] = [
         {
             title: t('overview.colNodeName', { defaultValue: '节点名称 (Node Name)' }),
             dataIndex: 'name',
             key: 'name',
             width: 220,
             render: (name: string) => (
-                <Space size={8}>
+                <Inline gap={8}>
                     <Server size={14} color="var(--accent)" />
                     <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--text)' }}>{name}</span>
-                    <Tooltip title={t('overview.copyNodeName', { defaultValue: '复制节点名称' })}>
+                    <Tooltip content={t('overview.copyNodeName', { defaultValue: '复制节点名称' })}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Copy size={11} />}
                             onClick={async () => {
                                 if (await copyText(name)) {
-                                    message.success(t('overview.copiedNodeName', { defaultValue: '已复制节点名称' }))
+                                    toast.success(t('overview.copiedNodeName', { defaultValue: '已复制节点名称' }))
                                 }
                             }}
                         />
                     </Tooltip>
-                </Space>
+                </Inline>
             ),
         },
         {
@@ -122,13 +120,13 @@ export default function OverviewTab({ serverId, overview, loading, refreshSignal
             render: (roles: string) => {
                 const parts = (roles || 'worker').split(', ')
                 return (
-                    <Space size={4} wrap>
+                    <Inline gap={4} wrap>
                         {parts.map((r) => (
-                            <Tag key={r} color={r.includes('control-plane') || r.includes('master') ? 'purple' : 'blue'}>
+                            <Tag key={r} tone={r.includes('control-plane') || r.includes('master') ? 'purple' : 'blue'}>
                                 {r}
                             </Tag>
                         ))}
-                    </Space>
+                    </Inline>
                 )
             },
         },
@@ -153,10 +151,10 @@ export default function OverviewTab({ serverId, overview, loading, refreshSignal
             width: 200,
             render: (_, record) => (
                 <div style={{ fontSize: 12, fontFamily: 'var(--font-mono)' }}>
-                    <Space size={8}>
+                    <Inline gap={8}>
                         <span>{t('overview.cpuCores', { defaultValue: 'CPU: {{cores}} 核', cores: record.cpuCapacity })}</span>
                         <span>{t('overview.memCapacity', { defaultValue: '内存: {{mem}}', mem: record.memCapacity })}</span>
-                    </Space>
+                    </Inline>
                     <div style={{ color: 'var(--text-dim)', fontSize: 11, marginTop: 2 }}>
                         {t('overview.podsCapacity', { defaultValue: 'Pods 容量: {{pods}}', pods: record.podsCapacity })}
                     </div>
@@ -272,7 +270,7 @@ export default function OverviewTab({ serverId, overview, loading, refreshSignal
                             setPage(1)
                         }}
                         style={{ width: 280 }}
-                        size="small"
+                        size="sm"
                         allowClear
                     />
                 </div>
@@ -280,7 +278,7 @@ export default function OverviewTab({ serverId, overview, loading, refreshSignal
                 <div className={s.toolbarRight}>
                     <Button
                         icon={<RefreshCw size={13} className={nodeLoading || loading ? 'animate-spin' : ''} />}
-                        size="small"
+                        size="sm"
                         onClick={() => {
                             onRefresh()
                             fetchNodes()
@@ -292,19 +290,23 @@ export default function OverviewTab({ serverId, overview, loading, refreshSignal
             </div>
 
             {/* 节点表格 */}
-            <Table
+            <DataTable
                 columns={columns}
                 dataSource={filtered}
                 rowKey="name"
                 loading={nodeLoading || loading}
-                size="small"
+                size="sm"
                 pagination={{
                     current: page,
                     pageSize: pageSize,
                     total: filtered.length,
                     showSizeChanger: true,
                     pageSizeOptions: ['10', '20', '50', '100'],
-                    showTotal: (total, range) => t('common:paginationTotal', { defaultValue: `第 ${range[0]}-${range[1]} 条 / 共 ${total} 条`, from: range[0], to: range[1], total }),
+                    showTotal: (total) => {
+                        const from = total === 0 ? 0 : (page - 1) * pageSize + 1
+                        const to = Math.min(page * pageSize, total)
+                        return t('common:paginationTotal', { defaultValue: `第 ${from}-${to} 条 / 共 ${total} 条`, from, to, total })
+                    },
                     onChange: (p, ps) => {
                         setPage(p)
                         setPageSize(ps)

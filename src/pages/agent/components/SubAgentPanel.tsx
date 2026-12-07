@@ -1,4 +1,4 @@
-import { Button, Switch, Tooltip } from 'antd'
+import { Button, Switch, Tooltip } from '@/components/ui'
 import { PanelRightClose } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import ClientIcon from '@/components/ClientIcon'
@@ -27,10 +27,10 @@ export default function SubAgentPanel({ subagents, onToggle, onCollapse }: Props
                         {enabledCount}/{subagents.length}
                     </span>
                 </div>
-                <Tooltip title={t('collapseSubPanelTip')}>
+                <Tooltip content={t('collapseSubPanelTip')}>
                     <Button
-                        size="small"
-                        type="text"
+                        size="sm"
+                        variant="ghost"
                         icon={<PanelRightClose size={14} />}
                         onClick={onCollapse}
                     />
@@ -86,9 +86,9 @@ export default function SubAgentPanel({ subagents, onToggle, onCollapse }: Props
                                     </div>
 
                                     <Switch
-                                        size="small"
+                                        size="sm"
                                         checked={agent.enabled}
-                                        onChange={(checked) => void onToggle(agent.agentId, checked)}
+                                        onCheckedChange={(checked) => void onToggle(agent.agentId, checked)}
                                     />
                                 </div>
                             ))}

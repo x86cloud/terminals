@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Modal, Button, Input, InputNumber, Slider, Space, Tag, Switch, App } from 'antd'
+import { Modal, Button, Input, PasswordInput, InputNumber, Slider, Inline, Tag, Switch, toast, type TagTone } from '@/components/ui'
 import { Sparkles, Server } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import i18n from 'i18next'
@@ -85,7 +85,6 @@ export const ModelEditModal: React.FC<Props> = ({
     onClose,
 }) => {
     const { t } = useTranslation(['settings', 'common'])
-    const { message } = App.useApp()
     const [name, setName] = useState('')
     const [model, setModel] = useState('')
     const [baseUrl, setBaseUrl] = useState('')
@@ -129,7 +128,7 @@ export const ModelEditModal: React.FC<Props> = ({
         if (presetData.enableMultimodal !== undefined) {
             setEnableMultimodal(presetData.enableMultimodal)
         }
-        message.success(
+        toast.success(
             t('aiAgent.presetApplied', {
                 name: presetData.name,
                 defaultValue: `已应用 ${presetData.name} 预设模板`,
@@ -139,15 +138,15 @@ export const ModelEditModal: React.FC<Props> = ({
 
     const handleSubmit = () => {
         if (!name.trim()) {
-            message.warning(t('aiAgent.enterNameWarn', '请输入模型显示名称'))
+            toast.warning(t('aiAgent.enterNameWarn', '请输入模型显示名称'))
             return
         }
         if (!model.trim()) {
-            message.warning(t('aiAgent.enterModelWarn', '请输入模型标识'))
+            toast.warning(t('aiAgent.enterModelWarn', '请输入模型标识'))
             return
         }
         if (!baseUrl.trim()) {
-            message.warning(t('aiAgent.enterBaseUrlWarn', '请输入 API 服务地址'))
+            toast.warning(t('aiAgent.enterBaseUrlWarn', '请输入 API 服务地址'))
             return
         }
 
@@ -172,22 +171,24 @@ export const ModelEditModal: React.FC<Props> = ({
         <Modal
             open={open}
             title={
-                <Space size={8}>
+                <Inline gap={8}>
                     <Server size={18} color="var(--accent)" />
                     <span>
                         {isEdit
                             ? t('aiAgent.editModel', '编辑模型配置')
                             : t('aiAgent.addModel', '添加大模型')}
                     </span>
-                </Space>
+                </Inline>
             }
             width={520}
-            destroyOnHidden
-            onCancel={onClose}
+            destroyOnClose
+            onOpenChange={(v) => {
+                if (!v) onClose()
+            }}
             footer={
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                     <Button onClick={onClose}>{t('common:cancel', '取消')}</Button>
-                    <Button type="primary" onClick={handleSubmit}>
+                    <Button variant="primary" onClick={handleSubmit}>
                         {t('common:save', '保存配置')}
                     </Button>
                 </div>
@@ -204,7 +205,7 @@ export const ModelEditModal: React.FC<Props> = ({
                         {PRESETS.map((p) => (
                             <Tag
                                 key={p.id}
-                                color={p.color}
+                                tone={p.color as TagTone}
                                 style={{ cursor: 'pointer', padding: '2px 8px' }}
                                 onClick={() => handleApplyPreset(p.data)}
                             >
@@ -275,7 +276,7 @@ export const ModelEditModal: React.FC<Props> = ({
                                 {t('aiAgent.keyEncryptedHint', '密钥加密存储于本地')}
                             </span>
                         </div>
-                        <Input.Password
+                        <PasswordInput
                             value={apiKey}
                             onChange={(e) => setApiKey(e.target.value)}
                             placeholder="sk-..."
@@ -294,7 +295,7 @@ export const ModelEditModal: React.FC<Props> = ({
                                 max={2097152}
                                 step={4096}
                                 value={contextTokens}
-                                onChange={(val) => setContextTokens(val || 65536)}
+                                onValueChange={(val) => setContextTokens(val || 65536)}
                             />
                         </div>
 
@@ -309,7 +310,7 @@ export const ModelEditModal: React.FC<Props> = ({
                                 max={2}
                                 step={0.1}
                                 value={temperature}
-                                onChange={(val) => setTemperature(val)}
+                                onValueChange={(val) => setTemperature(val)}
                             />
                         </div>
                     </div>
@@ -337,7 +338,7 @@ export const ModelEditModal: React.FC<Props> = ({
                         </div>
                         <Switch
                             checked={enableMultimodal}
-                            onChange={(checked) => setEnableMultimodal(checked)}
+                            onCheckedChange={(checked) => setEnableMultimodal(checked)}
                         />
                     </div>
                 </div>

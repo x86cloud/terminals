@@ -1,5 +1,5 @@
 import React from 'react'
-import { Input, InputNumber, Radio, Button, Space, Collapse } from 'antd'
+import { Input, PasswordInput, InputNumber, RadioGroup, Button, Stack, Inline, Collapse } from '@/components/ui'
 import { Key, Sliders } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
@@ -28,7 +28,7 @@ export const SshForm: React.FC<ServerFormProps> = ({
     }
 
     return (
-        <Space orientation="vertical" size={14} style={{ width: '100%' }}>
+        <Stack gap={14} style={{ width: '100%' }}>
             <BasicFields form={form} update={update} groups={groups} />
 
             {/* 标准 Host + Port */}
@@ -48,7 +48,7 @@ export const SshForm: React.FC<ServerFormProps> = ({
                         max={65535}
                         style={{ width: '100%' }}
                         value={form.port}
-                        onChange={(val) => update({ port: val || 22 })}
+                        onValueChange={(val) => update({ port: val || 22 })}
                     />
                 </div>
             </div>
@@ -65,14 +65,15 @@ export const SshForm: React.FC<ServerFormProps> = ({
                 </div>
                 <div>
                     <div style={{ fontSize: 13, marginBottom: 4, fontWeight: 500 }}>{t('authType')}</div>
-                    <Radio.Group
+                    <RadioGroup
+                        variant="button"
                         value={form.authType || 'password'}
-                        onChange={(e) => update({ authType: e.target.value })}
-                        buttonStyle="solid"
-                    >
-                        <Radio.Button value="password">{t('authPassword')}</Radio.Button>
-                        <Radio.Button value="key">{t('authKey')}</Radio.Button>
-                    </Radio.Group>
+                        onValueChange={(val) => update({ authType: val })}
+                        options={[
+                            { label: t('authPassword'), value: 'password' },
+                            { label: t('authKey'), value: 'key' },
+                        ]}
+                    />
                 </div>
             </div>
 
@@ -80,8 +81,9 @@ export const SshForm: React.FC<ServerFormProps> = ({
                 <>
                     <div>
                         <div style={{ fontSize: 13, marginBottom: 4, fontWeight: 500 }}>{t('privateKey')}</div>
-                        <Space.Compact style={{ width: '100%' }}>
+                        <Inline gap={6} style={{ width: '100%' }}>
                             <Input
+                                style={{ flex: 1 }}
                                 placeholder={t('privateKeyPlaceholder')}
                                 value={form.privateKey || ''}
                                 onChange={(e) => update({ privateKey: e.target.value })}
@@ -89,11 +91,11 @@ export const SshForm: React.FC<ServerFormProps> = ({
                             <Button icon={<Key size={14} />} onClick={handlePickPrivateKey}>
                                 {t('selectKeyFile')}
                             </Button>
-                        </Space.Compact>
+                        </Inline>
                     </div>
                     <div>
                         <div style={{ fontSize: 13, marginBottom: 4, fontWeight: 500 }}>{t('passphrase')}</div>
-                        <Input.Password
+                        <PasswordInput
                             placeholder={t('passphrasePlaceholder')}
                             value={form.passphrase || ''}
                             onChange={(e) => update({ passphrase: e.target.value })}
@@ -103,7 +105,7 @@ export const SshForm: React.FC<ServerFormProps> = ({
             ) : (
                 <div>
                     <div style={{ fontSize: 13, marginBottom: 4, fontWeight: 500 }}>{t('password')}</div>
-                    <Input.Password
+                    <PasswordInput
                         placeholder={t('passwordPlaceholder')}
                         value={form.password || ''}
                         onChange={(e) => update({ password: e.target.value })}
@@ -113,19 +115,18 @@ export const SshForm: React.FC<ServerFormProps> = ({
 
             {/* 高级选项 */}
             <Collapse
-                ghost
-                size="small"
+                bordered={false}
                 items={[
                     {
                         key: 'advanced',
                         label: (
-                            <Space size={6}>
+                            <Inline gap={6}>
                                 <Sliders size={13} />
                                 <span style={{ fontSize: 13 }}>{t('advanced')}</span>
-                            </Space>
+                            </Inline>
                         ),
                         children: (
-                            <Space orientation="vertical" size={10} style={{ width: '100%' }}>
+                            <Stack gap={10} style={{ width: '100%' }}>
                                 <div>
                                     <div style={{ fontSize: 12, marginBottom: 4 }}>{t('ssh.sftpHome')}</div>
                                     <Input
@@ -134,11 +135,11 @@ export const SshForm: React.FC<ServerFormProps> = ({
                                         onChange={(e) => update({ sftpHome: e.target.value })}
                                     />
                                 </div>
-                            </Space>
+                            </Stack>
                         ),
                     },
                 ]}
             />
-        </Space>
+        </Stack>
     )
 }

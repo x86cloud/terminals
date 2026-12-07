@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Tooltip, message } from 'antd'
+import { Button, Tooltip, toast } from '@/components/ui'
 import { Bot, PanelRightOpen, Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AppSettings } from '@/types'
@@ -60,7 +60,7 @@ export default function AgentPage({
         if (!prompt) return
         if (streaming) {
             setDraft(prompt)
-            message.info('当前对话仍在执行中，指令已填入输入框')
+            toast.info('当前对话仍在执行中，指令已填入输入框')
             return
         }
         void sendMessage(prompt)
@@ -87,7 +87,7 @@ export default function AgentPage({
             if (!picked) return
             await updateWorkspaceDir(picked)
         } catch (err) {
-            message.error(typeof err === 'string' ? err : err instanceof Error ? err.message : String(err))
+            toast.error(typeof err === 'string' ? err : err instanceof Error ? err.message : String(err))
         }
     }, [streaming, updateWorkspaceDir])
 
@@ -113,10 +113,10 @@ export default function AgentPage({
                             onRename={renameConversation}
                             onDelete={deleteConversation}
                         />
-                        <Tooltip title={t('newChatTip', '新建对话')}>
+                        <Tooltip content={t('newChatTip', '新建对话')}>
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 icon={<Plus size={14} />}
                                 onClick={newConversation}
                             >
@@ -124,10 +124,10 @@ export default function AgentPage({
                             </Button>
                         </Tooltip>
                         {!panelOpen && (
-                            <Tooltip title={t('expandSubPanelTip', '展开子 Agent 栏')}>
+                            <Tooltip content={t('expandSubPanelTip', '展开子 Agent 栏')}>
                                 <Button
-                                    size="small"
-                                    type="text"
+                                    size="sm"
+                                    variant="ghost"
                                     icon={<PanelRightOpen size={14} />}
                                     onClick={() => setPanelOpen(true)}
                                 />
@@ -140,7 +140,7 @@ export default function AgentPage({
                             <div className={s.turnError} style={{ maxWidth: 760, margin: '0 auto' }}>
                                 <span>{t('aiDisabledBanner')}</span>
                                 {onOpenSettings && (
-                                    <Button size="small" type="link" onClick={onOpenSettings}>
+                                    <Button size="sm" variant="link" onClick={onOpenSettings}>
                                         {t('goToSettings', '前往设置')}
                                     </Button>
                                 )}

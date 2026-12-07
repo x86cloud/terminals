@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { Table, Button, Tag, Modal, App } from 'antd'
+import { DataTable, Button, Tag, Modal, Inline, toast } from '@/components/ui'
 import { RotateCw, Edit2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
@@ -16,7 +16,6 @@ export default function FunctionsPanel({
     schema: string
 }) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const [funcs, setFuncs] = useState<PgFunction[]>([])
     const [loading, setLoading] = useState(false)
     const [editingFunc, setEditingFunc] = useState<PgFunction | null>(null)
@@ -33,7 +32,7 @@ export default function FunctionsPanel({
             setFuncs(list || [])
         } catch (e: any) {
             if (reqId !== reqIdRef.current) return
-            message.error(t('postgres.loadFuncFailed', { error: e.message || e }))
+            toast.error(t('postgres.loadFuncFailed', { error: e.message || e }))
         } finally {
             if (reqId === reqIdRef.current) setLoading(false)
         }
@@ -49,10 +48,10 @@ export default function FunctionsPanel({
         try {
             await API.postgresRun(serverId, dbName, defContent.trim())
             setEditingFunc(null)
-            message.success(t('postgres.funcs.saveSuccess'))
+            toast.success(t('postgres.funcs.saveSuccess'))
             loadFunctions()
         } catch (e: any) {
-            message.error(t('postgres.funcs.saveFail', { error: e.message || e }))
+            toast.error(t('postgres.funcs.saveFail', { error: e.message || e }))
         } finally {
             setSaving(false)
         }
@@ -67,12 +66,12 @@ export default function FunctionsPanel({
                         {t('postgres.funcs.schemaCount', { schema, count: funcs.length })}
                     </span>
                 </div>
-                <Button size="small" icon={<RotateCw size={13} />} loading={loading} onClick={loadFunctions} />
+                <Button size="sm" icon={<RotateCw size={13} />} loading={loading} onClick={loadFunctions} />
             </div>
 
             <div style={{ flex: 1, overflow: 'auto', background: 'var(--bg-surface-secondary)', border: '1px solid var(--border-color)', borderRadius: 8, padding: 16 }}>
-                <Table
-                    size="small"
+                <DataTable
+                    size="sm"
                     dataSource={funcs}
                     rowKey="name"
                     pagination={false}
@@ -84,9 +83,9 @@ export default function FunctionsPanel({
                                 <span>
                                     <strong>{name}</strong>
                                     {r.isProc ? (
-                                        <Tag color="purple" style={{ marginLeft: 6 }}>PROCEDURE</Tag>
+                                        <Tag tone="purple" style={{ marginLeft: 6 }}>PROCEDURE</Tag>
                                     ) : (
-                                        <Tag color="blue" style={{ marginLeft: 6 }}>FUNCTION</Tag>
+                                        <Tag tone="blue" style={{ marginLeft: 6 }}>FUNCTION</Tag>
                                     )}
                                 </span>
                             ),
@@ -100,8 +99,8 @@ export default function FunctionsPanel({
                             width: 120,
                             render: (_, r: PgFunction) => (
                                 <Button
-                                    size="small"
-                                    type="link"
+                                    size="sm"
+                                    variant="link"
                                     icon={<Edit2 size={13} />}
                                     style={{ padding: 0 }}
                                     onClick={() => {
@@ -122,11 +121,15 @@ export default function FunctionsPanel({
                 title={t('postgres.funcs.editorTitle', { name: editingFunc?.name })}
                 open={!!editingFunc}
                 width={800}
-                onCancel={() => setEditingFunc(null)}
-                onOk={handleSaveDef}
-                confirmLoading={saving}
-                okText={t('postgres.funcs.saveBtn')}
-                cancelText={t('postgres.funcs.close')}
+                onOpenChange={(v) => !v && setEditingFunc(null)}
+                footer={
+                    <Inline justify="flex-end" gap={8}>
+                        <Button onClick={() => setEditingFunc(null)}>{t('postgres.funcs.close')}</Button>
+                        <Button variant="primary" loading={saving} onClick={handleSaveDef}>
+                            {t('postgres.funcs.saveBtn')}
+                        </Button>
+                    </Inline>
+                }
             >
                 <div style={{ marginTop: 12, border: '1px solid var(--border-color)', borderRadius: 6, overflow: 'hidden' }}>
                     <CodeEditor

@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Modal, Form, Input, Space, Button, Alert, Tag } from 'antd'
+import { Modal, Form, FormItem, useForm, PasswordInput, Inline, Button, Alert, Tag } from '@/components/ui'
 import { KeyRound, Dices } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
@@ -23,7 +23,7 @@ export const ChangePasswordModal: React.FC<Props> = ({
     onSuccess,
 }) => {
     const { t } = useTranslation(['db', 'common'])
-    const [form] = Form.useForm()
+    const form = useForm()
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
 
@@ -66,69 +66,72 @@ export const ChangePasswordModal: React.FC<Props> = ({
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <KeyRound size={18} color="var(--accent)" />
                     <span style={{ fontWeight: 600 }}>{t('db:mysql.changePassword.title')}</span>
-                    <Tag color="processing" style={{ margin: 0, fontFamily: 'var(--font-mono)' }}>
+                    <Tag tone="primary" style={{ margin: 0, fontFamily: 'var(--font-mono)' }}>
                         {user}@{host}
                     </Tag>
                 </div>
             }
             open={open}
-            onCancel={onClose}
-            onOk={handleOk}
-            confirmLoading={busy}
-            okText={t('db:mysql.changePassword.ok')}
-            cancelText={t('common:cancel')}
+            onOpenChange={(v) => { if (!v && !busy) onClose() }}
             width={480}
-            destroyOnHidden
+            footer={
+                <Inline gap={8} justify="end">
+                    <Button onClick={onClose} disabled={busy}>{t('common:cancel')}</Button>
+                    <Button variant="primary" loading={busy} onClick={handleOk}>{t('db:mysql.changePassword.ok')}</Button>
+                </Inline>
+            }
         >
             {error && (
                 <Alert
-                    type="error"
+                    variant="error"
                     title={t('db:mysql.changePassword.fail')}
                     description={error}
-                    showIcon
                     style={{ marginBottom: 16 }}
                 />
             )}
 
             <Form form={form} layout="vertical">
-                <Form.Item
+                <FormItem
                     name="password"
                     label={t('db:mysql.changePassword.newPassword')}
                     rules={[{ required: true, message: t('db:mysql.changePassword.newPasswordRequired') }]}
                 >
-                    <Space.Compact style={{ width: '100%' }}>
-                        <Input.Password
-                            prefix={<KeyRound size={14} color="var(--text-dim)" />}
-                            placeholder={t('db:mysql.changePassword.newPasswordPlaceholder')}
-                            autoFocus
-                        />
+                    <Inline gap={6} style={{ width: '100%' }}>
+                        <div style={{ flex: 1 }}>
+                            <PasswordInput
+                                prefix={<KeyRound size={14} color="var(--text-dim)" />}
+                                placeholder={t('db:mysql.changePassword.newPasswordPlaceholder')}
+                                value={form.getFieldValue('password') ?? ''}
+                                onValueChange={(v) => form.setFieldValue('password', v)}
+                                autoFocus
+                            />
+                        </div>
                         <Button icon={<Dices size={14} />} onClick={generateRandomPassword} title={t('db:mysql.changePassword.randomGenTitle')}>
                             {t('db:mysql.changePassword.randomGen')}
                         </Button>
-                    </Space.Compact>
-                </Form.Item>
+                    </Inline>
+                </FormItem>
 
-                <Form.Item
+                <FormItem
                     name="confirmPassword"
                     label={t('db:mysql.changePassword.confirmPassword')}
-                    dependencies={['password']}
                     rules={[
                         { required: true, message: t('db:mysql.changePassword.confirmPasswordRequired') },
-                        ({ getFieldValue }) => ({
-                            validator(_, value) {
-                                if (!value || getFieldValue('password') === value) {
+                        {
+                            validator(value, values) {
+                                if (!value || values.password === value) {
                                     return Promise.resolve()
                                 }
                                 return Promise.reject(new Error(t('db:mysql.changePassword.mismatch')))
                             },
-                        }),
+                        },
                     ]}
                 >
-                    <Input.Password
+                    <PasswordInput
                         prefix={<KeyRound size={14} color="var(--text-dim)" />}
                         placeholder={t('db:mysql.changePassword.confirmPasswordPlaceholder')}
                     />
-                </Form.Item>
+                </FormItem>
             </Form>
         </Modal>
     )

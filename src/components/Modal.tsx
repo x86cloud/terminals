@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Modal as AntdModal, Input, Button } from 'antd'
 import { useTranslation } from 'react-i18next'
+import { Modal as UiModal, Input, Button } from '@/components/ui'
 
 interface BaseProps {
     open: boolean
@@ -13,17 +13,19 @@ interface BaseProps {
 
 export function Modal({ open, title, onClose, children, footer, width = 480 }: BaseProps) {
     return (
-        <AntdModal
+        <UiModal
             open={open}
             title={title}
-            onCancel={onClose}
+            onOpenChange={(next) => {
+                if (!next) onClose()
+            }}
             width={width}
             footer={footer !== undefined ? footer : null}
-            destroyOnHidden
+            destroyOnClose
             centered
         >
-            <div style={{ paddingTop: 8 }}>{children}</div>
-        </AntdModal>
+            <div>{children}</div>
+        </UiModal>
     )
 }
 
@@ -46,13 +48,14 @@ export function PromptModal({
 }) {
     const { t } = useTranslation('common')
     const [value, setValue] = useState(state.value)
-    const inputRef = useRef<any>(null)
+    const inputRef = useRef<HTMLInputElement | null>(null)
 
     useEffect(() => {
         setValue(state.value)
         if (state.open) {
             const timer = window.setTimeout(() => {
-                inputRef.current?.focus({ cursor: 'all' })
+                inputRef.current?.focus()
+                inputRef.current?.select()
             }, 50)
             return () => window.clearTimeout(timer)
         }
@@ -69,9 +72,9 @@ export function PromptModal({
             title={state.title}
             onClose={onCancel}
             footer={
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                     <Button onClick={onCancel}>{t('cancel')}</Button>
-                    <Button type="primary" danger={state.danger} onClick={submit}>
+                    <Button variant={state.danger ? 'danger' : 'primary'} onClick={submit}>
                         {state.confirmText || t('ok')}
                     </Button>
                 </div>
@@ -109,11 +112,10 @@ export function ConfirmModal({ state, onCancel }: { state: ConfirmState; onCance
             title={state.title}
             onClose={onCancel}
             footer={
-                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                     <Button onClick={onCancel}>{state.cancelText || t('cancel')}</Button>
                     <Button
-                        type="primary"
-                        danger={state.danger}
+                        variant={state.danger ? 'danger' : 'primary'}
                         onClick={() => state.onConfirm?.()}
                     >
                         {state.confirmText || t('ok')}

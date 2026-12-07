@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Input, Popconfirm, Popover, Tooltip } from 'antd'
+import { Button, Input, Popconfirm, Popover, Tooltip } from '@/components/ui'
 import { Check, Edit2, History, Trash2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AgentSessionRecord } from '@/types'
@@ -78,11 +78,11 @@ export default function HistoryDropdown({
                                 <div className={s.historyMeta}>
                                     {isEditing ? (
                                         <Input
-                                            size="small"
+                                            size="sm"
                                             value={draftTitle}
                                             autoFocus
                                             onClick={(e) => e.stopPropagation()}
-                                            onChange={(e) => setDraftTitle(e.target.value)}
+                                            onValueChange={setDraftTitle}
                                             onPressEnter={(e) => {
                                                 e.stopPropagation()
                                                 void commitRename(c.id)
@@ -106,14 +106,14 @@ export default function HistoryDropdown({
                                     {isEditing ? (
                                         <>
                                             <Button
-                                                size="small"
-                                                type="text"
+                                                size="sm"
+                                                variant="ghost"
                                                 icon={<Check size={12} />}
                                                 onClick={() => void commitRename(c.id)}
                                             />
                                             <Button
-                                                size="small"
-                                                type="text"
+                                                size="sm"
+                                                variant="ghost"
                                                 icon={<X size={12} />}
                                                 onClick={() => setEditingId(null)}
                                             />
@@ -121,8 +121,8 @@ export default function HistoryDropdown({
                                     ) : (
                                         <>
                                             <Button
-                                                size="small"
-                                                type="text"
+                                                size="sm"
+                                                variant="ghost"
                                                 icon={<Edit2 size={12} />}
                                                 onClick={() => {
                                                     setEditingId(c.id)
@@ -131,14 +131,14 @@ export default function HistoryDropdown({
                                             />
                                             <Popconfirm
                                                 title={t('agent:history.deleteConfirm')}
-                                                okText={t('agent:history.deleteOk')}
+                                                confirmText={t('agent:history.deleteOk')}
                                                 cancelText={t('common:cancel')}
+                                                danger
                                                 onConfirm={() => void onDelete(c.id)}
                                             >
                                                 <Button
-                                                    size="small"
-                                                    type="text"
-                                                    danger
+                                                    size="sm"
+                                                    variant="danger-ghost"
                                                     icon={<Trash2 size={12} />}
                                                 />
                                             </Popconfirm>
@@ -156,13 +156,13 @@ export default function HistoryDropdown({
     return (
         <Popover
             trigger="click"
-            placement="bottomRight"
+            placement="bottom-end"
             open={open}
             onOpenChange={handleOpenChange}
             content={content}
         >
-            <Tooltip title={t('agent:history.tooltip')}>
-                <Button size="small" type="text" icon={<History size={14} />}>
+            <Tooltip content={t('agent:history.tooltip')}>
+                <Button size="sm" variant="ghost" icon={<History size={14} />}>
                     {t('agent:history.button')}
                 </Button>
             </Tooltip>

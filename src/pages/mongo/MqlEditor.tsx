@@ -1,17 +1,17 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import {
-    Select,
-    Button,
-    Space,
-    Tag,
-    Segmented,
-    Tooltip,
     Alert,
+    Button,
     Dropdown,
-    MenuProps,
+    Inline,
     Pagination,
-    App,
-} from 'antd'
+    Segmented,
+    Select,
+    Tag,
+    Tooltip,
+    toast,
+    type DropdownItem,
+} from '@/components/ui'
 import {
     Play,
     Code,
@@ -40,7 +40,6 @@ interface Props {
 
 export default function MqlEditor({ session, databases, currentDb, onChangeDb, collectionsMap = {} }: Props) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const id = session.id
     const [db, setDb] = useState<string>(currentDb || databases[0] || 'admin')
     const [selectedColl, setSelectedColl] = useState<string>('')
@@ -106,16 +105,16 @@ export default function MqlEditor({ session, databases, currentDb, onChangeDb, c
         try {
             const obj = JSON.parse(code)
             setCode(JSON.stringify(obj, null, 2))
-            message.success(t('mongo.mql.jsonFormatted', 'JSON 已格式化'))
+            toast.success(t('mongo.mql.jsonFormatted', 'JSON 已格式化'))
         } catch {
-            message.warning(t('mongo.mql.invalidJson', '当前输入不是有效的 JSON'))
+            toast.warning(t('mongo.mql.invalidJson', '当前输入不是有效的 JSON'))
         }
     }
 
     // 运行查询
     const handleRun = useCallback(async () => {
         if (!db) {
-            message.warning(t('mongo.mql.selectDbWarn', '请先选择目标数据库'))
+            toast.warning(t('mongo.mql.selectDbWarn', '请先选择目标数据库'))
             return
         }
         setBusy(true)
@@ -282,30 +281,28 @@ export default function MqlEditor({ session, databases, currentDb, onChangeDb, c
         return [indexCol, ...cols]
     }, [resultRows])
 
-    const templateMenu: MenuProps = {
-        items: templates.map((tItem) => ({
-            key: tItem.key,
-            label: tItem.label,
-            onClick: () => {
-                let text = tItem.content
-                if (selectedColl && (tItem.key === 'find' || tItem.key === 'aggregate' || tItem.key === 'count' || tItem.key === 'distinct')) {
-                    text = text.replace(/"users"/g, `"${selectedColl}"`)
-                }
-                setCode(text)
-            },
-        })),
-    }
+    const templateMenuItems: DropdownItem[] = templates.map((tItem) => ({
+        key: tItem.key,
+        label: tItem.label,
+        onClick: () => {
+            let text = tItem.content
+            if (selectedColl && (tItem.key === 'find' || tItem.key === 'aggregate' || tItem.key === 'count' || tItem.key === 'distinct')) {
+                text = text.replace(/"users"/g, `"${selectedColl}"`)
+            }
+            setCode(text)
+        },
+    }))
 
     return (
         <div className={e.mqlWrap}>
             {/* 顶部工具栏 */}
             <div className={e.toolbar}>
-                <Space size={8}>
+                <Inline gap={8}>
                     <Select
-                        size="small"
+                        size="sm"
                         style={{ width: 140 }}
                         value={db}
-                        onChange={(v) => {
+                        onValueChange={(v) => {
                             setDb(v)
                             onChangeDb(v)
                         }}
@@ -313,26 +310,26 @@ export default function MqlEditor({ session, databases, currentDb, onChangeDb, c
                         placeholder={t('mongo.mql.selectDbPlaceholder', '选择数据库')}
                     />
                     <Select
-                        size="small"
+                        size="sm"
                         style={{ width: 140 }}
                         value={selectedColl || undefined}
-                        onChange={setSelectedColl}
+                        onValueChange={(v) => setSelectedColl(v || '')}
                         options={collections.map((c) => ({ label: c, value: c }))}
                         placeholder={t('mongo.mql.selectCollPlaceholder', '选择集合')}
                         allowClear
                     />
-                    <Dropdown menu={templateMenu}>
-                        <Button size="small" icon={<ChevronDown size={12} />}>
+                    <Dropdown items={templateMenuItems}>
+                        <Button size="sm" icon={<ChevronDown size={12} />}>
                             {t('mongo.mql.cmdTemplates', '指令模板')}
                         </Button>
                     </Dropdown>
-                </Space>
+                </Inline>
 
-                <Space size={8} style={{ marginLeft: 8 }}>
-                    <Tooltip title={t('mongo.mql.execTooltip', '执行当前指令 (快捷键: Ctrl + Enter)')}>
+                <Inline gap={8} style={{ marginLeft: 8 }}>
+                    <Tooltip content={t('mongo.mql.execTooltip', '执行当前指令 (快捷键: Ctrl + Enter)')}>
                         <Button
-                            type="primary"
-                            size="small"
+                            variant="primary"
+                            size="sm"
                             icon={<Play size={12} />}
                             loading={busy}
                             onClick={handleRun}
@@ -340,20 +337,20 @@ export default function MqlEditor({ session, databases, currentDb, onChangeDb, c
                             {t('mongo.mql.execute', '执行')}
                         </Button>
                     </Tooltip>
-                    <Button size="small" icon={<FileText size={12} />} loading={busy} onClick={handleExplain}>
+                    <Button size="sm" icon={<FileText size={12} />} loading={busy} onClick={handleExplain}>
                         {t('mongo.mql.explainBtn', 'Explain 执行计划')}
                     </Button>
-                    <Button size="small" icon={<AlignLeft size={12} />} onClick={formatCode}>
+                    <Button size="sm" icon={<AlignLeft size={12} />} onClick={formatCode}>
                         {t('mongo.mql.format', '格式化')}
                     </Button>
-                    <Button size="small" icon={<Trash2 size={12} />} onClick={() => setCode('{\n  \n}')}>
+                    <Button size="sm" icon={<Trash2 size={12} />} onClick={() => setCode('{\n  \n}')}>
                         {t('mongo.mql.clear', '清空')}
                     </Button>
-                </Space>
+                </Inline>
 
                 <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
-                    {duration > 0 && <Tag color="geekblue">{duration}ms</Tag>}
-                    {resultRows.length > 0 && <Tag color="green">{t('mongo.mql.docsCount', { count: resultRows.length, defaultValue: `${resultRows.length} 条数据` })}</Tag>}
+                    {duration > 0 && <Tag tone="blue">{duration}ms</Tag>}
+                    {resultRows.length > 0 && <Tag tone="green">{t('mongo.mql.docsCount', { count: resultRows.length, defaultValue: `${resultRows.length} 条数据` })}</Tag>}
                 </div>
             </div>
 
@@ -375,9 +372,9 @@ export default function MqlEditor({ session, databases, currentDb, onChangeDb, c
             <div className={e.resultPane}>
                 <div className={e.resultHeader}>
                     <Segmented
-                        size="small"
+                        size="sm"
                         value={resultMode}
-                        onChange={(v) => setResultMode(v as any)}
+                        onValueChange={(v) => setResultMode(v as any)}
                         options={[
                             { label: t('mongo.mql.viewTable', '表格视图'), value: 'table', icon: <TableIcon size={12} />, disabled: resultRows.length === 0 },
                             { label: t('mongo.mql.viewJson', 'JSON 响应'), value: 'json', icon: <Code size={12} /> },
@@ -385,14 +382,14 @@ export default function MqlEditor({ session, databases, currentDb, onChangeDb, c
                         ]}
                     />
 
-                    <Space size={6}>
+                    <Inline gap={6}>
                         {resultMode === 'json' && rawResult && (
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 icon={<Copy size={12} />}
                                 onClick={async () => {
-                                    if (await copyText(rawResult)) message.success(t('mongo.mql.copyJsonSuccess', '已复制 JSON 响应'))
+                                    if (await copyText(rawResult)) toast.success(t('mongo.mql.copyJsonSuccess', '已复制 JSON 响应'))
                                 }}
                             >
                                 {t('mongo.mql.copyJson', '复制 JSON')}
@@ -400,23 +397,23 @@ export default function MqlEditor({ session, databases, currentDb, onChangeDb, c
                         )}
                         {resultMode === 'explain' && explainText && (
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 icon={<Copy size={12} />}
                                 onClick={async () => {
-                                    if (await copyText(explainText)) message.success(t('mongo.mql.copyPlanSuccess', '已复制执行计划'))
+                                    if (await copyText(explainText)) toast.success(t('mongo.mql.copyPlanSuccess', '已复制执行计划'))
                                 }}
                             >
                                 {t('mongo.mql.copyPlan', '复制计划')}
                             </Button>
                         )}
-                    </Space>
+                    </Inline>
                 </div>
 
                 <div className={e.resultBody}>
                     {error && (
                         <div style={{ padding: 12 }}>
-                            <Alert type="error" showIcon message={error} />
+                            <Alert variant="error" title={error} />
                         </div>
                     )}
 
@@ -452,12 +449,11 @@ export default function MqlEditor({ session, databases, currentDb, onChangeDb, c
                             {resultRows.length > 20 && (
                                 <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '6px 12px', borderTop: '1px solid var(--border)' }}>
                                     <Pagination
-                                        size="small"
                                         current={tablePage}
                                         pageSize={tablePageSize}
                                         total={resultRows.length}
                                         showSizeChanger
-                                        pageSizeOptions={['20', '50', '100', '200']}
+                                        pageSizeOptions={[20, 50, 100, 200]}
                                         onChange={(p, ps) => {
                                             setTablePage(p)
                                             setTablePageSize(ps)

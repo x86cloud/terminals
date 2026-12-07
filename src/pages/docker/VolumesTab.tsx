@@ -1,16 +1,17 @@
 import { useState, useEffect } from 'react'
 import {
-    Table,
+    DataTable,
+    type DataTableColumn,
     Button,
     Input,
-    Space,
+    Inline,
+    Stack,
     Tag,
-    Modal as AntdModal,
+    Modal,
     Tooltip,
-    App,
+    toast,
     Popconfirm,
-} from 'antd'
-import type { ColumnsType } from 'antd/es/table'
+} from '@/components/ui'
 import { Plus, Trash2, RefreshCw, Search, Copy } from 'lucide-react'
 import { API } from '@/api'
 import { copyText } from '@/utils'
@@ -26,7 +27,6 @@ interface Props {
 
 export default function VolumesTab({ serverId, refreshSignal = 0, onMutate }: Props) {
     const { t } = useTranslation(['docker', 'common'])
-    const { message } = App.useApp()
     const [volumes, setVolumes] = useState<DockerVolumeInfo[]>([])
     const [loading, setLoading] = useState(false)
     const [busyMap, setBusyMap] = useState<Record<string, boolean>>({})
@@ -46,7 +46,7 @@ export default function VolumesTab({ serverId, refreshSignal = 0, onMutate }: Pr
             const list = await API.dockerListVolumes(serverId)
             setVolumes(list)
         } catch (err: any) {
-            message.error(t('volumes.fetchFail', { defaultValue: '获取数据卷列表失败: {{error}}', error: err.message || String(err) }))
+            toast.error(t('volumes.fetchFail', { defaultValue: '获取数据卷列表失败: {{error}}', error: err.message || String(err) }))
         } finally {
             setLoading(false)
         }
@@ -64,19 +64,19 @@ export default function VolumesTab({ serverId, refreshSignal = 0, onMutate }: Pr
 
     const handleCreate = async () => {
         if (!volName.trim()) {
-            message.warning(t('volumes.reqName', '请输入数据卷名称'))
+            toast.warning(t('volumes.reqName', '请输入数据卷名称'))
             return
         }
         setCreating(true)
         try {
             await API.dockerCreateVolume(serverId, volName.trim(), volDriver.trim() || 'local', {})
-            message.success(t('volumes.createSuccess', { defaultValue: '数据卷 [{{name}}] 已创建', name: volName.trim() }))
+            toast.success(t('volumes.createSuccess', { defaultValue: '数据卷 [{{name}}] 已创建', name: volName.trim() }))
             setCreateModal(false)
             setVolName('')
             fetchVolumes()
             onMutate?.()
         } catch (err: any) {
-            message.error(t('volumes.createFail', { defaultValue: '创建数据卷失败: {{error}}', error: err.message || String(err) }))
+            toast.error(t('volumes.createFail', { defaultValue: '创建数据卷失败: {{error}}', error: err.message || String(err) }))
         } finally {
             setCreating(false)
         }
@@ -85,14 +85,14 @@ export default function VolumesTab({ serverId, refreshSignal = 0, onMutate }: Pr
     const handleDelete = async (name: string) => {
         if (busyMap[name]) return
         setBusyMap((prev) => ({ ...prev, [name]: true }))
-        const hide = message.loading(t('volumes.deleting', { defaultValue: '正在删除数据卷 [{{name}}]...', name }), 0)
+        const hide = toast.loading(t('volumes.deleting', { defaultValue: '正在删除数据卷 [{{name}}]...', name }), 0)
         try {
             await API.dockerRemoveVolume(serverId, name, true)
-            message.success(t('volumes.deleteSuccess', { defaultValue: '已删除数据卷 [{{name}}]', name }))
+            toast.success(t('volumes.deleteSuccess', { defaultValue: '已删除数据卷 [{{name}}]', name }))
             fetchVolumes()
             onMutate?.()
         } catch (err: any) {
-            message.error(t('volumes.deleteFail', { defaultValue: '删除数据卷失败: {{error}}', error: err.message || String(err) }))
+            toast.error(t('volumes.deleteFail', { defaultValue: '删除数据卷失败: {{error}}', error: err.message || String(err) }))
         } finally {
             hide()
             setBusyMap((prev) => {
@@ -113,7 +113,7 @@ export default function VolumesTab({ serverId, refreshSignal = 0, onMutate }: Pr
         return true
     })
 
-    const columns: ColumnsType<DockerVolumeInfo> = [
+    const columns: DataTableColumn<DockerVolumeInfo>[] = [
         {
             title: t('volumes.colName', '卷名称 (Volume Name)'),
             dataIndex: 'name',
@@ -127,30 +127,30 @@ export default function VolumesTab({ serverId, refreshSignal = 0, onMutate }: Pr
             title: t('volumes.colDriver', '驱动 (Driver)'),
             dataIndex: 'driver',
             width: 120,
-            render: (driver: string) => <Tag color="blue">{driver || 'local'}</Tag>,
+            render: (driver: string) => <Tag tone="blue">{driver || 'local'}</Tag>,
         },
         {
             title: t('volumes.colMountpoint', '宿主机挂载点 (Mountpoint)'),
             dataIndex: 'mountpoint',
             ellipsis: true,
             render: (mountpoint: string) => (
-                <Space size={4}>
+                <Inline gap={4}>
                     <span className={s.monoText} style={{ fontSize: 11.5 }} title={mountpoint}>
                         {mountpoint}
                     </span>
-                    <Tooltip title={t('volumes.copyMountpoint', '复制挂载路径')}>
+                    <Tooltip content={t('volumes.copyMountpoint', '复制挂载路径')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Copy size={11} />}
                             onClick={async () => {
                                 if (await copyText(mountpoint)) {
-                                    message.success(t('volumes.copiedMountpoint', '已复制挂载路径'))
+                                    toast.success(t('volumes.copiedMountpoint', '已复制挂载路径'))
                                 }
                             }}
                         />
                     </Tooltip>
-                </Space>
+                </Inline>
             ),
         },
         {
@@ -165,7 +165,6 @@ export default function VolumesTab({ serverId, refreshSignal = 0, onMutate }: Pr
             title: t('volumes.colActions', '操作'),
             key: 'actions',
             width: 100,
-            fixed: 'right',
             render: (_, record) => {
                 const isBusy = !!busyMap[record.name]
                 return (
@@ -173,13 +172,13 @@ export default function VolumesTab({ serverId, refreshSignal = 0, onMutate }: Pr
                         title={t('volumes.confirmDelete', '确定要删除此数据卷吗？')}
                         description={t('volumes.deleteDesc', '若数据卷内有持久化数据，删除将永久丢失')}
                         onConfirm={() => handleDelete(record.name)}
-                        okText={t('volumes.deleteBtn', '删除')}
+                        confirmText={t('volumes.deleteBtn', '删除')}
                         cancelText={t('volumes.cancelBtn', '取消')}
-                        okButtonProps={{ danger: true }}
+                        danger
                         disabled={isBusy}
                     >
-                        <Tooltip title={t('volumes.deleteTooltip', '删除数据卷')}>
-                            <Button size="small" type="text" danger loading={isBusy} disabled={isBusy} icon={<Trash2 size={13} />} />
+                        <Tooltip content={t('volumes.deleteTooltip', '删除数据卷')}>
+                            <Button size="sm" variant="danger-ghost" loading={isBusy} disabled={isBusy} icon={<Trash2 size={13} />} />
                         </Tooltip>
                     </Popconfirm>
                 )
@@ -201,23 +200,23 @@ export default function VolumesTab({ serverId, refreshSignal = 0, onMutate }: Pr
                             setPage(1)
                         }}
                         style={{ width: 280 }}
-                        size="small"
+                        size="sm"
                         allowClear
                     />
                 </div>
 
                 <div className={s.toolbarRight}>
                     <Button
-                        type="primary"
+                        variant="primary"
                         icon={<Plus size={14} />}
-                        size="small"
+                        size="sm"
                         onClick={() => setCreateModal(true)}
                     >
                         {t('volumes.newVolume', '新建数据卷')}
                     </Button>
                     <Button
                         icon={<RefreshCw size={13} className={loading ? 'animate-spin' : ''} />}
-                        size="small"
+                        size="sm"
                         onClick={fetchVolumes}
                     >
                         {t('common:refresh', '刷新')}
@@ -226,19 +225,23 @@ export default function VolumesTab({ serverId, refreshSignal = 0, onMutate }: Pr
             </div>
 
             {/* 数据卷表格 */}
-            <Table
+            <DataTable
                 columns={columns}
                 dataSource={filtered}
                 rowKey="name"
                 loading={loading}
-                size="small"
+                size="sm"
                 pagination={{
                     current: page,
                     pageSize: pageSize,
                     total: filtered.length,
                     showSizeChanger: true,
                     pageSizeOptions: ['10', '20', '50', '100'],
-                    showTotal: (total, range) => t('common:paginationTotal', { from: range[0], to: range[1], total, defaultValue: `第 ${range[0]}-${range[1]} 条 / 共 ${total} 条` }),
+                    showTotal: (total) => {
+                        const from = total === 0 ? 0 : (page - 1) * pageSize + 1
+                        const to = Math.min(page * pageSize, total)
+                        return t('common:paginationTotal', { from, to, total, defaultValue: `第 ${from}-${to} 条 / 共 ${total} 条` })
+                    },
                     onChange: (p, ps) => {
                         setPage(p)
                         setPageSize(ps)
@@ -247,18 +250,24 @@ export default function VolumesTab({ serverId, refreshSignal = 0, onMutate }: Pr
             />
 
             {/* 创建卷模态框 */}
-            <AntdModal
+            <Modal
                 title={t('volumes.createTitle', '新建 Docker 数据卷')}
                 open={createModal}
-                onCancel={() => !creating && setCreateModal(false)}
-                onOk={handleCreate}
-                confirmLoading={creating}
-                okText={t('volumes.createBtn', '创建')}
-                cancelText={t('volumes.cancelBtn', '取消')}
+                onOpenChange={(v) => {
+                    if (!v && !creating) setCreateModal(false)
+                }}
+                footer={[
+                    <Button key="cancel" onClick={() => setCreateModal(false)} disabled={creating}>
+                        {t('volumes.cancelBtn', '取消')}
+                    </Button>,
+                    <Button key="create" variant="primary" loading={creating} onClick={handleCreate}>
+                        {t('volumes.createBtn', '创建')}
+                    </Button>,
+                ]}
                 width={480}
                 centered
             >
-                <Space orientation="vertical" size={12} style={{ width: '100%', padding: '8px 0' }}>
+                <Stack gap={12} style={{ width: '100%', padding: '8px 0' }}>
                     <div>
                         <div style={{ fontSize: 13, marginBottom: 4, fontWeight: 500 }}>
                             {t('volumes.volNameLabel', '数据卷名称 (Volume Name)')} <span style={{ color: 'var(--danger)' }}>*</span>
@@ -278,8 +287,8 @@ export default function VolumesTab({ serverId, refreshSignal = 0, onMutate }: Pr
                             onChange={(e) => setVolDriver(e.target.value)}
                         />
                     </div>
-                </Space>
-            </AntdModal>
+                </Stack>
+            </Modal>
         </div>
     )
 }

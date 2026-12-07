@@ -1,8 +1,5 @@
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
-import zhCNLocale from 'antd/locale/zh_CN'
-import enUSLocale from 'antd/locale/en_US'
-import type { Locale } from 'antd/es/locale'
 import { resources, type SupportedLanguage, type ConcreteLanguage } from './locales'
 
 export type { SupportedLanguage, ConcreteLanguage }
@@ -22,14 +19,6 @@ export function getResolvedLanguage(lang?: string): ConcreteLanguage {
         return 'zh-CN'
     }
     return lang === 'en-US' ? 'en-US' : 'zh-CN'
-}
-
-/**
- * 获取对应语言的 Ant Design 语言包
- */
-export function getAntdLocale(lang?: string): Locale {
-    const concrete = getResolvedLanguage(lang)
-    return concrete === 'en-US' ? enUSLocale : zhCNLocale
 }
 
 /**

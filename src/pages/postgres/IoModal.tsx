@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Modal, Segmented, InputNumber, App } from 'antd'
+import { Modal, Segmented, InputNumber, Button, Inline, toast } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
 import { API } from '@/api'
@@ -20,7 +20,6 @@ export function ExportModal({
     onClose: () => void
 }) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const [mode, setMode] = useState<'csv' | 'json'>('csv')
     const [exportSource, setExportSource] = useState<'table' | 'sql'>('table')
     const [customSql, setCustomSql] = useState(`SELECT * FROM "${schema}"."${tableName}";`)
@@ -41,11 +40,11 @@ export function ExportModal({
                 limit
             )
             if (savedPath) {
-                message.success(t('postgres.io.exportSuccess', { path: savedPath }))
+                toast.success(t('postgres.io.exportSuccess', { path: savedPath }))
                 onClose()
             }
         } catch (e: any) {
-            message.error(t('postgres.io.exportFail', { error: e.message || e }))
+            toast.error(t('postgres.io.exportFail', { error: e.message || e }))
         } finally {
             setLoading(false)
         }
@@ -55,18 +54,22 @@ export function ExportModal({
         <Modal
             title={t('postgres.io.exportTitle', { target: tableName || dbName })}
             open={open}
-            onOk={handleExport}
-            onCancel={onClose}
-            confirmLoading={loading}
-            okText={t('postgres.io.exportBtn')}
-            cancelText={t('postgres.obj.cancel')}
+            onOpenChange={(v) => !v && onClose()}
+            footer={
+                <Inline justify="flex-end" gap={8}>
+                    <Button onClick={onClose}>{t('postgres.obj.cancel')}</Button>
+                    <Button variant="primary" loading={loading} onClick={handleExport}>
+                        {t('postgres.io.exportBtn')}
+                    </Button>
+                </Inline>
+            }
         >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 12 }}>
                 <div>
                     <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>{t('postgres.io.exportFormat')}</div>
                     <Segmented
                         value={mode}
-                        onChange={(v) => setMode(v as any)}
+                        onValueChange={(v) => setMode(v as any)}
                         options={[
                             { label: t('postgres.io.csvFormat'), value: 'csv' },
                             { label: t('postgres.io.jsonFormat'), value: 'json' },
@@ -78,7 +81,7 @@ export function ExportModal({
                     <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>{t('postgres.io.exportScope')}</div>
                     <Segmented
                         value={exportSource}
-                        onChange={(v) => setExportSource(v as any)}
+                        onValueChange={(v) => setExportSource(v as any)}
                         options={[
                             { label: t('postgres.io.fullTable'), value: 'table' },
                             { label: t('postgres.io.customSql'), value: 'sql' },
@@ -97,7 +100,7 @@ export function ExportModal({
 
                 <div>
                     <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>{t('postgres.io.limitRows')}</div>
-                    <InputNumber min={0} value={limit} onChange={(v) => setLimit(v ?? 0)} style={{ width: '100%' }} />
+                    <InputNumber min={0} value={limit} onValueChange={(v) => setLimit(v ?? 0)} style={{ width: '100%' }} />
                 </div>
             </div>
         </Modal>
@@ -122,7 +125,6 @@ export function ImportModal({
     onSuccess: () => void
 }) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const [mode, setMode] = useState<'csv' | 'sql'>('csv')
     const [loading, setLoading] = useState(false)
 
@@ -131,12 +133,12 @@ export function ImportModal({
         try {
             const res = await API.postgresImportFromFile(serverId, dbName, schema, mode, tableName)
             if (res) {
-                message.success(res)
+                toast.success(res)
                 onSuccess()
                 onClose()
             }
         } catch (e: any) {
-            message.error(t('postgres.io.importFail', { error: e.message || e }))
+            toast.error(t('postgres.io.importFail', { error: e.message || e }))
         } finally {
             setLoading(false)
         }
@@ -146,18 +148,22 @@ export function ImportModal({
         <Modal
             title={t('postgres.io.importTitle', { schema, table: tableName })}
             open={open}
-            onOk={handleImportFile}
-            onCancel={onClose}
-            confirmLoading={loading}
-            okText={t('postgres.io.importBtn')}
-            cancelText={t('postgres.obj.cancel')}
+            onOpenChange={(v) => !v && onClose()}
+            footer={
+                <Inline justify="flex-end" gap={8}>
+                    <Button onClick={onClose}>{t('postgres.obj.cancel')}</Button>
+                    <Button variant="primary" loading={loading} onClick={handleImportFile}>
+                        {t('postgres.io.importBtn')}
+                    </Button>
+                </Inline>
+            }
         >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 12 }}>
                 <div>
                     <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>{t('postgres.io.importFileType')}</div>
                     <Segmented
                         value={mode}
-                        onChange={(v) => setMode(v as any)}
+                        onValueChange={(v) => setMode(v as any)}
                         options={[
                             { label: t('postgres.io.csvFile'), value: 'csv' },
                             { label: t('postgres.io.sqlFile'), value: 'sql' },

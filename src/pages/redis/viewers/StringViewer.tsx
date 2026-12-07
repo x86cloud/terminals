@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { Button, Segmented, Space, Tooltip, Tag, Modal, Input, App } from 'antd'
+import { Button, Segmented, Inline, Tooltip, Tag, Modal, Textarea, toast } from '@/components/ui'
 import { Sparkles, Minimize2, Copy, Save, Plus, Check, AlertCircle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
@@ -21,7 +21,6 @@ type ViewFormat = 'text' | 'json' | 'base64'
 
 export default function StringViewer({ session, selected, value, onReload, flash }: Props) {
     const { t } = useTranslation('redis')
-    const { message } = App.useApp()
     const rawVal = typeof value.value === 'string' ? value.value : String(value.value ?? '')
     const [content, setContent] = useState(rawVal)
     const [format, setFormat] = useState<ViewFormat>(() => (/^\s*[[{]/.test(rawVal) ? 'json' : 'text'))
@@ -68,9 +67,9 @@ export default function StringViewer({ session, selected, value, onReload, flash
             const obj = JSON.parse(content)
             setContent(JSON.stringify(obj, null, 2))
             setFormat('json')
-            message.success(t('viewers.string.formattedSuccess'))
+            toast.success(t('viewers.string.formattedSuccess'))
         } catch {
-            message.warning(t('viewers.string.notJsonWarn'))
+            toast.warning(t('viewers.string.notJsonWarn'))
         }
     }
 
@@ -79,9 +78,9 @@ export default function StringViewer({ session, selected, value, onReload, flash
             const obj = JSON.parse(content)
             setContent(JSON.stringify(obj))
             setFormat('json')
-            message.success(t('viewers.string.compressedSuccess'))
+            toast.success(t('viewers.string.compressedSuccess'))
         } catch {
-            message.warning(t('viewers.string.notJsonWarn'))
+            toast.warning(t('viewers.string.notJsonWarn'))
         }
     }
 
@@ -91,9 +90,9 @@ export default function StringViewer({ session, selected, value, onReload, flash
             setCopied(true)
             if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
             copyTimerRef.current = setTimeout(() => setCopied(false), 2000)
-            message.success(t('viewers.string.copiedSuccess'))
+            toast.success(t('viewers.string.copiedSuccess'))
         } catch {
-            message.error(t('viewers.string.copyFail'))
+            toast.error(t('viewers.string.copyFail'))
         }
     }
 
@@ -101,11 +100,11 @@ export default function StringViewer({ session, selected, value, onReload, flash
         setSaving(true)
         try {
             await API.redisSet(session.id, selected, 'string', content, value.ttl)
-            message.success(t('viewers.string.saveSuccess'))
+            toast.success(t('viewers.string.saveSuccess'))
             if (flash) flash(t('viewers.string.saved'))
             onReload()
         } catch (e: any) {
-            message.error(t('viewers.string.saveFail', { error: e?.message || e }))
+            toast.error(t('viewers.string.saveFail', { error: e?.message || e }))
         } finally {
             setSaving(false)
         }
@@ -115,12 +114,12 @@ export default function StringViewer({ session, selected, value, onReload, flash
         if (!appendVal) return
         try {
             await API.redisStringAppend(session.id, selected, appendVal)
-            message.success(t('viewers.string.appendSuccess'))
+            toast.success(t('viewers.string.appendSuccess'))
             setAppendModal(false)
             setAppendVal('')
             onReload()
         } catch (e: any) {
-            message.error(t('viewers.string.appendFail', { error: e?.message || e }))
+            toast.error(t('viewers.string.appendFail', { error: e?.message || e }))
         }
     }
 
@@ -148,9 +147,9 @@ export default function StringViewer({ session, selected, value, onReload, flash
             <div className={s.viewerToolbar}>
                 <div className={s.toolbarLeft}>
                     <Segmented
-                        size="small"
+                        size="sm"
                         value={format}
-                        onChange={(v) => setFormat(v as ViewFormat)}
+                        onValueChange={(v) => setFormat(v as ViewFormat)}
                         options={[
                             { value: 'text', label: t('viewers.string.plainText') },
                             { value: 'json', label: 'JSON' },
@@ -158,47 +157,47 @@ export default function StringViewer({ session, selected, value, onReload, flash
                         ]}
                     />
                     {jsonStatus && (
-                        <Tooltip title={jsonStatus.valid ? t('viewers.string.jsonValid') : jsonStatus.error}>
+                        <Tooltip content={jsonStatus.valid ? t('viewers.string.jsonValid') : jsonStatus.error}>
                             <Tag
                                 icon={jsonStatus.valid ? <Check size={11} /> : <AlertCircle size={11} />}
-                                color={jsonStatus.valid ? 'success' : 'error'}
+                                tone={jsonStatus.valid ? 'success' : 'error'}
                                 style={{ cursor: 'help' }}
                             >
                                 {jsonStatus.valid ? t('viewers.string.jsonValid') : t('viewers.string.jsonInvalid')}
                             </Tag>
                         </Tooltip>
                     )}
-                    {isDirty && <Tag color="warning">{t('viewers.string.unformatted')}</Tag>}
+                    {isDirty && <Tag tone="warning">{t('viewers.string.unformatted')}</Tag>}
                 </div>
 
                 <div className={s.toolbarRight}>
                     {format === 'json' && (
-                        <Space size={4}>
-                            <Tooltip title={t('viewers.string.beautifyTooltip')}>
-                                <Button size="small" type="text" icon={<Sparkles size={13} />} onClick={beautifyJson}>
+                        <Inline gap={4}>
+                            <Tooltip content={t('viewers.string.beautifyTooltip')}>
+                                <Button size="sm" variant="ghost" icon={<Sparkles size={13} />} onClick={beautifyJson}>
                                     {t('viewers.string.beautify')}
                                 </Button>
                             </Tooltip>
-                            <Tooltip title={t('viewers.string.compressTooltip')}>
-                                <Button size="small" type="text" icon={<Minimize2 size={13} />} onClick={minifyJson}>
+                            <Tooltip content={t('viewers.string.compressTooltip')}>
+                                <Button size="sm" variant="ghost" icon={<Minimize2 size={13} />} onClick={minifyJson}>
                                     {t('viewers.string.compress')}
                                 </Button>
                             </Tooltip>
-                        </Space>
+                        </Inline>
                     )}
-                    <Tooltip title={t('viewers.string.appendTooltip')}>
-                        <Button size="small" icon={<Plus size={13} />} onClick={() => setAppendModal(true)}>
+                    <Tooltip content={t('viewers.string.appendTooltip')}>
+                        <Button size="sm" icon={<Plus size={13} />} onClick={() => setAppendModal(true)}>
                             {t('viewers.string.append')}
                         </Button>
                     </Tooltip>
-                    <Tooltip title={t('viewers.string.copyTooltip')}>
-                        <Button size="small" icon={copied ? <Check size={13} /> : <Copy size={13} />} onClick={handleCopy}>
+                    <Tooltip content={t('viewers.string.copyTooltip')}>
+                        <Button size="sm" icon={copied ? <Check size={13} /> : <Copy size={13} />} onClick={handleCopy}>
                             {copied ? t('viewers.common.copied') : t('viewers.common.copy')}
                         </Button>
                     </Tooltip>
                     <Button
-                        size="small"
-                        type="primary"
+                        size="sm"
+                        variant="primary"
                         icon={<Save size={13} />}
                         loading={saving}
                         disabled={!isDirty}
@@ -243,16 +242,29 @@ export default function StringViewer({ session, selected, value, onReload, flash
             <Modal
                 title={t('viewers.string.appendTitle')}
                 open={appendModal}
-                onOk={handleAppend}
-                onCancel={() => {
-                    setAppendModal(false)
-                    setAppendVal('')
+                onOpenChange={(open) => {
+                    setAppendModal(open)
+                    if (!open) setAppendVal('')
                 }}
-                okText={t('viewers.string.appendOk')}
-                cancelText={t('viewers.common.cancel')}
+                footer={
+                    <>
+                        <Button
+                            size="sm"
+                            onClick={() => {
+                                setAppendModal(false)
+                                setAppendVal('')
+                            }}
+                        >
+                            {t('viewers.common.cancel')}
+                        </Button>
+                        <Button size="sm" variant="primary" onClick={handleAppend}>
+                            {t('viewers.string.appendOk')}
+                        </Button>
+                    </>
+                }
             >
                 <div style={{ marginTop: 12 }}>
-                    <Input.TextArea
+                    <Textarea
                         rows={4}
                         placeholder={t('viewers.string.appendPlaceholder')}
                         value={appendVal}

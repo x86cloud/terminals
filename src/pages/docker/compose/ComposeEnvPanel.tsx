@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { Sliders } from 'lucide-react'
-import { Collapse as AntCollapse, Input as AntInput, Tag as AntTag } from 'antd'
+import { Collapse, Input, Tag } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import type { ParsedEnvVar } from './composeEnvUtils'
 
@@ -24,14 +24,16 @@ export default function ComposeEnvPanel({ scannedEnvVars, envVars, setEnvVars }:
     ).length
 
     return (
-        <AntCollapse
-            size="small"
-            defaultActiveKey={['env-vars']}
+        <div
             style={{
                 background: 'var(--bg-2)',
                 borderRadius: 6,
                 border: '1px solid var(--border)',
             }}
+        >
+        <Collapse
+            bordered={false}
+            defaultActiveKeys={['env-vars']}
             items={[
                 {
                     key: 'env-vars',
@@ -51,24 +53,24 @@ export default function ComposeEnvPanel({ scannedEnvVars, envVars, setEnvVars }:
                                     {t('compose.envPanelTitle', { defaultValue: '环境变量' })}
                                 </span>
                                 {scannedEnvVars.length > 0 ? (
-                                    <AntTag color="blue" style={{ fontSize: 11, margin: 0 }}>
+                                    <Tag tone="blue" style={{ fontSize: 11, margin: 0 }}>
                                         {t('compose.envDetectedCount', {
                                             defaultValue: '检测到 {{count}} 个变量',
                                             count: scannedEnvVars.length,
                                         })}
-                                    </AntTag>
+                                    </Tag>
                                 ) : (
-                                    <AntTag style={{ fontSize: 11, margin: 0, color: 'var(--text-faint)' }}>
+                                    <Tag style={{ fontSize: 11, margin: 0, color: 'var(--text-faint)' }}>
                                         {t('compose.envNoneDetected', { defaultValue: '未检测到变量占位符' })}
-                                    </AntTag>
+                                    </Tag>
                                 )}
                                 {missingRequiredCount > 0 && (
-                                    <AntTag color="warning" style={{ fontSize: 11, margin: 0 }}>
+                                    <Tag tone="warning" style={{ fontSize: 11, margin: 0 }}>
                                         {t('compose.envMissingRequired', {
                                             defaultValue: '{{count}} 个必填项未设值',
                                             count: missingRequiredCount,
                                         })}
-                                    </AntTag>
+                                    </Tag>
                                 )}
                             </div>
                             {scannedEnvVars.length > 0 && (
@@ -203,8 +205,8 @@ export default function ComposeEnvPanel({ scannedEnvVars, envVars, setEnvVars }:
                                                 </div>
 
                                                 <div>
-                                                    <AntInput
-                                                        size="small"
+                                                    <Input
+                                                        size="sm"
                                                         placeholder={
                                                             v.hasDefault
                                                                 ? t('compose.envPlaceholderWithDefault', {
@@ -235,17 +237,17 @@ export default function ComposeEnvPanel({ scannedEnvVars, envVars, setEnvVars }:
 
                                                 <div style={{ textAlign: 'center' }}>
                                                     {isConfigured ? (
-                                                        <AntTag color="green" style={{ fontSize: 11, margin: 0 }}>
+                                                        <Tag tone="green" style={{ fontSize: 11, margin: 0 }}>
                                                             {t('compose.envStatusConfigured', { defaultValue: '已自定义' })}
-                                                        </AntTag>
+                                                        </Tag>
                                                     ) : isUsingDefault ? (
-                                                        <AntTag color="default" style={{ fontSize: 11, margin: 0, color: 'var(--text-dim)' }}>
+                                                        <Tag tone="default" style={{ fontSize: 11, margin: 0, color: 'var(--text-dim)' }}>
                                                             {t('compose.envStatusDefault', { defaultValue: '使用默认' })}
-                                                        </AntTag>
+                                                        </Tag>
                                                     ) : (
-                                                        <AntTag color="warning" style={{ fontSize: 11, margin: 0 }}>
+                                                        <Tag tone="warning" style={{ fontSize: 11, margin: 0 }}>
                                                             {t('compose.envStatusMissing', { defaultValue: '未配置' })}
-                                                        </AntTag>
+                                                        </Tag>
                                                     )}
                                                 </div>
                                             </div>
@@ -258,5 +260,6 @@ export default function ComposeEnvPanel({ scannedEnvVars, envVars, setEnvVars }:
                 },
             ]}
         />
+        </div>
     )
 }

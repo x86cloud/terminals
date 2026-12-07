@@ -3,8 +3,21 @@ use crate::container::docker::types::DockerImageInfo;
 use crate::container::docker::utils::{format_bytes, i64_field, str_field, str_map_field};
 use crate::AppState;
 use futures_util::StreamExt;
-use tauri::{AppHandle, State};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, State};
 use tokio::io::AsyncWriteExt;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerPullProgressEvent {
+    pub server_id: String,
+    pub pull_id: String,
+    pub layer_id: String,
+    pub status: String,
+    pub progress: String,
+    pub current: Option<i64>,
+    pub total: Option<i64>,
+}
 
 impl DockerClient {
     pub async fn list_images(&self) -> Result<Vec<DockerImageInfo>, String> {
@@ -81,6 +94,17 @@ impl DockerClient {
     }
 
     pub async fn pull_image(&self, image_name: &str) -> Result<String, String> {
+        self.pull_image_with_progress(image_name, |_, _, _, _, _| {}).await
+    }
+
+    pub async fn pull_image_with_progress<F>(
+        &self,
+        image_name: &str,
+        mut on_progress: F,
+    ) -> Result<String, String>
+    where
+        F: FnMut(&str, &str, &str, Option<i64>, Option<i64>),
+    {
         let opts = bollard::image::CreateImageOptions {
             from_image: image_name,
             ..Default::default()
@@ -98,9 +122,15 @@ impl DockerClient {
                     let status = str_field(&v, &["status", "Status"]);
                     let progress = str_field(&v, &["progress", "Progress"]);
                     let id = str_field(&v, &["id", "Id"]);
+                    let detail = v.get("progressDetail").or_else(|| v.get("progress_detail"));
+                    let current = detail.and_then(|d| d.get("current")).and_then(|n| n.as_i64());
+                    let total = detail.and_then(|d| d.get("total")).and_then(|n| n.as_i64());
+
+                    on_progress(&id, &status, &progress, current, total);
+
                     if !id.is_empty() {
                         out.push_str(&format!("[{}] {} {}\n", id, status, progress));
-                    } else {
+                    } else if !status.is_empty() {
                         out.push_str(&format!("{}\n", status));
                     }
                 }
@@ -188,12 +218,29 @@ pub async fn docker_inspect_image(
 
 #[tauri::command]
 pub async fn docker_pull_image(
+    app: AppHandle,
     state: State<'_, AppState>,
     id: String,
     image_name: String,
+    pull_id: Option<String>,
 ) -> Result<String, String> {
     let cli = state.docker.get_client(&id).await?;
-    cli.pull_image(&image_name).await
+    let pid = pull_id.unwrap_or_default();
+    cli.pull_image_with_progress(&image_name, |layer_id, status, progress, current, total| {
+        let _ = app.emit(
+            "docker:pull_progress",
+            DockerPullProgressEvent {
+                server_id: id.clone(),
+                pull_id: pid.clone(),
+                layer_id: layer_id.to_string(),
+                status: status.to_string(),
+                progress: progress.to_string(),
+                current,
+                total,
+            },
+        );
+    })
+    .await
 }
 
 #[tauri::command]

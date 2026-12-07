@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Button } from 'antd'
+import { Button } from '@/components/ui'
 import { AlertCircle, ArrowDown, Bot, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { ApprovalDecision, ChatTurn, TimelineItem } from '../agentTypes'
@@ -239,8 +239,8 @@ export default function MessageList({
 
             {showScrollBtn && (
                 <Button
-                    shape="circle"
-                    size="small"
+                    size="sm"
+                    style={{ borderRadius: '50%' }}
                     className={s.scrollBottomBtn}
                     icon={<ArrowDown size={14} />}
                     onClick={() => scrollToBottom(true)}

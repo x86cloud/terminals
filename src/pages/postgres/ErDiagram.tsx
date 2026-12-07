@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
-import { Button, Tooltip, Tag, Space, App } from 'antd'
+import { Button, Tooltip, Tag, Inline, toast } from '@/components/ui'
 import { ZoomIn, ZoomOut, RotateCcw, RotateCw, Key } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
@@ -22,7 +22,6 @@ export default function ErDiagram({
     schema: string
 }) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const [tablesMeta, setTablesMeta] = useState<TableMeta[]>([])
     const [loading, setLoading] = useState(false)
     const [scale, setScale] = useState(1)
@@ -57,7 +56,7 @@ export default function ErDiagram({
             setTablesMeta(metas)
         } catch (e: any) {
             if (reqId !== reqIdRef.current) return
-            message.error(t('postgres.loadErFailed', { error: e.message || e }))
+            toast.error(t('postgres.loadErFailed', { error: e.message || e }))
         } finally {
             if (reqId === reqIdRef.current) setLoading(false)
         }
@@ -124,16 +123,16 @@ export default function ErDiagram({
     return (
         <div className={pg.erWrap}>
             <div className={pg.erToolbar}>
-                <Space size={4}>
-                    <Tooltip title={t('postgres.er.zoomIn')}>
-                        <Button size="small" icon={<ZoomIn size={14} />} onClick={() => setScale((s) => Math.min(2, s + 0.1))} />
+                <Inline gap={4}>
+                    <Tooltip content={t('postgres.er.zoomIn')}>
+                        <Button size="sm" icon={<ZoomIn size={14} />} onClick={() => setScale((s) => Math.min(2, s + 0.1))} />
                     </Tooltip>
-                    <Tooltip title={t('postgres.er.zoomOut')}>
-                        <Button size="small" icon={<ZoomOut size={14} />} onClick={() => setScale((s) => Math.max(0.4, s - 0.1))} />
+                    <Tooltip content={t('postgres.er.zoomOut')}>
+                        <Button size="sm" icon={<ZoomOut size={14} />} onClick={() => setScale((s) => Math.max(0.4, s - 0.1))} />
                     </Tooltip>
-                    <Tooltip title={t('postgres.er.resetView')}>
+                    <Tooltip content={t('postgres.er.resetView')}>
                         <Button
-                            size="small"
+                            size="sm"
                             icon={<RotateCcw size={14} />}
                             onClick={() => {
                                 setScale(1)
@@ -141,10 +140,10 @@ export default function ErDiagram({
                             }}
                         />
                     </Tooltip>
-                    <Tooltip title={t('postgres.er.refreshMeta')}>
-                        <Button size="small" icon={<RotateCw size={14} />} loading={loading} onClick={loadSchemaMeta} />
+                    <Tooltip content={t('postgres.er.refreshMeta')}>
+                        <Button size="sm" icon={<RotateCw size={14} />} loading={loading} onClick={loadSchemaMeta} />
                     </Tooltip>
-                </Space>
+                </Inline>
             </div>
 
             <div
@@ -208,7 +207,7 @@ export default function ErDiagram({
                             >
                                 <div className={pg.cardHead}>
                                     <span>{tbl.name}</span>
-                                    <Tag color="geekblue" style={{ fontSize: 10, marginInlineEnd: 0 }}>
+                                    <Tag tone="blue" style={{ fontSize: 10, marginInlineEnd: 0 }}>
                                         {t('postgres.er.fieldsCount', { count: tbl.columns.length })}
                                     </Tag>
                                 </div>

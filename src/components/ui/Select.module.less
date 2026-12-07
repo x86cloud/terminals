@@ -1,0 +1,202 @@
+@import (reference) '../../styles/variables.less';
+
+.trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: auto;
+    min-width: 72px;
+    min-height: @control-h-md;
+    padding: 2px 8px;
+    background: @bg-1-solid;
+    border: 1px solid @border;
+    border-radius: @radius-sm;
+    color: @text;
+    font-size: @font-size;
+    cursor: pointer;
+    user-select: none;
+    transition: border-color @transition-fast ease, box-shadow @transition-fast ease;
+
+    &:hover:not(.disabled) {
+        border-color: color-mix(in srgb, @accent 55%, @border);
+    }
+
+    &.open {
+        border-color: @accent;
+        box-shadow: @focus-ring;
+    }
+
+    &.sm {
+        min-height: @control-h-sm;
+        padding: 1px 6px;
+        font-size: 12px;
+    }
+
+    &.lg {
+        min-height: @control-h-lg;
+        padding: 4px 10px;
+        font-size: 14px;
+    }
+
+    &.disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+        background: @bg-2;
+    }
+
+    &.error {
+        border-color: @danger;
+    }
+}
+
+.valueArea {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    overflow: hidden;
+}
+
+.singleText {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.placeholder {
+    color: @text-faint;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    border-radius: @radius-xs;
+    background: @bg-2;
+    border: 1px solid @border;
+    font-size: 12px;
+    line-height: 18px;
+    max-width: 100%;
+}
+
+.chipClose {
+    display: inline-flex;
+    border: none;
+    background: transparent;
+    color: @text-dim;
+    padding: 0;
+    cursor: pointer;
+
+    &:hover {
+        color: @text;
+    }
+}
+
+.icons {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: @text-dim;
+    flex-shrink: 0;
+}
+
+.clearBtn {
+    display: inline-flex;
+    align-items: center;
+    border: none;
+    background: transparent;
+    color: @text-faint;
+    padding: 1px;
+    cursor: pointer;
+
+    &:hover {
+        color: @text;
+    }
+}
+
+.dropdown {
+    position: fixed;
+    z-index: @z-popover;
+    background: @bg-1-solid;
+    border: 1px solid @border;
+    border-radius: @radius-md;
+    box-shadow: @shadow-pop;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    max-height: 280px;
+    animation: selectIn 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.searchBox {
+    padding: 4px;
+    border-bottom: 1px solid @border;
+    margin-bottom: 4px;
+}
+
+.list {
+    overflow-y: auto;
+    flex: 1;
+}
+
+.option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 8px;
+    border: none;
+    border-radius: @radius-sm;
+    background: transparent;
+    color: @text;
+    font-family: inherit;
+    font-size: @font-size;
+    text-align: left;
+    cursor: pointer;
+    transition: background @transition-fast ease;
+
+    &:hover:not(:disabled),
+    &.active:not(:disabled) {
+        background: @bg-2;
+    }
+
+    &.selected {
+        color: @accent;
+        font-weight: 500;
+        background: @accent-soft;
+    }
+
+    &:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+    }
+}
+
+.emptyOpt {
+    padding: 14px 8px;
+    text-align: center;
+    color: @text-dim;
+    font-size: 12px;
+}
+
+.groupLabel {
+    padding: 5px 8px 3px;
+    font-size: 11px;
+    font-weight: 600;
+    color: @text-faint;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+}
+
+@keyframes selectIn {
+    from { opacity: 0; transform: scale(0.98); }
+    to { opacity: 1; transform: scale(1); }
+}

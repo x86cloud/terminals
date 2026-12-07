@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
-import { Button, Tag, Space, Alert, Tooltip, App } from 'antd'
-import { RotateCw, CheckCircle2, ArrowUpRight, Copy, GitBranch, Calendar, Laptop, Sparkles } from 'lucide-react'
+import { Button, Tag, Inline, Alert, Tooltip, toast } from '@/components/ui'
+import { RotateCw, ArrowUpRight, Copy, GitBranch, Calendar, Laptop, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import AppLogo from '@/components/AppLogo'
 import { API } from '@/api'
@@ -9,7 +9,6 @@ import ab from './AboutTab.module.less'
 
 export default function AboutTab() {
     const { t } = useTranslation(['settings', 'common'])
-    const { message } = App.useApp()
     const [versionInfo, setVersionInfo] = useState<AppVersionInfo>({
         version: 'v1.0.3',
         gitCommit: 'dev',
@@ -41,7 +40,7 @@ export default function AboutTab() {
             const res = await API.checkForUpdates()
             setUpdateResult(res)
             if (res.hasUpdate) {
-                message.info(t('settings:about.foundNewVersion', { version: res.latestVersion }))
+                toast.info(t('settings:about.foundNewVersion', { version: res.latestVersion }))
             }
         } catch (e: any) {
             setUpdateResult({
@@ -65,9 +64,9 @@ export default function AboutTab() {
     const copyUrl = async (url: string) => {
         try {
             await navigator.clipboard.writeText(url)
-            message.success(t('settings:about.copiedLink'))
+            toast.success(t('settings:about.copiedLink'))
         } catch {
-            message.error(t('settings:about.copyFailed'))
+            toast.error(t('settings:about.copyFailed'))
         }
     }
 
@@ -79,22 +78,22 @@ export default function AboutTab() {
             <div className={ab.verBadgeRow}>
                 <span className={ab.appVer}>{versionInfo.version}</span>
                 {versionInfo.gitCommit && versionInfo.gitCommit !== 'dev' && (
-                    <Tooltip title="Git Commit SHA">
-                        <Tag icon={<GitBranch size={11} />} color="default">
+                    <Tooltip content="Git Commit SHA">
+                        <Tag icon={<GitBranch size={11} />} tone="default">
                             {versionInfo.gitCommit}
                         </Tag>
                     </Tooltip>
                 )}
                 {versionInfo.buildDate && (
-                    <Tooltip title={t('settings:about.buildDate')}>
-                        <Tag icon={<Calendar size={11} />} color="default">
+                    <Tooltip content={t('settings:about.buildDate')}>
+                        <Tag icon={<Calendar size={11} />} tone="default">
                             {versionInfo.buildDate}
                         </Tag>
                     </Tooltip>
                 )}
                 {versionInfo.platform && (
-                    <Tooltip title={t('settings:about.platform')}>
-                        <Tag icon={<Laptop size={11} />} color="default">
+                    <Tooltip content={t('settings:about.platform')}>
+                        <Tag icon={<Laptop size={11} />} tone="default">
                             {versionInfo.platform}
                         </Tag>
                     </Tooltip>
@@ -108,7 +107,7 @@ export default function AboutTab() {
             {/* Check Updates Action Area */}
             <div className={ab.actionArea}>
                 <Button
-                    type="primary"
+                    variant="primary"
                     icon={<RotateCw size={13} className={checking ? 'spin' : ''} />}
                     loading={checking}
                     onClick={handleCheckUpdates}
@@ -121,20 +120,19 @@ export default function AboutTab() {
                     <>
                         {updateResult.errorMessage ? (
                             <Alert
-                                type="warning"
-                                showIcon
+                                variant="warning"
                                 title={t('settings:about.checkFailed')}
                                 description={
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
                                         <span>{updateResult.errorMessage}</span>
-                                        <Space size={8}>
-                                            <Button size="small" onClick={handleCheckUpdates}>
+                                        <Inline gap={8}>
+                                            <Button size="sm" onClick={handleCheckUpdates}>
                                                 {t('settings:about.retry')}
                                             </Button>
-                                            <Button size="small" type="link" onClick={() => openUrl(updateResult.repoUrl)}>
+                                            <Button size="sm" variant="link" onClick={() => openUrl(updateResult.repoUrl)}>
                                                 {t('settings:about.visitRepo')}
                                             </Button>
-                                        </Space>
+                                        </Inline>
                                     </div>
                                 }
                                 style={{ width: '100%', textAlign: 'left' }}
@@ -146,22 +144,22 @@ export default function AboutTab() {
                                         <Sparkles size={16} style={{ color: 'var(--accent)' }} />
                                         {t('settings:about.foundNewVersion', { version: updateResult.latestVersion })}
                                     </div>
-                                    <Tag color="processing">{t('settings:about.availableUpdate')}</Tag>
+                                    <Tag tone="primary">{t('settings:about.availableUpdate')}</Tag>
                                 </div>
                                 <div className={ab.updateDesc}>
                                     {t('settings:about.newVersionDesc', { current: versionInfo.version })}
                                 </div>
                                 <div className={ab.updateBtns}>
                                     <Button
-                                        size="small"
-                                        type="primary"
+                                        size="sm"
+                                        variant="primary"
                                         icon={<ArrowUpRight size={13} />}
                                         onClick={() => openUrl(updateResult.releaseUrl)}
                                     >
                                         {t('settings:about.viewDownload')}
                                     </Button>
                                     <Button
-                                        size="small"
+                                        size="sm"
                                         icon={<Copy size={13} />}
                                         onClick={() => copyUrl(updateResult.releaseUrl)}
                                     >
@@ -171,9 +169,7 @@ export default function AboutTab() {
                             </div>
                         ) : (
                             <Alert
-                                type="success"
-                                showIcon
-                                icon={<CheckCircle2 size={15} style={{ color: 'var(--ok)' }} />}
+                                variant="success"
                                 title={`${t('settings:about.alreadyLatest')} (${versionInfo.version})`}
                                 description={
                                     <span style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>

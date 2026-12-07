@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Modal as AntdModal, Checkbox, Space, Tag, App } from 'antd'
+import { Button, Modal, Checkbox, Inline, Stack, Tag, toast } from '@/components/ui'
 import {
     Box,
     Layers,
@@ -25,7 +25,6 @@ interface Props {
 
 export default function OverviewTab({ serverId, overview, loading, onRefresh, onNavigateTab }: Props) {
     const { t } = useTranslation(['docker', 'common'])
-    const { message } = App.useApp()
     const [pruneModal, setPruneModal] = useState(false)
     const [pruneContainers, setPruneContainers] = useState(true)
     const [pruneImages, setPruneImages] = useState(true)
@@ -45,10 +44,10 @@ export default function OverviewTab({ serverId, overview, loading, onRefresh, on
                 pruneNetworks
             )
             setPruneReport(report)
-            message.success(t('overview.pruneSuccess', { defaultValue: '系统清理完成，释放空间: {{space}}', space: report?.spaceReclaimedStr || '0 B' }))
+            toast.success(t('overview.pruneSuccess', { defaultValue: '系统清理完成，释放空间: {{space}}', space: report?.spaceReclaimedStr || '0 B' }))
             onRefresh()
         } catch (err: any) {
-            message.error(t('overview.pruneFail', { defaultValue: '清理失败: {{error}}', error: err.message || String(err) }))
+            toast.error(t('overview.pruneFail', { defaultValue: '清理失败: {{error}}', error: err.message || String(err) }))
         } finally {
             setPruning(false)
         }
@@ -74,9 +73,9 @@ export default function OverviewTab({ serverId, overview, loading, onRefresh, on
                     </div>
                     <div className={s.statCardValue}>{overview?.containersTotal ?? 0}</div>
                     <div className={s.statCardFooter}>
-                        <Tag color="success">{t('overview.running', { count: overview?.containersRunning ?? 0, defaultValue: '运行: {{count}}' })}</Tag>
-                        <Tag color="warning">{t('overview.paused', { count: overview?.containersPaused ?? 0, defaultValue: '暂停: {{count}}' })}</Tag>
-                        <Tag color="default">{t('overview.stopped', { count: overview?.containersStopped ?? 0, defaultValue: '停止: {{count}}' })}</Tag>
+                        <Tag tone="success">{t('overview.running', { count: overview?.containersRunning ?? 0, defaultValue: '运行: {{count}}' })}</Tag>
+                        <Tag tone="warning">{t('overview.paused', { count: overview?.containersPaused ?? 0, defaultValue: '暂停: {{count}}' })}</Tag>
+                        <Tag tone="default">{t('overview.stopped', { count: overview?.containersStopped ?? 0, defaultValue: '停止: {{count}}' })}</Tag>
                     </div>
                 </div>
 
@@ -129,10 +128,9 @@ export default function OverviewTab({ serverId, overview, loading, onRefresh, on
                     <div className={s.sectionTitle} style={{ margin: 0 }}>
                         <Server size={16} /> {t('overview.engineInfo', 'Docker 引擎与环境信息')}
                     </div>
-                    <Space size={8}>
+                    <Inline gap={8}>
                         <Button
-                            danger
-                            type='primary'
+                            variant="danger"
                             icon={<Trash2 size={14} />}
                             onClick={() => {
                                 setPruneReport(null)
@@ -141,10 +139,10 @@ export default function OverviewTab({ serverId, overview, loading, onRefresh, on
                         >
                             {t('overview.pruneBtn', '系统清理 (Prune)')}
                         </Button>
-                        <Button type='primary' icon={<RefreshCw size={14} className={loading ? 'animate-spin' : ''} />} onClick={onRefresh}>
+                        <Button variant="primary" icon={<RefreshCw size={14} className={loading ? 'animate-spin' : ''} />} onClick={onRefresh}>
                             {t('overview.refreshOverview', '刷新概览')}
                         </Button>
-                    </Space>
+                    </Inline>
                 </div>
 
                 <div className={s.infoGrid}>
@@ -187,14 +185,14 @@ export default function OverviewTab({ serverId, overview, loading, onRefresh, on
                     <div className={s.infoItem} style={{ gridColumn: 'span 2' }}>
                         <span className={s.infoLabel}>{t('overview.targetEndpoint', '连接目标端点 (Target Endpoint)')}</span>
                         <span className={s.infoVal} title={overview?.endpointTarget}>
-                            <Tag color="blue">{overview?.endpointType?.toUpperCase()}</Tag> {overview?.endpointTarget || '-'}
+                            <Tag tone="blue">{overview?.endpointType?.toUpperCase()}</Tag> {overview?.endpointTarget || '-'}
                         </span>
                     </div>
                 </div>
             </div>
 
             {/* 系统 Prune 模态框 */}
-            <AntdModal
+            <Modal
                 title={
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <Trash2 size={18} color="var(--danger)" />
@@ -202,14 +200,14 @@ export default function OverviewTab({ serverId, overview, loading, onRefresh, on
                     </div>
                 }
                 open={pruneModal}
-                onCancel={() => {
-                    if (!pruning) setPruneModal(false)
+                onOpenChange={(v) => {
+                    if (!v && !pruning) setPruneModal(false)
                 }}
                 footer={[
                     <Button key="cancel" onClick={() => setPruneModal(false)} disabled={pruning}>
                         {t('overview.close', '关闭')}
                     </Button>,
-                    <Button key="prune" type="primary" danger loading={pruning} onClick={handlePrune}>
+                    <Button key="prune" variant="danger" loading={pruning} onClick={handlePrune}>
                         {t('overview.startPrune', '开始清理')}
                     </Button>,
                 ]}
@@ -221,20 +219,20 @@ export default function OverviewTab({ serverId, overview, loading, onRefresh, on
                         {t('overview.pruneModalDesc', '清理未被使用的 Docker 资源（已停止容器、未挂载卷、悬空镜像、未关联网络）以释放磁盘空间：')}
                     </div>
 
-                    <Space orientation="vertical" size={10} style={{ width: '100%', marginBottom: 16 }}>
-                        <Checkbox checked={pruneContainers} onChange={(e) => setPruneContainers(e.target.checked)}>
+                    <Stack gap={10} style={{ width: '100%', marginBottom: 16 }}>
+                        <Checkbox checked={pruneContainers} onCheckedChange={setPruneContainers}>
                             {t('overview.pruneContainers', '清理已停止运行的容器 (Stopped Containers)')}
                         </Checkbox>
-                        <Checkbox checked={pruneImages} onChange={(e) => setPruneImages(e.target.checked)}>
+                        <Checkbox checked={pruneImages} onCheckedChange={setPruneImages}>
                             {t('overview.pruneImages', '清理无标签/未使用的悬空镜像 (Dangling Images)')}
                         </Checkbox>
-                        <Checkbox checked={pruneVolumes} onChange={(e) => setPruneVolumes(e.target.checked)}>
+                        <Checkbox checked={pruneVolumes} onCheckedChange={setPruneVolumes}>
                             {t('overview.pruneVolumes', '清理未挂载的数据卷 (Unused Volumes，谨慎勾选)')}
                         </Checkbox>
-                        <Checkbox checked={pruneNetworks} onChange={(e) => setPruneNetworks(e.target.checked)}>
+                        <Checkbox checked={pruneNetworks} onCheckedChange={setPruneNetworks}>
                             {t('overview.pruneNetworks', '清理未被容器使用的自定义网络 (Unused Networks)')}
                         </Checkbox>
-                    </Space>
+                    </Stack>
 
                     {pruneReport && (
                         <div style={{ background: 'var(--bg-2)', padding: 12, borderRadius: 6, border: '1px solid var(--border)' }}>
@@ -251,7 +249,7 @@ export default function OverviewTab({ serverId, overview, loading, onRefresh, on
                         </div>
                     )}
                 </div>
-            </AntdModal>
+            </Modal>
         </div>
     )
 }

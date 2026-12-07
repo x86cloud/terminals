@@ -60,8 +60,8 @@ export const dockerApi = {
         invoke<DockerImageInfo[]>('docker_list_images', { id }).then((r) => r || []),
     dockerInspectImage: (id: string, imageId: string): Promise<string> =>
         invoke<string>('docker_inspect_image', { id, imageId }),
-    dockerPullImage: (id: string, imageName: string): Promise<string> =>
-        invoke<string>('docker_pull_image', { id, imageName }),
+    dockerPullImage: (id: string, imageName: string, pullId?: string): Promise<string> =>
+        invoke<string>('docker_pull_image', { id, imageName, pullId }),
     dockerSaveImage: (
         id: string,
         imageIdOrTag: string,

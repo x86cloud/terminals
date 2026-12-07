@@ -1,0 +1,111 @@
+@import (reference) '../../styles/variables.less';
+
+.backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: @z-modal;
+    background: @backdrop-bg;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 48px 16px 24px;
+    overflow-y: auto;
+    animation: uiFadeIn 0.14s ease;
+
+    &.centered {
+        align-items: center;
+        padding: 20px 16px;
+    }
+}
+
+.dialog {
+    position: relative;
+    width: 100%;
+    max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 40px);
+    display: flex;
+    flex-direction: column;
+    background: @bg-1-solid;
+    border: 1px solid @border;
+    border-radius: @radius-lg;
+    box-shadow: @shadow-modal;
+    color: @text;
+    overflow: hidden;
+    animation: uiDialogIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    flex: none;
+}
+
+.title {
+    font-size: 14px;
+    font-weight: 600;
+    color: @text;
+    min-width: 0;
+    flex: 1;
+}
+
+.headerRight {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.closeBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border: none;
+    border-radius: @radius-sm;
+    background: transparent;
+    color: @text-dim;
+    cursor: pointer;
+    padding: 0;
+    transition: background @transition-fast ease, color @transition-fast ease;
+
+    &:hover {
+        background: @bg-2;
+        color: @text;
+    }
+}
+
+.body {
+    flex: 1;
+    min-height: 0;
+    padding: 14px 16px;
+    overflow-y: auto;
+}
+
+.footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 10px 16px;
+    flex: none;
+}
+
+@keyframes uiFadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes uiDialogIn {
+    from {
+        opacity: 0;
+        transform: scale(0.97) translateY(4px);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
+}

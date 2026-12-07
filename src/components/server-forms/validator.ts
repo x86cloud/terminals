@@ -2,10 +2,6 @@ import { ServerConfig } from '@/types'
 import i18n from '@/i18n'
 
 export function validateServerForm(cfg: ServerConfig): string | null {
-    if (!cfg.name?.trim()) {
-        return i18n.t('server:validate.nameRequired', '请输入连接名称')
-    }
-
     if (cfg.type === 'k8s') {
         if (!cfg.k8sAuthMode || cfg.k8sAuthMode === 'kubeconfig') {
             if (!cfg.k8sKubeconfigData?.trim() && !cfg.k8sKubeconfigPath?.trim()) {

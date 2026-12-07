@@ -1,5 +1,21 @@
 import { useState, useEffect } from 'react'
-import { Table, Button, Tag, Input, Modal, Form, Checkbox, InputNumber, Popconfirm, Space, App } from 'antd'
+import {
+    DataTable,
+    Button,
+    Tag,
+    Input,
+    PasswordInput,
+    Modal,
+    Form,
+    FormItem,
+    useForm,
+    Checkbox,
+    CheckboxGroup,
+    InputNumber,
+    Popconfirm,
+    Inline,
+    toast,
+} from '@/components/ui'
 import { UserPlus, Key, Shield, Trash2, RotateCw, Check, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
@@ -14,13 +30,12 @@ export default function RolesPanel({
     dbName: string
 }) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const [roles, setRoles] = useState<PgRole[]>([])
     const [loading, setLoading] = useState(false)
 
     // 创建角色弹窗
     const [createModalOpen, setCreateModalOpen] = useState(false)
-    const [createForm] = Form.useForm()
+    const createForm = useForm()
 
     // 修改密码弹窗
     const [pwdModalOpen, setPwdModalOpen] = useState(false)
@@ -40,7 +55,7 @@ export default function RolesPanel({
             const list = await API.postgresRoles(serverId)
             setRoles(list || [])
         } catch (e: any) {
-            message.error(t('postgres.loadRoleFailed', { error: e.message || e }))
+            toast.error(t('postgres.loadRoleFailed', { error: e.message || e }))
         } finally {
             setLoading(false)
         }
@@ -67,13 +82,14 @@ export default function RolesPanel({
             createForm.resetFields()
             loadRoles()
         } catch (e: any) {
-            message.error(t('postgres.roles.createFail', { error: e.message || e }))
+            if (e?.errorFields) return
+            toast.error(t('postgres.roles.createFail', { error: e.message || e }))
         }
     }
 
     const handleChangePassword = async () => {
         if (!newPassword.trim()) {
-            message.warning(t('postgres.roles.newPwdReq'))
+            toast.warning(t('postgres.roles.newPwdReq'))
             return
         }
         try {
@@ -81,7 +97,7 @@ export default function RolesPanel({
             setPwdModalOpen(false)
             setNewPassword('')
         } catch (e: any) {
-            message.error(t('postgres.roles.updatePwdFail', { error: e.message || e }))
+            toast.error(t('postgres.roles.updatePwdFail', { error: e.message || e }))
         }
     }
 
@@ -90,13 +106,13 @@ export default function RolesPanel({
             await API.postgresDropRole(serverId, roleName)
             loadRoles()
         } catch (e: any) {
-            message.error(t('postgres.roles.dropFail', { error: e.message || e }))
+            toast.error(t('postgres.roles.dropFail', { error: e.message || e }))
         }
     }
 
     const handleGrant = async (isGrant: boolean) => {
         if (grantPrivs.length === 0) {
-            message.warning(t('postgres.roles.grantPrivReq'))
+            toast.warning(t('postgres.roles.grantPrivReq'))
             return
         }
         try {
@@ -111,7 +127,7 @@ export default function RolesPanel({
             )
             setGrantModalOpen(false)
         } catch (e: any) {
-            message.error(t('postgres.roles.opFail', { error: e.message || e }))
+            toast.error(t('postgres.roles.opFail', { error: e.message || e }))
         }
     }
 
@@ -125,27 +141,27 @@ export default function RolesPanel({
                     </div>
                 </div>
 
-                <Space size={8}>
+                <Inline gap={8}>
                     <Button
-                        type="primary"
-                        size="small"
+                        variant="primary"
+                        size="sm"
                         icon={<UserPlus size={14} />}
                         onClick={() => setCreateModalOpen(true)}
                     >
                         {t('postgres.roles.createRole')}
                     </Button>
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<RotateCw size={13} />}
                         loading={loading}
                         onClick={loadRoles}
                     />
-                </Space>
+                </Inline>
             </div>
 
             <div className={pg.tableSection}>
-                <Table
-                    size="small"
+                <DataTable
+                    size="sm"
                     dataSource={roles}
                     rowKey="name"
                     pagination={false}
@@ -156,8 +172,8 @@ export default function RolesPanel({
                             render: (name, r: PgRole) => (
                                 <span>
                                     <strong>{name}</strong>
-                                    {r.super && <Tag color="red" style={{ marginLeft: 6 }}>SUPER</Tag>}
-                                    {r.canLogin && <Tag color="green" style={{ marginLeft: 4 }}>LOGIN</Tag>}
+                                    {r.super && <Tag tone="red" style={{ marginLeft: 6 }}>SUPER</Tag>}
+                                    {r.canLogin && <Tag tone="green" style={{ marginLeft: 4 }}>LOGIN</Tag>}
                                 </span>
                             ),
                         },
@@ -195,10 +211,10 @@ export default function RolesPanel({
                             title: t('postgres.roles.colAction'),
                             width: 220,
                             render: (_, r: PgRole) => (
-                                <Space size={6}>
+                                <Inline gap={6}>
                                     <Button
-                                        size="small"
-                                        type="link"
+                                        size="sm"
+                                        variant="link"
                                         icon={<Key size={13} />}
                                         style={{ padding: 0 }}
                                         onClick={() => {
@@ -210,8 +226,8 @@ export default function RolesPanel({
                                     </Button>
 
                                     <Button
-                                        size="small"
-                                        type="link"
+                                        size="sm"
+                                        variant="link"
                                         icon={<Shield size={13} />}
                                         style={{ padding: 0 }}
                                         onClick={() => {
@@ -224,20 +240,19 @@ export default function RolesPanel({
 
                                     <Popconfirm
                                         title={t('postgres.roles.dropConfirm', { name: r.name })}
-                                        okButtonProps={{ danger: true }}
+                                        danger
                                         onConfirm={() => handleDropRole(r.name)}
                                     >
                                         <Button
-                                            size="small"
-                                            type="link"
-                                            danger
+                                            size="sm"
+                                            variant="danger-ghost"
                                             icon={<Trash2 size={13} />}
                                             style={{ padding: 0 }}
                                         >
                                             {t('postgres.roles.delete')}
                                         </Button>
                                     </Popconfirm>
-                                </Space>
+                                </Inline>
                             ),
                         },
                     ]}
@@ -248,37 +263,42 @@ export default function RolesPanel({
             <Modal
                 title={t('postgres.roles.createModalTitle')}
                 open={createModalOpen}
-                onOk={handleCreateRole}
-                onCancel={() => setCreateModalOpen(false)}
-                okText={t('postgres.obj.create')}
-                cancelText={t('postgres.obj.cancel')}
+                onOpenChange={(v) => !v && setCreateModalOpen(false)}
+                footer={
+                    <Inline justify="flex-end" gap={8}>
+                        <Button onClick={() => setCreateModalOpen(false)}>{t('postgres.obj.cancel')}</Button>
+                        <Button variant="primary" onClick={handleCreateRole}>
+                            {t('postgres.obj.create')}
+                        </Button>
+                    </Inline>
+                }
             >
                 <Form form={createForm} layout="vertical" initialValues={{ canLogin: true, connLimit: -1 }}>
-                    <Form.Item label={t('postgres.roles.roleName')} name="name" rules={[{ required: true, message: t('postgres.roles.roleNameReq') }]}>
+                    <FormItem label={t('postgres.roles.roleName')} name="name" rules={[{ required: true, message: t('postgres.roles.roleNameReq') }]}>
                         <Input placeholder={t('postgres.roles.roleNamePlaceholder')} />
-                    </Form.Item>
-                    <Form.Item label={t('postgres.roles.password')} name="password">
-                        <Input.Password placeholder={t('postgres.roles.passwordPlaceholder')} />
-                    </Form.Item>
-                    <Form.Item label={t('postgres.roles.connLimit')} name="connLimit">
+                    </FormItem>
+                    <FormItem label={t('postgres.roles.password')} name="password">
+                        <PasswordInput placeholder={t('postgres.roles.passwordPlaceholder')} />
+                    </FormItem>
+                    <FormItem label={t('postgres.roles.connLimit')} name="connLimit">
                         <InputNumber style={{ width: '100%' }} placeholder={t('postgres.roles.connLimitPlaceholder')} />
-                    </Form.Item>
-                    <Form.Item label={t('postgres.roles.privAttrs')}>
+                    </FormItem>
+                    <FormItem label={t('postgres.roles.privAttrs')}>
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                            <Form.Item name="canLogin" valuePropName="checked" noStyle>
+                            <FormItem name="canLogin" valuePropName="checked" trigger="onCheckedChange" style={{ marginBottom: 0 }}>
                                 <Checkbox>{t('postgres.roles.attrLogin')}</Checkbox>
-                            </Form.Item>
-                            <Form.Item name="super" valuePropName="checked" noStyle>
+                            </FormItem>
+                            <FormItem name="super" valuePropName="checked" trigger="onCheckedChange" style={{ marginBottom: 0 }}>
                                 <Checkbox>{t('postgres.roles.attrSuper')}</Checkbox>
-                            </Form.Item>
-                            <Form.Item name="createDb" valuePropName="checked" noStyle>
+                            </FormItem>
+                            <FormItem name="createDb" valuePropName="checked" trigger="onCheckedChange" style={{ marginBottom: 0 }}>
                                 <Checkbox>{t('postgres.roles.attrCreateDb')}</Checkbox>
-                            </Form.Item>
-                            <Form.Item name="createRole" valuePropName="checked" noStyle>
+                            </FormItem>
+                            <FormItem name="createRole" valuePropName="checked" trigger="onCheckedChange" style={{ marginBottom: 0 }}>
                                 <Checkbox>{t('postgres.roles.attrCreateRole')}</Checkbox>
-                            </Form.Item>
+                            </FormItem>
                         </div>
-                    </Form.Item>
+                    </FormItem>
                 </Form>
             </Modal>
 
@@ -286,16 +306,21 @@ export default function RolesPanel({
             <Modal
                 title={t('postgres.roles.changePwdModalTitle', { name: selectedRole })}
                 open={pwdModalOpen}
-                onOk={handleChangePassword}
-                onCancel={() => setPwdModalOpen(false)}
-                okText={t('postgres.roles.updatePwd')}
-                cancelText={t('postgres.obj.cancel')}
+                onOpenChange={(v) => !v && setPwdModalOpen(false)}
+                footer={
+                    <Inline justify="flex-end" gap={8}>
+                        <Button onClick={() => setPwdModalOpen(false)}>{t('postgres.obj.cancel')}</Button>
+                        <Button variant="primary" onClick={handleChangePassword}>
+                            {t('postgres.roles.updatePwd')}
+                        </Button>
+                    </Inline>
+                }
             >
                 <div style={{ marginTop: 12 }}>
-                    <Input.Password
+                    <PasswordInput
                         placeholder={t('postgres.roles.newPwdPlaceholder')}
                         value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
+                        onValueChange={setNewPassword}
                     />
                 </div>
             </Modal>
@@ -304,31 +329,36 @@ export default function RolesPanel({
             <Modal
                 title={t('postgres.roles.grantModalTitle', { name: grantRole })}
                 open={grantModalOpen}
-                onCancel={() => setGrantModalOpen(false)}
-                footer={[
-                    <Button key="revoke" danger onClick={() => handleGrant(false)}>
-                        {t('postgres.roles.revokeBtn')}
-                    </Button>,
-                    <Button key="grant" type="primary" onClick={() => handleGrant(true)}>
-                        {t('postgres.roles.grantBtn')}
-                    </Button>,
-                ]}
+                onOpenChange={(v) => !v && setGrantModalOpen(false)}
+                footer={
+                    <Inline justify="flex-end" gap={8}>
+                        <Button key="revoke" variant="danger" onClick={() => handleGrant(false)}>
+                            {t('postgres.roles.revokeBtn')}
+                        </Button>
+                        <Button key="grant" variant="primary" onClick={() => handleGrant(true)}>
+                            {t('postgres.roles.grantBtn')}
+                        </Button>
+                    </Inline>
+                }
             >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 12 }}>
                     <div>
                         <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>{t('postgres.roles.targetSchema')}</div>
-                        <Input value={grantSchema} onChange={(e) => setGrantSchema(e.target.value)} placeholder={t('postgres.roles.targetSchemaPlaceholder')} />
+                        <Input value={grantSchema} onValueChange={setGrantSchema} placeholder={t('postgres.roles.targetSchemaPlaceholder')} />
                     </div>
                     <div>
                         <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>{t('postgres.roles.targetTable')}</div>
-                        <Input value={grantTable} onChange={(e) => setGrantTable(e.target.value)} placeholder={t('postgres.roles.targetTablePlaceholder')} />
+                        <Input value={grantTable} onValueChange={setGrantTable} placeholder={t('postgres.roles.targetTablePlaceholder')} />
                     </div>
                     <div>
                         <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>{t('postgres.roles.privCollection')}</div>
-                        <Checkbox.Group
-                            options={['ALL', 'SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'USAGE', 'CREATE']}
+                        <CheckboxGroup
+                            options={['ALL', 'SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'USAGE', 'CREATE'].map((v) => ({
+                                label: v,
+                                value: v,
+                            }))}
                             value={grantPrivs}
-                            onChange={(checked) => setGrantPrivs(checked as string[])}
+                            onValueChange={(checked) => setGrantPrivs(checked as string[])}
                         />
                     </div>
                 </div>

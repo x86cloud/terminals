@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Select, Tag, App } from 'antd'
+import { Select, Tag, toast } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
 import type {
@@ -56,7 +56,6 @@ export default function K8sYamlAiPanel({
     onClose,
 }: Props) {
     const { t } = useTranslation(['k8s', 'common'])
-    const { message } = App.useApp()
 
     const defaultNs = initialNamespace && initialNamespace !== '_all' ? initialNamespace : 'default'
     const [targetNs, setTargetNs] = useState<string>(defaultNs)
@@ -120,7 +119,7 @@ export default function K8sYamlAiPanel({
             else failures.push('PVCs')
 
             if (failures.length > 0) {
-                message.warning(
+                toast.warning(
                     t('k8s:yaml.aiLoadResourcesPartialFail', {
                         defaultValue: '部分集群资源加载失败: {{items}}',
                         items: failures.join('、'),
@@ -146,13 +145,40 @@ export default function K8sYamlAiPanel({
             .map((name) => ({ label: name, value: name }))
     }, [namespaces, targetNs])
 
+    const kindOptions = useMemo(
+        () =>
+            RESOURCE_KIND_OPTIONS.map((opt) => ({
+                value: opt.value,
+                label: (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <span>{opt.label}</span>
+                        <Tag style={{ margin: 0, fontSize: 10 }}>{opt.category}</Tag>
+                        <span
+                            style={{
+                                fontSize: 10.5,
+                                color: 'var(--text-dim)',
+                                fontFamily: 'var(--font-mono)',
+                            }}
+                        >
+                            {opt.apiVersion}
+                        </span>
+                    </span>
+                ),
+            })),
+        []
+    )
+
     const configMapOptions = useMemo(() => {
         return configMaps
             .filter((cm) => cm.name && cm.name !== 'kube-root-ca.crt')
             .map((cm) => ({
-                label: cm.name,
                 value: cm.name,
-                dataCount: cm.dataCount,
+                label: (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <span>{cm.name}</span>
+                        <Tag style={{ margin: 0, fontSize: 10 }}>{cm.dataCount} keys</Tag>
+                    </span>
+                ),
             }))
     }, [configMaps])
 
@@ -160,10 +186,15 @@ export default function K8sYamlAiPanel({
         return secrets
             .filter((sec) => sec.name && sec.type !== 'kubernetes.io/service-account-token')
             .map((sec) => ({
-                label: sec.name,
                 value: sec.name,
-                secretType: sec.type,
-                dataCount: sec.dataCount,
+                label: (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <span>{sec.name}</span>
+                        <Tag style={{ margin: 0, fontSize: 10 }}>
+                            {sec.type || 'Opaque'} · {sec.dataCount}
+                        </Tag>
+                    </span>
+                ),
             }))
     }, [secrets])
 
@@ -171,10 +202,15 @@ export default function K8sYamlAiPanel({
         return pvcs
             .filter((p) => p.name)
             .map((p) => ({
-                label: p.name,
                 value: p.name,
-                capacity: p.capacity,
-                status: p.status,
+                label: (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <span>{p.name}</span>
+                        <Tag style={{ margin: 0, fontSize: 10 }}>
+                            {p.capacity || p.status}
+                        </Tag>
+                    </span>
+                ),
             }))
     }, [pvcs])
 
@@ -182,7 +218,7 @@ export default function K8sYamlAiPanel({
 
     const handleStop = () => {
         void stopGeneration(() => {
-            message.info(t('k8s:yaml.aiGenerateCancelled', { defaultValue: '已停止 AI 生成' }))
+            toast.info(t('k8s:yaml.aiGenerateCancelled', { defaultValue: '已停止 AI 生成' }))
         })
     }
 
@@ -194,7 +230,7 @@ export default function K8sYamlAiPanel({
             selectedSecrets.length > 0 ||
             selectedPvcs.length > 0
         if (!prompt.trim() && !(mode === 'modify' && hasRes)) {
-            message.warning(
+            toast.warning(
                 t('k8s:yaml.aiNeedPrompt', {
                     defaultValue: '请先填写编排需求描述（或在修改模式下选择要接入的资源）',
                 })
@@ -223,19 +259,19 @@ export default function K8sYamlAiPanel({
                 }
             },
             () => {
-                message.success(
+                toast.success(
                     t('k8s:yaml.aiGenerateSuccess', {
                         defaultValue: 'AI Kubernetes YAML 生成完成',
                     })
                 )
             },
             (msg) => {
-                message.error(
+                toast.error(
                     t('k8s:yaml.aiGenerateFail', {
                         defaultValue: 'AI 生成 YAML 失败: {{error}}',
                         error: msg,
                     }),
-                    5
+                    5000
                 )
             }
         )
@@ -287,13 +323,12 @@ export default function K8sYamlAiPanel({
                         {t('k8s:yaml.aiNamespaceLabel', { defaultValue: '目标 Namespace' })}
                     </div>
                     <Select
-                        size="small"
+                        size="sm"
                         style={{ width: '100%' }}
-                        loading={loadingResources}
-                        disabled={generating}
-                        showSearch
+                        disabled={generating || loadingResources}
+                        searchable
                         value={targetNs}
-                        onChange={(ns) => {
+                        onValueChange={(ns) => {
                             setTargetNs(ns)
                             setSelectedConfigMaps([])
                             setSelectedSecrets([])
@@ -308,45 +343,19 @@ export default function K8sYamlAiPanel({
                         {t('k8s:yaml.aiResourceKindsLabel', { defaultValue: '目标资源类型（可选）' })}
                     </div>
                     <Select
-                        mode="multiple"
-                        size="small"
+                        multiple
+                        size="sm"
                         style={{ width: '100%' }}
                         disabled={generating}
-                        showSearch
+                        searchable
                         allowClear
-                        maxTagCount="responsive"
                         placeholder={t('k8s:yaml.aiResourceKindsPlaceholder', {
                             defaultValue:
                                 '选择要生成的 K8s 资源类型，如 Deployment、Service、Ingress（留空则由 AI 自动推断）',
                         })}
                         value={selectedKinds}
-                        onChange={setSelectedKinds}
-                        options={RESOURCE_KIND_OPTIONS}
-                        optionFilterProp="label"
-                        optionRender={(opt) => (
-                            <div
-                                style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    gap: 8,
-                                }}
-                            >
-                                <span style={{ fontSize: 12 }}>{opt.data.label}</span>
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                    <Tag style={{ margin: 0, fontSize: 10 }}>{opt.data.category}</Tag>
-                                    <span
-                                        style={{
-                                            fontSize: 10.5,
-                                            color: 'var(--text-dim)',
-                                            fontFamily: 'var(--font-mono)',
-                                        }}
-                                    >
-                                        {opt.data.apiVersion}
-                                    </span>
-                                </span>
-                            </div>
-                        )}
+                        onValueChange={setSelectedKinds}
+                        options={kindOptions}
                     />
                 </div>
             </div>
@@ -358,34 +367,18 @@ export default function K8sYamlAiPanel({
                         {t('k8s:yaml.aiConfigMapsLabel', { defaultValue: '已有 ConfigMap（可选）' })}
                     </div>
                     <Select
-                        mode="multiple"
-                        size="small"
+                        multiple
+                        size="sm"
                         style={{ width: '100%' }}
-                        loading={loadingResources}
-                        disabled={generating}
-                        showSearch
+                        disabled={generating || loadingResources}
+                        searchable
                         allowClear
-                        maxTagCount="responsive"
                         placeholder={t('k8s:yaml.aiConfigMapsPlaceholder', {
                             defaultValue: '选择要注入或挂载的 ConfigMap',
                         })}
                         value={selectedConfigMaps}
-                        onChange={setSelectedConfigMaps}
+                        onValueChange={setSelectedConfigMaps}
                         options={configMapOptions}
-                        optionFilterProp="label"
-                        optionRender={(opt) => (
-                            <div
-                                style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    gap: 8,
-                                }}
-                            >
-                                <span style={{ fontSize: 12 }}>{opt.data.label}</span>
-                                <Tag style={{ margin: 0, fontSize: 10 }}>{opt.data.dataCount} keys</Tag>
-                            </div>
-                        )}
                     />
                 </div>
 
@@ -394,36 +387,18 @@ export default function K8sYamlAiPanel({
                         {t('k8s:yaml.aiSecretsLabel', { defaultValue: '已有 Secret（可选）' })}
                     </div>
                     <Select
-                        mode="multiple"
-                        size="small"
+                        multiple
+                        size="sm"
                         style={{ width: '100%' }}
-                        loading={loadingResources}
-                        disabled={generating}
-                        showSearch
+                        disabled={generating || loadingResources}
+                        searchable
                         allowClear
-                        maxTagCount="responsive"
                         placeholder={t('k8s:yaml.aiSecretsPlaceholder', {
                             defaultValue: '选择要引用的 Secret（仅读取键名）',
                         })}
                         value={selectedSecrets}
-                        onChange={setSelectedSecrets}
+                        onValueChange={setSelectedSecrets}
                         options={secretOptions}
-                        optionFilterProp="label"
-                        optionRender={(opt) => (
-                            <div
-                                style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    gap: 8,
-                                }}
-                            >
-                                <span style={{ fontSize: 12 }}>{opt.data.label}</span>
-                                <Tag style={{ margin: 0, fontSize: 10 }}>
-                                    {opt.data.secretType || 'Opaque'} · {opt.data.dataCount}
-                                </Tag>
-                            </div>
-                        )}
                     />
                 </div>
 
@@ -432,36 +407,18 @@ export default function K8sYamlAiPanel({
                         {t('k8s:yaml.aiPvcsLabel', { defaultValue: '已有 PVC（可选）' })}
                     </div>
                     <Select
-                        mode="multiple"
-                        size="small"
+                        multiple
+                        size="sm"
                         style={{ width: '100%' }}
-                        loading={loadingResources}
-                        disabled={generating}
-                        showSearch
+                        disabled={generating || loadingResources}
+                        searchable
                         allowClear
-                        maxTagCount="responsive"
                         placeholder={t('k8s:yaml.aiPvcsPlaceholder', {
                             defaultValue: '选择要挂载的 PersistentVolumeClaim',
                         })}
                         value={selectedPvcs}
-                        onChange={setSelectedPvcs}
+                        onValueChange={setSelectedPvcs}
                         options={pvcOptions}
-                        optionFilterProp="label"
-                        optionRender={(opt) => (
-                            <div
-                                style={{
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    gap: 8,
-                                }}
-                            >
-                                <span style={{ fontSize: 12 }}>{opt.data.label}</span>
-                                <Tag style={{ margin: 0, fontSize: 10 }}>
-                                    {opt.data.capacity || opt.data.status}
-                                </Tag>
-                            </div>
-                        )}
                     />
                 </div>
             </div>

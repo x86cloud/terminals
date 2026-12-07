@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
-import { Button, Input, Switch, Segmented } from 'antd'
+import { Button, Input, Textarea, Switch, Segmented } from '@/components/ui'
 import { Copy, Download } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { md5 } from '@/utils/md5'
@@ -31,7 +31,7 @@ function CopyButton({ value }: { value: string }) {
         }
     }
     return (
-        <Button size="small" icon={<Copy size={13} />} onClick={onClick} disabled={!value}>
+        <Button size="sm" icon={<Copy size={13} />} onClick={onClick} disabled={!value}>
             {copied ? t('devtools:copied', { defaultValue: '已复制' }) : t('devtools:copy', { defaultValue: '复制' })}
         </Button>
     )
@@ -53,15 +53,15 @@ function Md5Tool() {
             <h3 className={dt.toolTitle}>{t('devtools:md5.title', { defaultValue: 'MD5 哈希计算' })}</h3>
             <p className={dt.desc}>{t('devtools:md5.desc', { defaultValue: '输入文本后实时计算 32 位 MD5 值（支持大小写）。' })}</p>
             <label className={dt.label}>{t('devtools:md5.label', { defaultValue: '文本' })}</label>
-            <Input.TextArea
+            <Textarea
                 rows={5}
                 value={text}
                 placeholder={t('devtools:md5.placeholder', { defaultValue: '在此输入需要计算哈希的文本…' })}
-                onChange={(e) => setText(e.target.value)}
+                onValueChange={setText}
             />
             <div className={dt.optRow}>
                 <label className={dt.switchInline} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <Switch size="small" checked={upper} onChange={setUpper} />
+                    <Switch size="sm" checked={upper} onCheckedChange={setUpper} />
                     <span>{t('devtools:md5.uppercase', { defaultValue: '大写输出' })}</span>
                 </label>
                 <span className={g.spacer} />
@@ -223,21 +223,22 @@ function Base64Tool() {
         <div className={dt.tool}>
             <h3 className={dt.toolTitle}>{t('devtools:base64.title', { defaultValue: 'Base64 编解码' })}</h3>
             <p className={dt.desc}>{t('devtools:base64.desc', { defaultValue: '支持文本与 Base64 字符串的双向实时转换。' })}</p>
-            <Segmented
-                value={mode}
-                onChange={(v) => setMode(v as 'encode' | 'decode')}
-                options={[
-                    { label: t('devtools:base64.modeEncode', { defaultValue: '编码' }), value: 'encode' },
-                    { label: t('devtools:base64.modeDecode', { defaultValue: '解码' }), value: 'decode' },
-                ]}
-                style={{ marginBottom: 8 }}
-            />
+            <div style={{ marginBottom: 8 }}>
+                <Segmented
+                    value={mode}
+                    onValueChange={(v) => setMode(v as 'encode' | 'decode')}
+                    options={[
+                        { label: t('devtools:base64.modeEncode', { defaultValue: '编码' }), value: 'encode' },
+                        { label: t('devtools:base64.modeDecode', { defaultValue: '解码' }), value: 'decode' },
+                    ]}
+                />
+            </div>
             <label className={dt.label}>
                 {mode === 'encode'
                     ? t('devtools:base64.rawText', { defaultValue: '原始文本' })
                     : t('devtools:base64.base64Str', { defaultValue: 'Base64 字符串' })}
             </label>
-            <Input.TextArea
+            <Textarea
                 rows={5}
                 value={input}
                 placeholder={
@@ -245,7 +246,7 @@ function Base64Tool() {
                         ? t('devtools:base64.encodePlaceholder', { defaultValue: '输入需要编码的文本…' })
                         : t('devtools:base64.decodePlaceholder', { defaultValue: '输入需要解码的 Base64…' })
                 }
-                onChange={(e) => setInput(e.target.value)}
+                onValueChange={setInput}
             />
             <div className={dt.optRow}>
                 <span className={dt.tsLabel}>
@@ -345,15 +346,15 @@ function JsonTool() {
             </div>
 
             <div className={dt.jsonActions} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
-                <Button type="primary" size="small" loading={isPending} disabled={isPending || !input.trim()} onClick={() => run('format')}>
+                <Button variant="primary" size="sm" loading={isPending} disabled={isPending || !input.trim()} onClick={() => run('format')}>
                     {t('devtools:json.format', { defaultValue: '格式化' })}
                 </Button>
-                <Button size="small" loading={isPending} disabled={isPending || !input.trim()} onClick={() => run('minify')}>
+                <Button size="sm" loading={isPending} disabled={isPending || !input.trim()} onClick={() => run('minify')}>
                     {t('devtools:json.compress', { defaultValue: '压缩' })}
                 </Button>
                 <span className={g.spacer} />
                 <CopyButton value={input} />
-                <Button size="small" icon={<Download size={13} />} disabled={!input.trim()} onClick={() => downloadText('formatted.json', input)}>
+                <Button size="sm" icon={<Download size={13} />} disabled={!input.trim()} onClick={() => downloadText('formatted.json', input)}>
                     {t('devtools:download', { defaultValue: '下载' })}
                 </Button>
             </div>
@@ -382,7 +383,7 @@ export default function DevTools({ active: panelActive = true, onClose: _onClose
                     <Button
                         key={item.key}
                         block
-                        type={active === item.key ? 'primary' : 'text'}
+                        variant={active === item.key ? 'primary' : 'ghost'}
                         className={dt.devSideBtn}
                         onClick={() => setActive(item.key)}
                     >

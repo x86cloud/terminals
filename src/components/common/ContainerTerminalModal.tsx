@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { Modal, Space, Tag, Button, Tooltip, Select, Input, App } from 'antd'
+import { Modal, Inline, Tag, Button, Tooltip, Select, Input, toast } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import {
     Terminal as TerminalIcon,
@@ -39,7 +39,6 @@ interface Props {
 
 export default function ContainerTerminalModal({ open, onClose, target }: Props) {
     const { t } = useTranslation('common')
-    const { message } = App.useApp()
     const { isDark } = useTheme()
     const hostRef = useRef<HTMLDivElement>(null)
     const termRef = useRef<Terminal | null>(null)
@@ -303,10 +302,10 @@ export default function ContainerTerminalModal({ open, onClose, target }: Props)
         if (termRef.current && termRef.current.hasSelection()) {
             const ok = await copyText(termRef.current.getSelection())
             if (ok) {
-                message.success(t('copiedSelected', '已复制选中终端内容'))
+                toast.success(t('copiedSelected', '已复制选中终端内容'))
             }
         } else {
-            message.info(t('selectTextFirst', '请先用鼠标划选终端文本内容'))
+            toast.info(t('selectTextFirst', '请先用鼠标划选终端文本内容'))
         }
     }
 
@@ -318,8 +317,8 @@ export default function ContainerTerminalModal({ open, onClose, target }: Props)
             centered
             closable={false}
             title={
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingRight: 8 }}>
-                    <Space size={10} wrap>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingRight: 4 }}>
+                    <Inline gap={10} wrap>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <div
                                 style={{
@@ -342,7 +341,7 @@ export default function ContainerTerminalModal({ open, onClose, target }: Props)
                             <span style={{ fontWeight: 600, fontSize: 14 }}>{t('containerTerminal', '容器终端 (Exec)')}</span>
                         </div>
 
-                        <Tag color={target.type === 'docker' ? 'blue' : 'purple'}>
+                        <Tag tone={target.type === 'docker' ? 'blue' : 'purple'}>
                             {target.type === 'docker' ? 'Docker' : 'Kubernetes'}
                         </Tag>
 
@@ -351,10 +350,10 @@ export default function ContainerTerminalModal({ open, onClose, target }: Props)
                         </span>
 
                         <Select
-                            size="small"
+                            size="sm"
                             value={shellPreset}
                             style={{ width: 110, fontFamily: 'var(--font-mono)' }}
-                            onChange={(val) => {
+                            onValueChange={(val: string) => {
                                 setShellPreset(val)
                                 if (val !== 'custom') {
                                     void connectTerminal(val)
@@ -370,34 +369,33 @@ export default function ContainerTerminalModal({ open, onClose, target }: Props)
                         />
                         {shellPreset === 'custom' && (
                             <Input
-                                size="small"
+                                size="sm"
                                 value={customShell}
-                                onChange={(e) => setCustomShell(e.target.value)}
+                                onValueChange={setCustomShell}
                                 onPressEnter={() => void connectTerminal(customShell)}
                                 placeholder="/bin/bash"
                                 style={{ width: 120, fontFamily: 'var(--font-mono)' }}
                             />
                         )}
-                    </Space>
+                    </Inline>
 
-                    <Space size={6}>
-                        <Tooltip title={t('copySelected', '复制选中内容')}>
-                            <Button size="small" icon={<Copy size={12} />} onClick={handleCopy} />
+                    <Inline gap={6}>
+                        <Tooltip content={t('copySelected', '复制选中内容')}>
+                            <Button size="sm" icon={<Copy size={12} />} onClick={handleCopy} />
                         </Tooltip>
-                        <Tooltip title={t('clearScreen', '清空终端屏幕')}>
-                            <Button size="small" icon={<Eraser size={12} />} onClick={handleClear} />
+                        <Tooltip content={t('clearScreen', '清空终端屏幕')}>
+                            <Button size="sm" icon={<Eraser size={12} />} onClick={handleClear} />
                         </Tooltip>
-                        <Tooltip title={t('reconnect', '重新连接')}>
-                            <Button size="small" icon={<RotateCw size={12} />} onClick={() => void connectTerminal()} />
+                        <Tooltip content={t('reconnect', '重新连接')}>
+                            <Button size="sm" icon={<RotateCw size={12} />} onClick={() => void connectTerminal()} />
                         </Tooltip>
-                        <Tooltip title={t('closeTerminal', '关闭终端')}>
-                            <Button size="small" icon={<X size={13} />} onClick={onClose} />
+                        <Tooltip content={t('closeTerminal', '关闭终端')}>
+                            <Button size="sm" icon={<X size={13} />} onClick={onClose} />
                         </Tooltip>
-                    </Space>
+                    </Inline>
                 </div>
             }
             width="85vw"
-            style={{ padding: 0 }}
             styles={{
                 body: {
                     padding: 0,
@@ -407,8 +405,10 @@ export default function ContainerTerminalModal({ open, onClose, target }: Props)
                 },
             }}
             footer={null}
-            onCancel={onClose}
-            destroyOnHidden
+            onOpenChange={(next) => {
+                if (!next) onClose()
+            }}
+            destroyOnClose
         >
             <div
                 style={{

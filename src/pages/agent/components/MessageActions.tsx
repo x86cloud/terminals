@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { message } from 'antd'
+import { toast } from '@/components/ui'
 import { BookPlus, Check, Copy, RotateCcw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
@@ -44,7 +44,7 @@ export default function MessageActions({ content, userQuestion, onRetry }: Props
                 `我已将刚才的排障/对话结论原样归档至 \`${res.relPath}\`。请调用 \`wiki_index\` 与 \`wiki_read\` 查阅后，按 \`SCHEMA.md\` 规范将其提炼编译为结构化 Wiki 词条（放在 \`wiki/runbooks/\`、\`wiki/entities/\` 或 \`wiki/summaries/\`），补全 \`[[双向链接]]\` 并更新 \`index.md\` 与 \`log.md\`。`
             )
         } catch (err) {
-            message.error(typeof err === 'string' ? err : String(err))
+            toast.error(typeof err === 'string' ? err : String(err))
         } finally {
             setSavingWiki(false)
         }

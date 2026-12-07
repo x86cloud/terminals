@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Modal, Form, Input, Select, Radio, Alert, App } from 'antd'
-import { Link2, Sparkles, AlertTriangle } from 'lucide-react'
+import { Modal, Form, FormItem, Input, Select, RadioGroup, Alert, Button, Inline, Tooltip, toast } from '@/components/ui'
+import { Link2, Sparkles, HelpCircle } from 'lucide-react'
 import CodeEditor from '@/components/CodeEditor'
 import { DbAdapter, AlterTablePlan } from '../types'
 
@@ -24,7 +24,6 @@ export const CreateConstraintModal: React.FC<CreateConstraintModalProps> = ({
     onCancel,
 }) => {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const [constraintType, setConstraintType] = useState<'FOREIGN KEY' | 'CHECK'>('FOREIGN KEY')
     const [name, setName] = useState('')
     const [isCustomName, setIsCustomName] = useState(false)
@@ -217,24 +216,24 @@ export const CreateConstraintModal: React.FC<CreateConstraintModalProps> = ({
     const handleOk = async () => {
         const cleanName = name.trim()
         if (!cleanName) {
-            message.warning(t('db:modals.createConstraint.enterName'))
+            toast.warning(t('db:modals.createConstraint.enterName'))
             return
         }
 
         if (constraintType === 'FOREIGN KEY') {
             if (!localCol || !foreignTable || !foreignCol) {
-                message.warning(t('db:modals.createConstraint.incompleteFk'))
+                toast.warning(t('db:modals.createConstraint.incompleteFk'))
                 return
             }
         } else {
             if (!checkExpr.trim()) {
-                message.warning(t('db:modals.createConstraint.enterCheck'))
+                toast.warning(t('db:modals.createConstraint.enterCheck'))
                 return
             }
         }
 
         if (!adapter.createConstraint) {
-            message.error(t('db:modals.createConstraint.unsupportedCreateConstraint'))
+            toast.error(t('db:modals.createConstraint.unsupportedCreateConstraint'))
             return
         }
 
@@ -250,10 +249,10 @@ export const CreateConstraintModal: React.FC<CreateConstraintModalProps> = ({
                 onUpdate,
                 checkExpr: checkExpr.trim(),
             })
-            message.success(t('db:modals.createConstraint.createSuccess', { name: cleanName }))
+            toast.success(t('db:modals.createConstraint.createSuccess', { name: cleanName }))
             onSuccess()
         } catch (e: any) {
-            message.error(t('db:modals.createConstraint.createFail', { msg: e.message || e }))
+            toast.error(t('db:modals.createConstraint.createFail', { msg: e.message || e }))
         } finally {
             setLoading(false)
         }
@@ -270,29 +269,37 @@ export const CreateConstraintModal: React.FC<CreateConstraintModalProps> = ({
                 </div>
             }
             open={open}
-            onCancel={loading ? undefined : onCancel}
-            onOk={handleOk}
-            confirmLoading={loading}
-            okText={t('common:ok')}
-            cancelText={t('common:cancel')}
+            onOpenChange={(next) => {
+                if (!next && !loading) onCancel()
+            }}
             width={680}
-            destroyOnHidden
+            destroyOnClose
             maskClosable={false}
+            footer={
+                <Inline gap={8} justify="end">
+                    <Button onClick={onCancel} disabled={loading}>
+                        {t('common:cancel')}
+                    </Button>
+                    <Button variant="primary" loading={loading} onClick={handleOk}>
+                        {t('common:ok')}
+                    </Button>
+                </Inline>
+            }
         >
             <Form layout="vertical" style={{ marginTop: 16 }}>
-                <Form.Item label={t('db:modals.createConstraint.typeLabel')}>
-                    <Radio.Group
+                <FormItem label={t('db:modals.createConstraint.typeLabel')}>
+                    <RadioGroup
                         value={constraintType}
-                        onChange={(e) => setConstraintType(e.target.value)}
-                        optionType="button"
-                        buttonStyle="solid"
-                    >
-                        <Radio.Button value="FOREIGN KEY">{t('db:modals.createConstraint.typeFk')}</Radio.Button>
-                        <Radio.Button value="CHECK">{t('db:modals.createConstraint.typeCheck')}</Radio.Button>
-                    </Radio.Group>
-                </Form.Item>
+                        onValueChange={(val) => setConstraintType(val)}
+                        variant="button"
+                        options={[
+                            { value: 'FOREIGN KEY', label: t('db:modals.createConstraint.typeFk') },
+                            { value: 'CHECK', label: t('db:modals.createConstraint.typeCheck') },
+                        ]}
+                    />
+                </FormItem>
 
-                <Form.Item label={t('db:modals.createConstraint.nameLabel')} required>
+                <FormItem label={t('db:modals.createConstraint.nameLabel')} required>
                     <Input
                         placeholder={t('db:modals.createConstraint.namePlaceholder')}
                         value={name}
@@ -308,89 +315,92 @@ export const CreateConstraintModal: React.FC<CreateConstraintModalProps> = ({
                             ) : undefined
                         }
                     />
-                </Form.Item>
+                </FormItem>
 
                 {constraintType === 'FOREIGN KEY' && (
                     <>
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
-                            <Form.Item label={t('db:modals.createConstraint.colLabel')} required>
+                            <FormItem label={t('db:modals.createConstraint.colLabel')} required>
                                 <Select
                                     placeholder={t('db:modals.createConstraint.colPlaceholder')}
                                     value={localCol}
-                                    onChange={(val) => setLocalCol(val)}
+                                    onValueChange={(val) => setLocalCol(val)}
                                     options={columns.map((colName) => ({ value: colName, label: colName }))}
                                 />
-                            </Form.Item>
+                            </FormItem>
 
-                            <Form.Item label={t('db:modals.createConstraint.refTableLabel')} required>
+                            <FormItem label={t('db:modals.createConstraint.refTableLabel')} required>
                                 <Select
-                                    showSearch
+                                    searchable
                                     placeholder={t('db:modals.createConstraint.refTablePlaceholder')}
-                                    loading={loadingTables}
+                                    disabled={loadingTables}
                                     value={foreignTable || undefined}
-                                    onChange={(val) => setForeignTable(val)}
+                                    onValueChange={(val) => setForeignTable(val)}
                                     options={tables.map((tName) => ({ value: tName, label: tName }))}
                                 />
-                            </Form.Item>
+                            </FormItem>
 
-                            <Form.Item label={t('db:modals.createConstraint.refColLabel')} required>
+                            <FormItem label={t('db:modals.createConstraint.refColLabel')} required>
                                 <Select
                                     placeholder={t('db:modals.createConstraint.refColPlaceholder')}
-                                    loading={loadingCols}
-                                    disabled={!foreignTable}
+                                    disabled={!foreignTable || loadingCols}
                                     value={foreignCol || undefined}
-                                    onChange={(val) => setForeignCol(val)}
+                                    onValueChange={(val) => setForeignCol(val)}
                                     options={targetCols.map((colName) => ({ value: colName, label: colName }))}
                                 />
-                            </Form.Item>
+                            </FormItem>
                         </div>
 
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                            <Form.Item label={t('db:modals.createConstraint.onDeleteLabel')}>
+                            <FormItem label={t('db:modals.createConstraint.onDeleteLabel')}>
                                 <Select
                                     value={onDelete}
-                                    onChange={(val) => setOnDelete(val)}
+                                    onValueChange={(val) => setOnDelete(val)}
                                     options={cascadeOptions}
                                 />
-                            </Form.Item>
+                            </FormItem>
 
-                            <Form.Item label={t('db:modals.createConstraint.onUpdateLabel')}>
+                            <FormItem label={t('db:modals.createConstraint.onUpdateLabel')}>
                                 <Select
                                     value={onUpdate}
-                                    onChange={(val) => setOnUpdate(val)}
+                                    onValueChange={(val) => setOnUpdate(val)}
                                     options={cascadeOptions}
                                 />
-                            </Form.Item>
+                            </FormItem>
                         </div>
                     </>
                 )}
 
                 {constraintType === 'CHECK' && (
-                    <Form.Item
-                        label={t('db:modals.createConstraint.checkExprLabel')}
+                    <FormItem
+                        label={
+                            <Inline gap={4}>
+                                <span>{t('db:modals.createConstraint.checkExprLabel')}</span>
+                                <Tooltip content={t('db:modals.createConstraint.checkExprTooltip')}>
+                                    <HelpCircle size={13} style={{ color: 'var(--text-secondary)', cursor: 'help' }} />
+                                </Tooltip>
+                            </Inline>
+                        }
                         required
-                        tooltip={t('db:modals.createConstraint.checkExprTooltip')}
                     >
                         <Input
                             placeholder={t('db:modals.createConstraint.checkExprPlaceholder')}
                             value={checkExpr}
                             onChange={(e) => setCheckExpr(e.target.value)}
                         />
-                    </Form.Item>
+                    </FormItem>
                 )}
 
                 {previewState.warning && (
                     <Alert
-                        type="warning"
-                        showIcon
-                        icon={<AlertTriangle size={15} />}
-                        message={t('db:modals.createConstraint.rebuildNotice')}
+                        variant="warning"
+                        title={t('db:modals.createConstraint.rebuildNotice')}
                         description={previewState.warning}
                         style={{ marginBottom: 12 }}
                     />
                 )}
 
-                <Form.Item label={t('db:modals.createConstraint.ddlPreview')}>
+                <FormItem label={t('db:modals.createConstraint.ddlPreview')}>
                     <CodeEditor
                         value={previewState.sqlText}
                         onChange={() => {}}
@@ -398,7 +408,7 @@ export const CreateConstraintModal: React.FC<CreateConstraintModalProps> = ({
                         height={previewState.isRebuild ? '140px' : '90px'}
                         readOnly
                     />
-                </Form.Item>
+                </FormItem>
             </Form>
         </Modal>
     )

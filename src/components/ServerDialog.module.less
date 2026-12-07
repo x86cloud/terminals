@@ -1,0 +1,60 @@
+@import (reference) '../styles/variables.less';
+
+.layout {
+    display: flex;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.protocolNav {
+    width: 156px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 10px;
+    border-right: 1px solid @border;
+    background: transparent;
+    overflow-y: auto;
+}
+
+.protocolItem {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: @radius-sm;
+    background: transparent;
+    color: @text-dim;
+    font-family: inherit;
+    font-size: @font-size;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background @transition-fast ease, color @transition-fast ease, border-color @transition-fast ease;
+
+    &:hover {
+        background: @bg-3;
+        color: @text;
+    }
+
+    &.active {
+        background: @bg-1-solid;
+        border-color: color-mix(in srgb, @accent 40%, @border);
+        color: @accent;
+        font-weight: 600;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+}
+
+.formPane {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 14px 18px 18px;
+}

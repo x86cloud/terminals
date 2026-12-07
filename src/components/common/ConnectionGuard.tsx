@@ -1,5 +1,5 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react'
-import { Button } from 'antd'
+import { Button } from '@/components/ui'
 import { RefreshCw, WifiOff, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { emit } from '@tauri-apps/api/event'
@@ -263,7 +263,7 @@ export default function ConnectionGuard({
 
                         <div className={s.actions}>
                             <Button
-                                type="primary"
+                                variant="primary"
                                 icon={<RefreshCw size={14} className={attemptInFlight ? s.spinning : undefined} />}
                                 loading={attemptInFlight}
                                 disabled={attemptInFlight}

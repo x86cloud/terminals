@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Input, Modal, Select } from 'antd'
+import { Button, Input, Modal, Select } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { ConfirmModal, ConfirmState } from '@/components/Modal'
 import { findTreeNode, getFolderOptions } from '../apiTypes'
@@ -75,12 +75,19 @@ export default function ApiTreeModals({
             <Modal
                 title={nameModal.title}
                 open={nameModal.open}
-                onOk={onSaveNameModal}
-                onCancel={onCancelNameModal}
-                okText={t('common:ok', { defaultValue: '确定' })}
-                cancelText={t('common:cancel', { defaultValue: '取消' })}
-                destroyOnHidden
+                onOpenChange={(open) => { if (!open) onCancelNameModal() }}
+                destroyOnClose
                 width={400}
+                footer={
+                    <>
+                        <Button onClick={onCancelNameModal}>
+                            {t('common:cancel', { defaultValue: '取消' })}
+                        </Button>
+                        <Button variant="primary" onClick={onSaveNameModal}>
+                            {t('common:ok', { defaultValue: '确定' })}
+                        </Button>
+                    </>
+                }
             >
                 <div style={{ padding: '12px 0' }}>
                     <Input
@@ -89,12 +96,10 @@ export default function ApiTreeModals({
                         value={nameInputValue}
                         autoFocus
                         spellCheck={false}
-                        onChange={(e) => onNameInputChange(e.target.value)}
-                        onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                                e.preventDefault()
-                                onSaveNameModal()
-                            }
+                        onValueChange={onNameInputChange}
+                        onPressEnter={(e) => {
+                            e.preventDefault()
+                            onSaveNameModal()
                         }}
                     />
                 </div>
@@ -106,12 +111,19 @@ export default function ApiTreeModals({
                     defaultValue: `移动「${moveModal.targetName}」到`,
                 })}
                 open={moveModal.open}
-                onOk={onConfirmMove}
-                onCancel={onCancelMoveModal}
-                okText={t('api:tree.confirmMove', { defaultValue: '确定移动' })}
-                cancelText={t('common:cancel', { defaultValue: '取消' })}
-                destroyOnHidden
+                onOpenChange={(open) => { if (!open) onCancelMoveModal() }}
+                destroyOnClose
                 width={400}
+                footer={
+                    <>
+                        <Button onClick={onCancelMoveModal}>
+                            {t('common:cancel', { defaultValue: '取消' })}
+                        </Button>
+                        <Button variant="primary" onClick={onConfirmMove}>
+                            {t('api:tree.confirmMove', { defaultValue: '确定移动' })}
+                        </Button>
+                    </>
+                }
             >
                 <div style={{ padding: '16px 0 8px' }}>
                     <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 8 }}>
@@ -120,7 +132,7 @@ export default function ApiTreeModals({
                     <Select
                         style={{ width: '100%' }}
                         value={targetFolderSelect}
-                        onChange={onTargetFolderChange}
+                        onValueChange={onTargetFolderChange}
                         options={folderSelectOptions}
                     />
                 </div>

@@ -1,4 +1,4 @@
-import { Button } from 'antd'
+import { Button } from '@/components/ui'
 import { RotateCw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { RedisMonitorInfo } from '@/types'
@@ -25,7 +25,7 @@ export default function MonitorTab({
     return (
         <div className={m.panel}>
             <div style={{ display: 'flex', marginBottom: 12 }}>
-                <Button size="small" icon={<RotateCw size={12} />} onClick={refreshMonitor}>
+                <Button size="sm" icon={<RotateCw size={12} />} onClick={refreshMonitor}>
                     {t('monitor.refresh')}
                 </Button>
             </div>

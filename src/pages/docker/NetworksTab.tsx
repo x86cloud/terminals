@@ -1,18 +1,18 @@
 import { useState, useEffect } from 'react'
 import {
-    Table,
+    DataTable,
+    type DataTableColumn,
     Button,
     Input,
-    Space,
+    Stack,
     Tag,
-    Modal as AntdModal,
+    Modal,
     Tooltip,
-    App,
+    toast,
     Popconfirm,
     Popover,
     Select,
-} from 'antd'
-import type { ColumnsType } from 'antd/es/table'
+} from '@/components/ui'
 import { Plus, Trash2, RefreshCw, Search } from 'lucide-react'
 import { API } from '@/api'
 import type { DockerNetworkInfo } from '@/types'
@@ -27,7 +27,6 @@ interface Props {
 
 export default function NetworksTab({ serverId, refreshSignal = 0, onMutate }: Props) {
     const { t } = useTranslation(['docker', 'common'])
-    const { message } = App.useApp()
     const [networks, setNetworks] = useState<DockerNetworkInfo[]>([])
     const [loading, setLoading] = useState(false)
     const [busyMap, setBusyMap] = useState<Record<string, boolean>>({})
@@ -47,7 +46,7 @@ export default function NetworksTab({ serverId, refreshSignal = 0, onMutate }: P
             const list = await API.dockerListNetworks(serverId)
             setNetworks(list)
         } catch (err: any) {
-            message.error(t('networks.fetchFail', { defaultValue: '获取网络列表失败: {{error}}', error: err.message || String(err) }))
+            toast.error(t('networks.fetchFail', { defaultValue: '获取网络列表失败: {{error}}', error: err.message || String(err) }))
         } finally {
             setLoading(false)
         }
@@ -65,19 +64,19 @@ export default function NetworksTab({ serverId, refreshSignal = 0, onMutate }: P
 
     const handleCreate = async () => {
         if (!netName.trim()) {
-            message.warning(t('networks.reqName', '请输入网络名称'))
+            toast.warning(t('networks.reqName', '请输入网络名称'))
             return
         }
         setCreating(true)
         try {
             await API.dockerCreateNetwork(serverId, netName.trim(), netDriver.trim() || 'bridge')
-            message.success(t('networks.createSuccess', { defaultValue: '网络 [{{name}}] 已创建', name: netName.trim() }))
+            toast.success(t('networks.createSuccess', { defaultValue: '网络 [{{name}}] 已创建', name: netName.trim() }))
             setCreateModal(false)
             setNetName('')
             fetchNetworks()
             onMutate?.()
         } catch (err: any) {
-            message.error(t('networks.createFail', { defaultValue: '创建网络失败: {{error}}', error: err.message || String(err) }))
+            toast.error(t('networks.createFail', { defaultValue: '创建网络失败: {{error}}', error: err.message || String(err) }))
         } finally {
             setCreating(false)
         }
@@ -86,14 +85,14 @@ export default function NetworksTab({ serverId, refreshSignal = 0, onMutate }: P
     const handleDelete = async (id: string, name: string) => {
         if (busyMap[id]) return
         setBusyMap((prev) => ({ ...prev, [id]: true }))
-        const hide = message.loading(t('networks.deleting', { defaultValue: '正在删除网络 [{{name}}]...', name }), 0)
+        const hide = toast.loading(t('networks.deleting', { defaultValue: '正在删除网络 [{{name}}]...', name }), 0)
         try {
             await API.dockerRemoveNetwork(serverId, id)
-            message.success(t('networks.deleteSuccess', { defaultValue: '已删除网络 [{{name}}]', name }))
+            toast.success(t('networks.deleteSuccess', { defaultValue: '已删除网络 [{{name}}]', name }))
             fetchNetworks()
             onMutate?.()
         } catch (err: any) {
-            message.error(t('networks.deleteFail', { defaultValue: '删除网络失败: {{error}}', error: err.message || String(err) }))
+            toast.error(t('networks.deleteFail', { defaultValue: '删除网络失败: {{error}}', error: err.message || String(err) }))
         } finally {
             hide()
             setBusyMap((prev) => {
@@ -115,7 +114,7 @@ export default function NetworksTab({ serverId, refreshSignal = 0, onMutate }: P
         return true
     })
 
-    const columns: ColumnsType<DockerNetworkInfo> = [
+    const columns: DataTableColumn<DockerNetworkInfo>[] = [
         {
             title: t('networks.colName', '网络名称 (Network Name)'),
             dataIndex: 'name',
@@ -135,7 +134,7 @@ export default function NetworksTab({ serverId, refreshSignal = 0, onMutate }: P
             dataIndex: 'driver',
             width: 130,
             render: (driver: string) => {
-                const color =
+                const tone =
                     driver === 'bridge'
                         ? 'blue'
                         : driver === 'host'
@@ -143,7 +142,7 @@ export default function NetworksTab({ serverId, refreshSignal = 0, onMutate }: P
                             : driver === 'null'
                                 ? 'default'
                                 : 'cyan'
-                return <Tag color={color}>{driver}</Tag>
+                return <Tag tone={tone}>{driver}</Tag>
             },
         },
         {
@@ -190,7 +189,7 @@ export default function NetworksTab({ serverId, refreshSignal = 0, onMutate }: P
                 )
                 return (
                     <Popover content={content} title={t('networks.connectedTitle', '已连接容器列表')}>
-                        <Tag color="processing" style={{ cursor: 'pointer' }}>
+                        <Tag tone="info" style={{ cursor: 'pointer' }}>
                             {t('networks.connectedCount', { count, defaultValue: `${count} 个容器` })}
                         </Tag>
                     </Popover>
@@ -201,7 +200,6 @@ export default function NetworksTab({ serverId, refreshSignal = 0, onMutate }: P
             title: t('networks.colActions', '操作'),
             key: 'actions',
             width: 90,
-            fixed: 'right',
             render: (_, record) => {
                 const isDefault = ['bridge', 'host', 'none'].includes(record.name)
                 if (isDefault) {
@@ -213,13 +211,13 @@ export default function NetworksTab({ serverId, refreshSignal = 0, onMutate }: P
                         title={t('networks.confirmDelete', '确定要删除此网络吗？')}
                         description={t('networks.deleteDesc', '如果仍有容器连接在该网络上，删除将会失败')}
                         onConfirm={() => handleDelete(record.id, record.name)}
-                        okText={t('networks.deleteBtn', '删除')}
+                        confirmText={t('networks.deleteBtn', '删除')}
                         cancelText={t('networks.cancelBtn', '取消')}
-                        okButtonProps={{ danger: true }}
+                        danger
                         disabled={isBusy}
                     >
-                        <Tooltip title={t('networks.deleteTooltip', '删除自定义网络')}>
-                            <Button size="small" type="text" danger loading={isBusy} disabled={isBusy} icon={<Trash2 size={13} />} />
+                        <Tooltip content={t('networks.deleteTooltip', '删除自定义网络')}>
+                            <Button size="sm" variant="danger-ghost" loading={isBusy} disabled={isBusy} icon={<Trash2 size={13} />} />
                         </Tooltip>
                     </Popconfirm>
                 )
@@ -241,23 +239,23 @@ export default function NetworksTab({ serverId, refreshSignal = 0, onMutate }: P
                             setPage(1)
                         }}
                         style={{ width: 280 }}
-                        size="small"
+                        size="sm"
                         allowClear
                     />
                 </div>
 
                 <div className={s.toolbarRight}>
                     <Button
-                        type="primary"
+                        variant="primary"
                         icon={<Plus size={14} />}
-                        size="small"
+                        size="sm"
                         onClick={() => setCreateModal(true)}
                     >
                         {t('networks.newNetwork', '新建网络')}
                     </Button>
                     <Button
                         icon={<RefreshCw size={13} className={loading ? 'animate-spin' : ''} />}
-                        size="small"
+                        size="sm"
                         onClick={fetchNetworks}
                     >
                         {t('common:refresh', '刷新')}
@@ -266,19 +264,23 @@ export default function NetworksTab({ serverId, refreshSignal = 0, onMutate }: P
             </div>
 
             {/* 网络表格 */}
-            <Table
+            <DataTable
                 columns={columns}
                 dataSource={filtered}
                 rowKey="id"
                 loading={loading}
-                size="small"
+                size="sm"
                 pagination={{
                     current: page,
                     pageSize: pageSize,
                     total: filtered.length,
                     showSizeChanger: true,
                     pageSizeOptions: ['10', '20', '50', '100'],
-                    showTotal: (total, range) => t('common:paginationTotal', { from: range[0], to: range[1], total, defaultValue: `第 ${range[0]}-${range[1]} 条 / 共 ${total} 条` }),
+                    showTotal: (total) => {
+                        const from = total === 0 ? 0 : (page - 1) * pageSize + 1
+                        const to = Math.min(page * pageSize, total)
+                        return t('common:paginationTotal', { from, to, total, defaultValue: `第 ${from}-${to} 条 / 共 ${total} 条` })
+                    },
                     onChange: (p, ps) => {
                         setPage(p)
                         setPageSize(ps)
@@ -287,18 +289,24 @@ export default function NetworksTab({ serverId, refreshSignal = 0, onMutate }: P
             />
 
             {/* 创建网络模态框 */}
-            <AntdModal
+            <Modal
                 title={t('networks.createTitle', '创建 Docker 自定义网络')}
                 open={createModal}
-                onCancel={() => !creating && setCreateModal(false)}
-                onOk={handleCreate}
-                confirmLoading={creating}
-                okText={t('networks.createBtn', '创建')}
-                cancelText={t('networks.cancelBtn', '取消')}
+                onOpenChange={(v) => {
+                    if (!v && !creating) setCreateModal(false)
+                }}
+                footer={[
+                    <Button key="cancel" onClick={() => setCreateModal(false)} disabled={creating}>
+                        {t('networks.cancelBtn', '取消')}
+                    </Button>,
+                    <Button key="create" variant="primary" loading={creating} onClick={handleCreate}>
+                        {t('networks.createBtn', '创建')}
+                    </Button>,
+                ]}
                 width={480}
                 centered
             >
-                <Space orientation="vertical" size={12} style={{ width: '100%', padding: '8px 0' }}>
+                <Stack gap={12} style={{ width: '100%', padding: '8px 0' }}>
                     <div>
                         <div style={{ fontSize: 13, marginBottom: 4, fontWeight: 500 }}>
                             {t('networks.netNameLabel', '网络名称 (Network Name)')} <span style={{ color: 'var(--danger)' }}>*</span>
@@ -315,7 +323,7 @@ export default function NetworksTab({ serverId, refreshSignal = 0, onMutate }: P
                         <Select
                             style={{ width: '100%' }}
                             value={netDriver}
-                            onChange={(val) => setNetDriver(val)}
+                            onValueChange={(val) => setNetDriver(val)}
                             options={[
                                 { label: t('networks.driverBridge', 'bridge (默认桥接网络)'), value: 'bridge' },
                                 { label: t('networks.driverOverlay', 'overlay (多主机/集群网络)'), value: 'overlay' },
@@ -324,8 +332,8 @@ export default function NetworksTab({ serverId, refreshSignal = 0, onMutate }: P
                             ]}
                         />
                     </div>
-                </Space>
-            </AntdModal>
+                </Stack>
+            </Modal>
         </div>
     )
 }

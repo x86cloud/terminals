@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Select, Tooltip } from 'antd'
+import { Select, Tooltip } from '@/components/ui'
 import { ArrowUp, Compass, Folder, Square, X, Zap } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import ClientIcon from '@/components/ClientIcon'
@@ -259,7 +259,7 @@ export default function Composer({
 
                         {workspaceDir ? (
                             <div className={s.workspaceWrap}>
-                                <Tooltip title={workspaceDir}>
+                                <Tooltip content={workspaceDir}>
                                     <button
                                         type="button"
                                         className={`${s.workspaceBtn} ${s.bound}`}
@@ -283,7 +283,7 @@ export default function Composer({
                                 </button>
                             </div>
                         ) : (
-                            <Tooltip title={t('composer.workspaceUnsetTip')}>
+                            <Tooltip content={t('composer.workspaceUnsetTip')}>
                                 <button
                                     type="button"
                                     className={s.workspaceBtn}
@@ -298,11 +298,9 @@ export default function Composer({
 
                         {models.length > 0 && (
                             <Select
-                                size="small"
-                                variant="borderless"
+                                size="sm"
                                 value={modelId || models[0].id}
-                                onChange={onModelChange}
-                                popupMatchSelectWidth={false}
+                                onValueChange={onModelChange}
                                 style={{ minWidth: 120, fontSize: 12 }}
                                 options={models.map((m) => ({
                                     value: m.id,

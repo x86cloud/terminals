@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Drawer, Input, Select, Space, Switch, Tag, Tooltip, App } from 'antd'
+import { Button, Drawer, Input, Select, Inline, Switch, Tag, Tooltip, toast } from '@/components/ui'
 import {
     ArrowDown,
     Copy,
@@ -35,7 +35,6 @@ export default function ContainerLogsDrawer({
     onClose,
 }: Props) {
     const { t } = useTranslation(['docker', 'common'])
-    const { message } = App.useApp()
 
     const [lines, setLines] = useState<string[]>([])
     const [status, setStatus] = useState<StreamStatus>('idle')
@@ -244,13 +243,13 @@ export default function ContainerLogsDrawer({
     const statusTag = (() => {
         switch (status) {
             case 'connecting':
-                return <Tag color="processing">{t('containers.logStatusConnecting', { defaultValue: '连接中' })}</Tag>
+                return <Tag tone="info">{t('containers.logStatusConnecting', { defaultValue: '连接中' })}</Tag>
             case 'streaming':
-                return <Tag color="success">{follow ? t('containers.logStatusLive', { defaultValue: '实时流' }) : t('containers.logStatusLoaded', { defaultValue: '已加载' })}</Tag>
+                return <Tag tone="success">{follow ? t('containers.logStatusLive', { defaultValue: '实时流' }) : t('containers.logStatusLoaded', { defaultValue: '已加载' })}</Tag>
             case 'closed':
-                return <Tag color="default">{t('containers.logStatusClosed', { defaultValue: '已结束' })}</Tag>
+                return <Tag tone="default">{t('containers.logStatusClosed', { defaultValue: '已结束' })}</Tag>
             case 'error':
-                return <Tag color="error">{t('containers.logStatusError', { defaultValue: '异常' })}</Tag>
+                return <Tag tone="error">{t('containers.logStatusError', { defaultValue: '异常' })}</Tag>
             default:
                 return null
         }
@@ -260,23 +259,23 @@ export default function ContainerLogsDrawer({
         <Drawer
             title={
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                    <Space size={8}>
+                    <Inline gap={8}>
                         <span>{t('containers.logDrawerTitle', { defaultValue: '容器日志: {{name}}', name: containerName || containerId.slice(0, 12) })}</span>
                         {statusTag}
-                    </Space>
-                    <Space size={6}>
-                        <Tooltip title={t('containers.logReconnect', { defaultValue: '重新拉取 / 重连' })}>
+                    </Inline>
+                    <Inline gap={6}>
+                        <Tooltip content={t('containers.logReconnect', { defaultValue: '重新拉取 / 重连' })}>
                             <Button
-                                size="small"
+                                size="sm"
                                 icon={<RefreshCw size={12} className={status === 'connecting' ? 'animate-spin' : ''} />}
                                 onClick={() => void startStream()}
                             >
                                 {t('common:refresh', { defaultValue: '刷新' })}
                             </Button>
                         </Tooltip>
-                        <Tooltip title={t('containers.logClear', { defaultValue: '清空当前视图' })}>
+                        <Tooltip content={t('containers.logClear', { defaultValue: '清空当前视图' })}>
                             <Button
-                                size="small"
+                                size="sm"
                                 icon={<Eraser size={12} />}
                                 onClick={() => {
                                     remainderRef.current = ''
@@ -284,37 +283,39 @@ export default function ContainerLogsDrawer({
                                 }}
                             />
                         </Tooltip>
-                        <Tooltip title={t('containers.copyLogs', { defaultValue: '复制日志' })}>
+                        <Tooltip content={t('containers.copyLogs', { defaultValue: '复制日志' })}>
                             <Button
-                                size="small"
+                                size="sm"
                                 icon={<Copy size={12} />}
                                 onClick={async () => {
                                     if (await copyText(filteredLines.join('\n'))) {
-                                        message.success(t('containers.copiedLogs', { defaultValue: '已复制日志' }))
+                                        toast.success(t('containers.copiedLogs', { defaultValue: '已复制日志' }))
                                     }
                                 }}
                             />
                         </Tooltip>
-                        <Tooltip title={t('containers.downloadLogs', { defaultValue: '下载 .log 文件' })}>
-                            <Button size="small" icon={<Download size={12} />} onClick={handleDownload} />
+                        <Tooltip content={t('containers.downloadLogs', { defaultValue: '下载 .log 文件' })}>
+                            <Button size="sm" icon={<Download size={12} />} onClick={handleDownload} />
                         </Tooltip>
-                    </Space>
+                    </Inline>
                 </div>
             }
             open={open}
-            onClose={() => {
-                stopActiveStream()
-                onClose()
+            onOpenChange={(v) => {
+                if (!v) {
+                    stopActiveStream()
+                    onClose()
+                }
             }}
             size={780}
             styles={{ body: { display: 'flex', flexDirection: 'column', gap: 10, padding: '12px 16px' } }}
         >
             <div className={s.logToolbar}>
-                <Space size={10} wrap>
+                <Inline gap={10} wrap>
                     <Select
-                        size="small"
+                        size="sm"
                         value={tail}
-                        onChange={setTail}
+                        onValueChange={setTail}
                         style={{ width: 112 }}
                         options={[
                             { label: t('containers.logLines100', { defaultValue: '最近 100 行' }), value: 100 },
@@ -327,28 +328,28 @@ export default function ContainerLogsDrawer({
 
                     <label className={s.switchLabel}>
                         <span>{t('containers.logFollow', { defaultValue: '实时跟随' })}</span>
-                        <Switch size="small" checked={follow} onChange={setFollow} />
+                        <Switch size="sm" checked={follow} onCheckedChange={setFollow} />
                     </label>
 
                     <label className={s.switchLabel}>
                         <span>{t('containers.timestamps', { defaultValue: '时间戳' })}</span>
-                        <Switch size="small" checked={timestamps} onChange={setTimestamps} />
+                        <Switch size="sm" checked={timestamps} onCheckedChange={setTimestamps} />
                     </label>
 
                     <label className={s.switchLabel}>
                         <span>{t('containers.logAutoScroll', { defaultValue: '自动滚底' })}</span>
-                        <Switch size="small" checked={autoScroll} onChange={(v) => v ? scrollToBottom() : setAutoScroll(false)} />
+                        <Switch size="sm" checked={autoScroll} onCheckedChange={(v) => v ? scrollToBottom() : setAutoScroll(false)} />
                     </label>
 
                     <label className={s.switchLabel}>
                         <span>{t('containers.logWrap', { defaultValue: '自动换行' })}</span>
-                        <Switch size="small" checked={wrapLines} onChange={setWrapLines} />
+                        <Switch size="sm" checked={wrapLines} onCheckedChange={setWrapLines} />
                     </label>
-                </Space>
+                </Inline>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <Input
-                        size="small"
+                        size="sm"
                         allowClear
                         prefix={<Search size={12} color="var(--text-dim)" />}
                         placeholder={t('containers.logSearchPlaceholder', { defaultValue: '过滤关键词...' })}
@@ -375,9 +376,9 @@ export default function ContainerLogsDrawer({
 
                 {!autoScroll && lines.length > 0 && (
                     <Button
-                        size="small"
-                        type="primary"
-                        shape="round"
+                        size="sm"
+                        variant="primary"
+                        style={{ borderRadius: 999 }}
                         icon={<ArrowDown size={12} />}
                         className={s.logScrollBottomBtn}
                         onClick={scrollToBottom}

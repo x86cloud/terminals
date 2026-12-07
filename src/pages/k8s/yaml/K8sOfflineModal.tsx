@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button, Checkbox, Modal, Tag, App } from 'antd'
+import { Button, Checkbox, Modal, Tag, toast } from '@/components/ui'
 import { AlertCircle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
@@ -21,7 +21,6 @@ export default function K8sOfflineModal({
     onOfflined,
 }: Props) {
     const { t } = useTranslation(['k8s', 'common'])
-    const { message } = App.useApp()
 
     const [deleteLocal, setDeleteLocal] = useState(false)
     const [loading, setLoading] = useState(false)
@@ -41,24 +40,24 @@ export default function K8sOfflineModal({
             const failures = results?.filter((r) => r.action === 'failed') || []
 
             if (failures.length === 0) {
-                message.success(
+                toast.success(
                     t('k8s:yaml.offlineSuccess', {
                         name: record.name,
                         detail: deleteLocal
                             ? t('k8s:yaml.offlineDetailDeleted')
                             : t('k8s:yaml.offlineDetailMarked'),
                     }),
-                    4
+                    4000
                 )
             } else {
                 const failMsg = failures.map((f) => `${f.kind}/${f.name}: ${f.message}`).join('; ')
-                message.warning(t('k8s:yaml.offlinePartialFail', { failMsg }), 5)
+                toast.warning(t('k8s:yaml.offlinePartialFail', { failMsg }), 5000)
             }
 
             onClose()
             await onOfflined()
         } catch (err: any) {
-            message.error(t('k8s:yaml.offlineFail', { error: err.message || String(err) }))
+            toast.error(t('k8s:yaml.offlineFail', { error: err.message || String(err) }))
         } finally {
             setLoading(false)
         }
@@ -73,21 +72,22 @@ export default function K8sOfflineModal({
                 </div>
             }
             open={open}
-            onCancel={() => !loading && onClose()}
-            footer={[
-                <Button key="cancel" onClick={onClose} disabled={loading}>
-                    {t('common:cancel')}
-                </Button>,
-                <Button
-                    key="confirm"
-                    danger
-                    type="primary"
-                    loading={loading}
-                    onClick={() => void handleConfirmOffline()}
-                >
-                    {t('k8s:yaml.confirmOfflineBtn')}
-                </Button>,
-            ]}
+            onOpenChange={(v) => { if (!v && !loading) onClose() }}
+            footer={
+                <>
+                    <Button key="cancel" onClick={onClose} disabled={loading}>
+                        {t('common:cancel')}
+                    </Button>
+                    <Button
+                        key="confirm"
+                        variant="danger"
+                        loading={loading}
+                        onClick={() => void handleConfirmOffline()}
+                    >
+                        {t('k8s:yaml.confirmOfflineBtn')}
+                    </Button>
+                </>
+            }
         >
             <div style={{ padding: '10px 0' }}>
                 <div style={{ marginBottom: 12, fontSize: 13.5, lineHeight: 1.6 }}>
@@ -109,7 +109,7 @@ export default function K8sOfflineModal({
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                         {record?.resources && record.resources.length > 0 ? (
                             record.resources.map((res, idx) => (
-                                <Tag key={`${res.kind}-${res.name}-${idx}`} color="red">
+                                <Tag key={`${res.kind}-${res.name}-${idx}`} tone="red">
                                     {res.kind}/{res.name}
                                 </Tag>
                             ))
@@ -124,7 +124,7 @@ export default function K8sOfflineModal({
                 <div style={{ marginTop: 12 }}>
                     <Checkbox
                         checked={deleteLocal}
-                        onChange={(e) => setDeleteLocal(e.target.checked)}
+                        onCheckedChange={setDeleteLocal}
                     >
                         <span style={{ fontWeight: 500 }}>{t('k8s:yaml.offlineAlsoDeleteLocal')}</span>
                     </Checkbox>

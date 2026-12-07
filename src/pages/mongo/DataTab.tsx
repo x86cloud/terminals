@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { App, Button, Popconfirm, Segmented, Tag, Tooltip } from 'antd'
+import { Button, Popconfirm, Segmented, Tag, Tooltip, toast } from '@/components/ui'
 import {
     Activity,
     BarChart2,
@@ -43,7 +43,6 @@ export default function DataTab({
     onClose,
 }: Props) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const id = session.id
 
     const doc = useMongoDocuments(id, db, collection, initialSubTab)
@@ -68,8 +67,8 @@ export default function DataTab({
     )
 
     const handleCopySuccess = useCallback((msg: string) => {
-        message.success(msg)
-    }, [message])
+        toast.success(msg)
+    }, [])
 
     return (
         <div className={d.dataWrap}>
@@ -78,15 +77,15 @@ export default function DataTab({
                     <span className={d.dbTag}>{db}</span>
                     <span className={d.collName} title={collection}>{collection}</span>
                     <span className={d.countBadge}>
-                        <Tag color="blue">{t('mongo.data.actions.totalDocs', { count: doc.total, defaultValue: `${doc.total} 文档` })}</Tag>
+                        <Tag tone="blue">{t('mongo.data.actions.totalDocs', { count: doc.total, defaultValue: `${doc.total} 文档` })}</Tag>
                         {doc.duration > 0 && <span style={{ color: 'var(--text-faint)' }}>{doc.duration}ms</span>}
                     </span>
                 </div>
 
                 <Segmented
-                    size="small"
+                    size="sm"
                     value={doc.subTab}
-                    onChange={(v) => doc.setSubTab(v as any)}
+                    onValueChange={(v) => doc.setSubTab(v as any)}
                     options={[
                         { label: t('mongo.data.subTabs.documents', '文档数据'), value: 'documents', icon: <TableIcon size={12} /> },
                         { label: t('mongo.data.subTabs.indexes', '索引管理'), value: 'indexes', icon: <Layers size={12} /> },
@@ -99,50 +98,50 @@ export default function DataTab({
                     {doc.subTab === 'documents' && (
                         <>
                             <Segmented
-                                size="small"
+                                size="sm"
                                 value={doc.viewMode}
-                                onChange={(v) => doc.setViewMode(v as any)}
+                                onValueChange={(v) => doc.setViewMode(v as any)}
                                 options={[
                                     { label: t('mongo.data.actions.viewTable', '表格'), value: 'table', icon: <TableIcon size={12} /> },
                                     { label: t('mongo.data.actions.viewJson', 'JSON'), value: 'json', icon: <Code size={12} /> },
                                 ]}
                             />
-                            <Button size="small" type="primary" icon={<Plus size={12} />} onClick={doc.openInsert}>
+                            <Button size="sm" variant="primary" icon={<Plus size={12} />} onClick={doc.openInsert}>
                                 {t('mongo.data.actions.insertDoc', '添加文档')}
                             </Button>
                             <Button
-                                size="small"
+                                size="sm"
                                 icon={doc.showBuilder ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                                 onClick={() => doc.setShowBuilder((v) => !v)}
                             >
                                 {t('mongo.data.actions.queryFilter', '查询过滤')}
                             </Button>
-                            <Button size="small" icon={<Download size={12} />} onClick={() => doc.setIoExportOpen(true)}>
+                            <Button size="sm" icon={<Download size={12} />} onClick={() => doc.setIoExportOpen(true)}>
                                 {t('mongo.data.actions.export', '导出')}
                             </Button>
-                            <Button size="small" icon={<BarChart2 size={12} />} onClick={doc.openStats}>
+                            <Button size="sm" icon={<BarChart2 size={12} />} onClick={doc.openStats}>
                                 {t('mongo.data.actions.stats', '统计')}
                             </Button>
                             <Popconfirm
                                 title={t('mongo.data.actions.truncatePopConfirm', '确定要清空该集合中的所有文档吗？')}
-                                okText={t('mongo.data.actions.confirmTruncate', '确定清空')}
+                                confirmText={t('mongo.data.actions.confirmTruncate', '确定清空')}
                                 cancelText={t('common:cancel', '取消')}
-                                okButtonProps={{ danger: true }}
+                                danger
                                 onConfirm={doc.truncateCollection}
                             >
-                                <Button size="small" danger icon={<Trash2 size={12} />}>
+                                <Button size="sm" variant="danger" icon={<Trash2 size={12} />}>
                                     {t('mongo.data.actions.truncate', '清空')}
                                 </Button>
                             </Popconfirm>
                         </>
                     )}
 
-                    <Tooltip title={t('mongo.data.actions.refresh', '刷新')}>
-                        <Button size="small" icon={<RotateCw size={12} />} loading={doc.busy} onClick={() => doc.runQuery(doc.page, doc.pageSize)} />
+                    <Tooltip content={t('mongo.data.actions.refresh', '刷新')}>
+                        <Button size="sm" icon={<RotateCw size={12} />} loading={doc.busy} onClick={() => doc.runQuery(doc.page, doc.pageSize)} />
                     </Tooltip>
                     {onClose && (
-                        <Tooltip title={t('common:close', '关闭')}>
-                            <Button size="small" type="text" icon={<X size={13} />} onClick={onClose} />
+                        <Tooltip content={t('common:close', '关闭')}>
+                            <Button size="sm" variant="ghost" icon={<X size={13} />} onClick={onClose} />
                         </Tooltip>
                     )}
                 </div>

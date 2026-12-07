@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Segmented, Button, Tooltip, App, Space, Tag, Dropdown, MenuProps } from 'antd'
+import { Segmented, Button, Tooltip, Inline, Tag, Dropdown, type DropdownItem, toast } from '@/components/ui'
 import { RotateCw, Plus, Save, Download, Filter, X, Loader2, Table as TableIcon } from 'lucide-react'
 import { OP_LABELS } from '@/components/ColumnFilterPopover'
 import { DbAdapter, DbTableStructure, DbConstraintMeta } from '../types'
@@ -19,7 +19,6 @@ export interface DbDataTabProps {
 
 export default function DbDataTab({ adapter, active = true, onClose }: DbDataTabProps) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const { serverId, dbName, schema, tableName } = adapter
 
     const [viewMode, setViewMode] = useState<'data' | 'struct' | 'index' | 'constraints' | 'ddl'>('data')
@@ -43,9 +42,9 @@ export default function DbDataTab({ adapter, active = true, onClose }: DbDataTab
         } catch (e: any) {
             if (reqId !== loadStructReqIdRef.current) return
             console.error('加载结构失败:', e)
-            message.error(t('db:dataTab.queryFail', { msg: e.message || e, defaultValue: '加载表结构失败: ' + (e.message || e) }))
+            toast.error(t('db:dataTab.queryFail', { msg: e.message || e, defaultValue: '加载表结构失败: ' + (e.message || e) }))
         }
-    }, [adapter, message, t])
+    }, [adapter, t])
 
     const loadDDL = useCallback(async () => {
         const reqId = ++loadDdlReqIdRef.current
@@ -92,35 +91,35 @@ export default function DbDataTab({ adapter, active = true, onClose }: DbDataTab
     const handleDropIndex = useCallback(
         async (indexName: string) => {
             if (!adapter.dropIndex) {
-                message.error(t('db:dataTab.indexes.unsupportedDeleteIndex'))
+                toast.error(t('db:dataTab.indexes.unsupportedDeleteIndex'))
                 return
             }
             try {
                 await adapter.dropIndex(indexName)
-                message.success(t('db:dataTab.indexes.deleteIndexSuccess', { name: indexName }))
+                toast.success(t('db:dataTab.indexes.deleteIndexSuccess', { name: indexName }))
                 await Promise.all([loadStructure(), loadDDL()])
             } catch (e: any) {
-                message.error(t('db:dataTab.indexes.deleteIndexFail', { msg: e.message || e }))
+                toast.error(t('db:dataTab.indexes.deleteIndexFail', { msg: e.message || e }))
             }
         },
-        [adapter, loadStructure, loadDDL, message, t]
+        [adapter, loadStructure, loadDDL, t]
     )
 
     const handleDropConstraint = useCallback(
         async (c: DbConstraintMeta) => {
             if (!adapter.dropConstraint) {
-                message.error(t('db:dataTab.constraints.unsupportedDeleteConstraint'))
+                toast.error(t('db:dataTab.constraints.unsupportedDeleteConstraint'))
                 return
             }
             try {
                 await adapter.dropConstraint(c)
-                message.success(t('db:dataTab.constraints.deleteConstraintSuccess', { name: c.name }))
+                toast.success(t('db:dataTab.constraints.deleteConstraintSuccess', { name: c.name }))
                 await Promise.all([loadStructure(), loadDDL()])
             } catch (e: any) {
-                message.error(t('db:dataTab.constraints.deleteConstraintFail', { msg: e.message || e }))
+                toast.error(t('db:dataTab.constraints.deleteConstraintFail', { msg: e.message || e }))
             }
         },
-        [adapter, loadStructure, loadDDL, message, t]
+        [adapter, loadStructure, loadDDL, t]
     )
 
     // R-01: Scoped to wrapper div + active flag instead of global window listener
@@ -149,7 +148,7 @@ export default function DbDataTab({ adapter, active = true, onClose }: DbDataTab
         [structure, tableData.columns]
     )
 
-    const exportMenuItems: MenuProps['items'] = [
+    const exportMenuItems: DropdownItem[] = [
         { key: 'csv', label: t('db:dataTab.exportCsv'), onClick: () => tableData.handleExport('csv') },
         { key: 'json', label: t('db:dataTab.exportJson'), onClick: () => tableData.handleExport('json') },
     ]
@@ -168,10 +167,10 @@ export default function DbDataTab({ adapter, active = true, onClose }: DbDataTab
                 </div>
 
                 <Segmented
-                    size="small"
+                    size="sm"
                     className={s.segmented}
                     value={viewMode}
-                    onChange={(v) => setViewMode(v as any)}
+                    onValueChange={(v) => setViewMode(v as any)}
                     options={[
                         { label: t('db:tabs.data'), value: 'data' },
                         { label: t('db:tabs.struct'), value: 'struct' },
@@ -222,7 +221,7 @@ export default function DbDataTab({ adapter, active = true, onClose }: DbDataTab
                                 </Tag>
                             ))}
                         </div>
-                        <Button size="small" type="link" className={s.clearAllBtn} onClick={tableData.handleClearAllFilters}>
+                        <Button size="sm" variant="link" className={s.clearAllBtn} onClick={tableData.handleClearAllFilters}>
                             {t('db:dataTab.clearAll')}
                         </Button>
                     </div>
@@ -230,14 +229,14 @@ export default function DbDataTab({ adapter, active = true, onClose }: DbDataTab
 
                 <div className={s.crudActions}>
                     {viewMode === 'struct' && (
-                        <Space size={6}>
-                            <Button size="small" icon={<Plus size={13} />} onClick={structEditor.handleAddStructCol}>
+                        <Inline gap={6}>
+                            <Button size="sm" icon={<Plus size={13} />} onClick={structEditor.handleAddStructCol}>
                                 {t('db:dataTab.addColumn')}
                             </Button>
-                            <Tooltip title={t('db:dataTab.saveStructTooltip')}>
+                            <Tooltip content={t('db:dataTab.saveStructTooltip')}>
                                 <Button
-                                    size="small"
-                                    type={structEditor.structDirtyState.isDirty ? 'primary' : 'default'}
+                                    size="sm"
+                                    variant={structEditor.structDirtyState.isDirty ? 'primary' : 'secondary'}
                                     icon={<Save size={13} />}
                                     disabled={!structEditor.structDirtyState.isDirty}
                                     onClick={structEditor.handleSaveStructChanges}
@@ -246,34 +245,34 @@ export default function DbDataTab({ adapter, active = true, onClose }: DbDataTab
                                 </Button>
                             </Tooltip>
                             {structEditor.structDirtyState.isDirty && (
-                                <Button size="small" onClick={structEditor.handleDiscardStructChanges}>
+                                <Button size="sm" onClick={structEditor.handleDiscardStructChanges}>
                                     {t('db:dataTab.discard')}
                                 </Button>
                             )}
-                        </Space>
+                        </Inline>
                     )}
 
                     {viewMode === 'index' && (
-                        <Button size="small" icon={<Plus size={13} />} onClick={() => setCreateIndexOpen(true)}>
+                        <Button size="sm" icon={<Plus size={13} />} onClick={() => setCreateIndexOpen(true)}>
                             {t('db:dataTab.addIndex')}
                         </Button>
                     )}
 
                     {viewMode === 'constraints' && (
-                        <Button size="small" icon={<Plus size={13} />} onClick={() => setCreateConstraintOpen(true)}>
+                        <Button size="sm" icon={<Plus size={13} />} onClick={() => setCreateConstraintOpen(true)}>
                             {t('db:dataTab.addConstraint')}
                         </Button>
                     )}
 
                     {viewMode === 'data' && (
-                        <Space size={6}>
-                            <Button size="small" icon={<Plus size={13} />} disabled={tableData.loading || tableData.saving} onClick={tableData.handleAddNewRow}>
+                        <Inline gap={6}>
+                            <Button size="sm" icon={<Plus size={13} />} disabled={tableData.loading || tableData.saving} onClick={tableData.handleAddNewRow}>
                                 {t('db:dataTab.addRow')}
                             </Button>
-                            <Tooltip title={t('db:dataTab.saveTooltip')}>
+                            <Tooltip content={t('db:dataTab.saveTooltip')}>
                                 <Button
-                                    size="small"
-                                    type={tableData.dirtyCount > 0 ? 'primary' : 'default'}
+                                    size="sm"
+                                    variant={tableData.dirtyCount > 0 ? 'primary' : 'secondary'}
                                     icon={<Save size={13} />}
                                     disabled={tableData.dirtyCount === 0 || tableData.saving}
                                     loading={tableData.saving}
@@ -283,21 +282,21 @@ export default function DbDataTab({ adapter, active = true, onClose }: DbDataTab
                                 </Button>
                             </Tooltip>
                             {tableData.dirtyCount > 0 && (
-                                <Button size="small" onClick={tableData.handleDiscardAll} disabled={tableData.saving}>
+                                <Button size="sm" onClick={tableData.handleDiscardAll} disabled={tableData.saving}>
                                     {t('db:dataTab.discard')}
                                 </Button>
                             )}
                             {adapter.exportToFile && (
-                                <Dropdown menu={{ items: exportMenuItems }}>
-                                    <Button size="small" icon={<Download size={13} />}>{t('db:dataTab.export')}</Button>
+                                <Dropdown items={exportMenuItems}>
+                                    <Button size="sm" icon={<Download size={13} />}>{t('db:dataTab.export')}</Button>
                                 </Dropdown>
                             )}
-                        </Space>
+                        </Inline>
                     )}
 
-                    <Tooltip title={t('db:dataTab.refresh')}>
+                    <Tooltip content={t('db:dataTab.refresh')}>
                         <Button
-                            size="small"
+                            size="sm"
                             icon={<RotateCw size={13} />}
                             loading={tableData.loading}
                             onClick={() => {
@@ -309,8 +308,8 @@ export default function DbDataTab({ adapter, active = true, onClose }: DbDataTab
                     </Tooltip>
 
                     {onClose && (
-                        <Tooltip title={t('db:dataTab.closeTable')}>
-                            <Button size="small" type="text" icon={<X size={13} />} onClick={onClose} />
+                        <Tooltip content={t('db:dataTab.closeTable')}>
+                            <Button size="sm" variant="ghost" icon={<X size={13} />} onClick={onClose} />
                         </Tooltip>
                     )}
                 </div>

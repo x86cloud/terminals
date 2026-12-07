@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
-import { App } from 'antd'
+import { toast } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { API, subscribe } from '@/api'
 import type { K8sOrchestrationRecord } from '@/types'
@@ -16,7 +16,6 @@ export function useK8sOrchestrations({
     refreshSignal,
 }: UseK8sOrchestrationsOptions) {
     const { t } = useTranslation(['k8s', 'common'])
-    const { message } = App.useApp()
 
     const [records, setRecords] = useState<K8sOrchestrationRecord[]>([])
     const [loading, setLoading] = useState(false)
@@ -41,13 +40,13 @@ export function useK8sOrchestrations({
             setRecords(list)
         } catch (err: any) {
             if (seq !== reqSeqRef.current) return
-            message.error(t('k8s:yaml.fetchFail', { error: err.message || String(err) }))
+            toast.error(t('k8s:yaml.fetchFail', { error: err.message || String(err) }))
         } finally {
             if (seq === reqSeqRef.current) {
                 setLoading(false)
             }
         }
-    }, [serverId, message, t])
+    }, [serverId, t])
 
     useEffect(() => {
         void fetchRecords()
@@ -86,16 +85,16 @@ export function useK8sOrchestrations({
             const successes = results?.filter((r) => r.action !== 'failed') || []
 
             if (failures.length === 0) {
-                message.success(
+                toast.success(
                     t('k8s:yaml.deploySyncSuccess', { name: rec.name, count: successes.length })
                 )
             } else if (successes.length === 0) {
                 const detail = failures
                     .map((r) => `${r.kind}/${r.name || t('common:unknown')}: ${r.message}`)
                     .join('; ')
-                message.error(t('k8s:yaml.deploySyncFail', { detail }), 6)
+                toast.error(t('k8s:yaml.deploySyncFail', { detail }), 6000)
             } else {
-                message.warning(
+                toast.warning(
                     t('k8s:yaml.deploySyncPartial', {
                         name: rec.name,
                         successCount: successes.length,
@@ -105,7 +104,7 @@ export function useK8sOrchestrations({
             }
             await fetchRecords()
         } catch (err: any) {
-            message.error(t('k8s:yaml.deployEx', { error: err.message || String(err) }))
+            toast.error(t('k8s:yaml.deployEx', { error: err.message || String(err) }))
         } finally {
             setDeployingId(null)
         }
@@ -114,10 +113,10 @@ export function useK8sOrchestrations({
     const handleDeleteRecordOnly = async (rec: K8sOrchestrationRecord) => {
         try {
             await API.k8sDeleteOrchestrationRecordOnly(rec.id)
-            message.success(t('k8s:yaml.deleteLocalSuccess', { name: rec.name }))
+            toast.success(t('k8s:yaml.deleteLocalSuccess', { name: rec.name }))
             await fetchRecords()
         } catch (err: any) {
-            message.error(t('k8s:yaml.deleteLocalFail', { error: err.message || String(err) }))
+            toast.error(t('k8s:yaml.deleteLocalFail', { error: err.message || String(err) }))
         }
     }
 

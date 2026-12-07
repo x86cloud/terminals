@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react'
-import { Modal, Input, InputNumber, Segmented, Button, Space, Tag, Alert, Select } from 'antd'
+import { Modal, Input, InputNumber, Segmented, Button, Inline, Tag, Alert, Select } from '@/components/ui'
 import { Plus, Trash2, Sparkles, Minimize2, Key, Database, Clock, Layers } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
@@ -167,28 +167,28 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 600 }}>
                     <Key size={16} color="var(--accent)" />
                     <span>{t('create.title')}</span>
-                    <Tag color="geekblue" style={{ marginLeft: 4, borderRadius: 10, fontSize: 11 }}>
+                    <Tag tone="blue" style={{ marginLeft: 4, borderRadius: 10, fontSize: 11 }}>
                         DB {currentDb}
                     </Tag>
                 </div>
             }
             closable={false}
             width={660}
-            onCancel={onClose}
+            onOpenChange={(v) => { if (!v) onClose() }}
             footer={
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 4 }}>
                     <Button onClick={onClose} disabled={busy}>
                         {t('viewers.common.cancel')}
                     </Button>
-                    <Button type="primary" loading={busy} onClick={handleCreate} style={{ minWidth: 80 }}>
+                    <Button variant="primary" loading={busy} onClick={handleCreate} style={{ minWidth: 80 }}>
                         {t('create.createBtn')}
                     </Button>
                 </div>
             }
-            destroyOnHidden
+            destroyOnClose
         >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16, paddingTop: 4 }}>
-                {error && <Alert type="error" message={error} showIcon closable onClose={() => setError('')} />}
+                {error && <Alert variant="error" title={error} closable onClose={() => setError('')} />}
 
                 {/* 1. 键名与 TTL 并排两栏网格 */}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 220px', gap: 14 }}>
@@ -217,13 +217,13 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
                             <InputNumber
                                 style={{ flex: 1 }}
                                 value={ttl}
-                                onChange={(v) => setTtl(v ?? -1)}
+                                onValueChange={(v) => setTtl(v ?? -1)}
                                 placeholder={t('create.ttlForever')}
                             />
                             <Select
                                 value={ttlPresets.some((p) => p.value === ttl) ? ttl : undefined}
                                 placeholder={t('create.quickPresets')}
-                                onChange={(v) => setTtl(v)}
+                                onValueChange={(v) => setTtl(v)}
                                 style={{ width: 105 }}
                                 options={ttlPresets}
                             />
@@ -240,7 +240,7 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
                     <Segmented
                         block
                         value={type}
-                        onChange={(v) => setType(v as RedisKeyType)}
+                        onValueChange={(v) => setType(v as RedisKeyType)}
                         options={[
                             { label: 'String', value: 'string' },
                             { label: 'Hash', value: 'hash' },
@@ -256,14 +256,14 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
                     <div style={{ fontSize: 12.5, fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                         <span>{t('create.dataContent')}</span>
                         {type === 'string' && (
-                            <Space size={6}>
-                                <Button size="small" type="dashed" icon={<Sparkles size={11} />} onClick={beautifyJson}>
+                            <Inline gap={6}>
+                                <Button size="sm" variant="secondary" icon={<Sparkles size={11} />} onClick={beautifyJson}>
                                     {t('create.formatJson')}
                                 </Button>
-                                <Button size="small" type="dashed" icon={<Minimize2 size={11} />} onClick={minifyJson}>
+                                <Button size="sm" variant="secondary" icon={<Minimize2 size={11} />} onClick={minifyJson}>
                                     {t('create.compressJson')}
                                 </Button>
-                            </Space>
+                            </Inline>
                         )}
                     </div>
 
@@ -298,7 +298,7 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
                             {hashPairs.map((pair, idx) => (
                                 <div key={idx} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                                     <Input
-                                        size="small"
+                                        size="sm"
                                         style={{ width: 160 }}
                                         placeholder={t('create.hashFieldPlaceholder')}
                                         value={pair.field}
@@ -309,7 +309,7 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
                                         }}
                                     />
                                     <Input
-                                        size="small"
+                                        size="sm"
                                         style={{ flex: 1 }}
                                         placeholder={t('create.hashValuePlaceholder')}
                                         value={pair.value}
@@ -320,9 +320,8 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
                                         }}
                                     />
                                     <Button
-                                        size="small"
-                                        type="text"
-                                        danger
+                                        size="sm"
+                                        variant="danger-ghost"
                                         icon={<Trash2 size={13} />}
                                         disabled={hashPairs.length <= 1}
                                         onClick={() => setHashPairs(hashPairs.filter((_, i) => i !== idx))}
@@ -330,8 +329,8 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
                                 </div>
                             ))}
                             <Button
-                                size="small"
-                                type="dashed"
+                                size="sm"
+                                variant="secondary"
                                 icon={<Plus size={12} />}
                                 onClick={() => setHashPairs([...hashPairs, { field: '', value: '' }])}
                                 style={{ alignSelf: 'flex-start', marginTop: 2 }}
@@ -358,7 +357,7 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
                                 <div key={idx} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                                     <Tag style={{ margin: 0, fontSize: 11, minWidth: 32, textAlign: 'center' }}>#{idx + 1}</Tag>
                                     <Input
-                                        size="small"
+                                        size="sm"
                                         style={{ flex: 1 }}
                                         placeholder={t('create.listItemPlaceholder', { idx: idx + 1 })}
                                         value={item}
@@ -369,9 +368,8 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
                                         }}
                                     />
                                     <Button
-                                        size="small"
-                                        type="text"
-                                        danger
+                                        size="sm"
+                                        variant="danger-ghost"
                                         icon={<Trash2 size={13} />}
                                         disabled={listItems.length <= 1}
                                         onClick={() => setListItems(listItems.filter((_, i) => i !== idx))}
@@ -379,8 +377,8 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
                                 </div>
                             ))}
                             <Button
-                                size="small"
-                                type="dashed"
+                                size="sm"
+                                variant="secondary"
                                 icon={<Plus size={12} />}
                                 onClick={() => setListItems([...listItems, ''])}
                                 style={{ alignSelf: 'flex-start', marginTop: 2 }}
@@ -406,7 +404,7 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
                             {setMembers.map((member, idx) => (
                                 <div key={idx} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                                     <Input
-                                        size="small"
+                                        size="sm"
                                         style={{ flex: 1 }}
                                         placeholder={t('create.setMemberPlaceholder', { idx: idx + 1 })}
                                         value={member}
@@ -417,9 +415,8 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
                                         }}
                                     />
                                     <Button
-                                        size="small"
-                                        type="text"
-                                        danger
+                                        size="sm"
+                                        variant="danger-ghost"
                                         icon={<Trash2 size={13} />}
                                         disabled={setMembers.length <= 1}
                                         onClick={() => setSetMembers(setMembers.filter((_, i) => i !== idx))}
@@ -427,8 +424,8 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
                                 </div>
                             ))}
                             <Button
-                                size="small"
-                                type="dashed"
+                                size="sm"
+                                variant="secondary"
                                 icon={<Plus size={12} />}
                                 onClick={() => setSetMembers([...setMembers, ''])}
                                 style={{ alignSelf: 'flex-start', marginTop: 2 }}
@@ -454,7 +451,7 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
                             {zsetPairs.map((pair, idx) => (
                                 <div key={idx} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                                     <Input
-                                        size="small"
+                                        size="sm"
                                         style={{ flex: 1 }}
                                         placeholder={t('create.zsetMemberPlaceholder')}
                                         value={pair.member}
@@ -465,20 +462,19 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
                                         }}
                                     />
                                     <InputNumber
-                                        size="small"
+                                        size="sm"
                                         style={{ width: 130 }}
                                         placeholder={t('create.zsetScorePlaceholder')}
                                         value={pair.score}
-                                        onChange={(v) => {
+                                        onValueChange={(v) => {
                                             const copy = [...zsetPairs]
                                             copy[idx].score = v ?? 0
                                             setZsetPairs(copy)
                                         }}
                                     />
                                     <Button
-                                        size="small"
-                                        type="text"
-                                        danger
+                                        size="sm"
+                                        variant="danger-ghost"
                                         icon={<Trash2 size={13} />}
                                         disabled={zsetPairs.length <= 1}
                                         onClick={() => setZsetPairs(zsetPairs.filter((_, i) => i !== idx))}
@@ -486,8 +482,8 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
                                 </div>
                             ))}
                             <Button
-                                size="small"
-                                type="dashed"
+                                size="sm"
+                                variant="secondary"
                                 icon={<Plus size={12} />}
                                 onClick={() => setZsetPairs([...zsetPairs, { member: '', score: 0 }])}
                                 style={{ alignSelf: 'flex-start', marginTop: 2 }}

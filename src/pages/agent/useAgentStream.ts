@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { message } from 'antd'
+import { toast } from '@/components/ui'
 import { API, subscribe } from '@/api'
 import type {
     AgentEventEnvelope,
@@ -235,7 +235,7 @@ export function useAgentStream(
         try {
             await API.agentStop(cid)
         } catch (err) {
-            message.error(errMsg(err))
+            toast.error(errMsg(err))
         }
     }, [])
 
@@ -244,7 +244,7 @@ export function useAgentStream(
             try {
                 await API.agentApprovalRespond(approvalId, decision)
             } catch (err) {
-                message.error(errMsg(err))
+                toast.error(errMsg(err))
             }
         },
         []
@@ -254,7 +254,7 @@ export function useAgentStream(
         try {
             await API.agentAskUserRespond(askId, answers)
         } catch (err) {
-            message.error(errMsg(err))
+            toast.error(errMsg(err))
         }
     }, [])
 
@@ -290,7 +290,7 @@ export function useAgentStream(
                     prev.map((c) => (c.id === cid ? { ...c, workspaceDir: clean } : c))
                 )
             } catch (err) {
-                message.error(errMsg(err))
+                toast.error(errMsg(err))
             }
         }
     }, [])
@@ -344,7 +344,7 @@ export function useAgentStream(
             setStreaming(false)
         } catch (err) {
             if (seq !== loadSeqRef.current) return
-            message.error(errMsg(err))
+            toast.error(errMsg(err))
         }
     }, [])
 
@@ -354,7 +354,7 @@ export function useAgentStream(
                 await API.agentRenameConversation(cid, title)
                 await refreshConversations()
             } catch (err) {
-                message.error(errMsg(err))
+                toast.error(errMsg(err))
             }
         },
         [refreshConversations]
@@ -378,7 +378,7 @@ export function useAgentStream(
                 }
                 await refreshConversations()
             } catch (err) {
-                message.error(errMsg(err))
+                toast.error(errMsg(err))
             }
         },
         [refreshConversations]

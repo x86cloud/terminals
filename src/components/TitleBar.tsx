@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, Tooltip, Dropdown } from 'antd'
-import type { MenuProps } from 'antd'
+import { Button, Tooltip, Dropdown, type DropdownItem } from '@/components/ui'
 import {
     Pin,
     Settings,
@@ -13,6 +12,7 @@ import {
     PanelLeft,
     Languages,
     CornerDownLeft,
+    Check,
 } from 'lucide-react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useTranslation } from 'react-i18next'
@@ -55,7 +55,6 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     const handleToggleSidebar = onToggleSidebar ?? session.toggleSidebar
     const [isMaximised, setIsMaximised] = useState<boolean>(false)
     const [isAlwaysOnTop, setIsAlwaysOnTop] = useState<boolean>(false)
-    const [langDropdownOpen, setLangDropdownOpen] = useState<boolean>(false)
     const resizeRafRef = useRef<number>(0)
 
     const updateWindowStates = useCallback(async () => {
@@ -149,30 +148,24 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             window.matchMedia &&
             window.matchMedia('(prefers-color-scheme: dark)').matches)
 
-    const langMenuItems: MenuProps['items'] = [
+    const langMenuItems: DropdownItem[] = [
         {
             key: 'system',
             label: t('titlebar:langSystem', '跟随系统'),
-            onClick: () => {
-                setLangDropdownOpen(false)
-                onChangeLanguage?.('system')
-            },
+            icon: language === 'system' ? <Check size={12} /> : undefined,
+            onClick: () => onChangeLanguage?.('system'),
         },
         {
             key: 'zh-CN',
             label: t('titlebar:langZh', '简体中文'),
-            onClick: () => {
-                setLangDropdownOpen(false)
-                onChangeLanguage?.('zh-CN')
-            },
+            icon: language === 'zh-CN' ? <Check size={12} /> : undefined,
+            onClick: () => onChangeLanguage?.('zh-CN'),
         },
         {
             key: 'en-US',
             label: t('titlebar:langEn', 'English'),
-            onClick: () => {
-                setLangDropdownOpen(false)
-                onChangeLanguage?.('en-US')
-            },
+            icon: language === 'en-US' ? <Check size={12} /> : undefined,
+            onClick: () => onChangeLanguage?.('en-US'),
         },
     ]
 
@@ -202,10 +195,10 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             <div className={s.right}>
                 <div className={s.quickActions}>
                     {isDetachedWindow && onRestoreToMain && (
-                        <Tooltip title={t('restoreToMainTab', '还原回主窗口标签页')}>
+                        <Tooltip content={t('restoreToMainTab', '还原回主窗口标签页')} placement="bottom">
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 icon={<CornerDownLeft size={13} strokeWidth={1.8} />}
                                 onClick={onRestoreToMain}
                             />
@@ -213,10 +206,10 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                     )}
 
                     {!isDetachedWindow && handleToggleSidebar && (
-                        <Tooltip title={isSidebarOpen ? t('collapseSidebar') : t('expandSidebar')}>
+                        <Tooltip content={isSidebarOpen ? t('collapseSidebar') : t('expandSidebar')} placement="bottom">
                             <Button
-                                size="small"
-                                type={isSidebarOpen ? 'primary' : 'text'}
+                                size="sm"
+                                variant={isSidebarOpen ? 'primary' : 'ghost'}
                                 icon={<PanelLeft size={13} strokeWidth={1.8} />}
                                 onClick={handleToggleSidebar}
                             />
@@ -225,24 +218,14 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 
                     {onChangeLanguage && (
                         <Dropdown
-                            menu={{
-                                items: langMenuItems,
-                                selectedKeys: [language],
-                                onClick: () => setLangDropdownOpen(false),
-                            }}
-                            trigger={['click']}
-                            open={langDropdownOpen}
-                            onOpenChange={setLangDropdownOpen}
-                            placement="bottomRight"
+                            items={langMenuItems}
+                            trigger="click"
+                            placement="bottom-end"
                         >
-                            <Tooltip
-                                title={langDropdownOpen ? null : t('switchLanguage')}
-                                open={langDropdownOpen ? false : undefined}
-                                destroyOnHidden
-                            >
+                            <Tooltip content={t('switchLanguage')} placement="bottom">
                                 <Button
-                                    size="small"
-                                    type={langDropdownOpen ? 'default' : 'text'}
+                                    size="sm"
+                                    variant="ghost"
                                     icon={<Languages size={13} strokeWidth={1.8} />}
                                 />
                             </Tooltip>
@@ -250,30 +233,30 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                     )}
 
                     {onToggleTheme && (
-                        <Tooltip title={isCurrentDark ? t('switchToLight') : t('switchToDark')}>
+                        <Tooltip content={isCurrentDark ? t('switchToLight') : t('switchToDark')} placement="bottom">
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 icon={isCurrentDark ? <Sun size={13} strokeWidth={1.8} /> : <Moon size={13} strokeWidth={1.8} />}
                                 onClick={onToggleTheme}
                             />
                         </Tooltip>
                     )}
 
-                    <Tooltip title={isAlwaysOnTop ? t('unpinWindow') : t('pinWindow')}>
+                    <Tooltip content={isAlwaysOnTop ? t('unpinWindow') : t('pinWindow')} placement="bottom">
                         <Button
-                            size="small"
-                            type={isAlwaysOnTop ? 'primary' : 'text'}
+                            size="sm"
+                            variant={isAlwaysOnTop ? 'primary' : 'ghost'}
                             icon={<Pin size={13} strokeWidth={1.8} />}
                             onClick={handleToggleAlwaysOnTop}
                         />
                     </Tooltip>
 
                     {onOpenSettings && (
-                        <Tooltip title={t('settings')}>
+                        <Tooltip content={t('settings')} placement="bottom">
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 icon={<Settings size={13} strokeWidth={1.8} />}
                                 onClick={onOpenSettings}
                             />

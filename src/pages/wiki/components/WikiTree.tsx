@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button, Input } from 'antd'
+import { Button, Input } from '@/components/ui'
 import {
     ChevronDown,
     ChevronRight,
@@ -103,7 +103,7 @@ export default function WikiTree({ tree, selectedPath, onSelect, onOpenNewPage }
         <aside className={s.treePane}>
             <div className={s.treeSearch}>
                 <Input
-                    size="small"
+                    size="sm"
                     prefix={<Search size={12} />}
                     placeholder={t('tree.searchPlaceholder')}
                     value={query}
@@ -125,8 +125,8 @@ export default function WikiTree({ tree, selectedPath, onSelect, onOpenNewPage }
                             : 'Markdown Vault'}
                     </span>
                     <Button
-                        size="small"
-                        type="link"
+                        size="sm"
+                        variant="link"
                         icon={<Plus size={12} />}
                         style={{ padding: 0, height: 'auto', fontSize: 11.5 }}
                         onClick={onOpenNewPage}

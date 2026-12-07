@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, Input, InputNumber, Checkbox, Tag, Tooltip, Alert, App } from 'antd'
+import { Alert, Button, Checkbox, Input, InputNumber, Tag, Tooltip, toast } from '@/components/ui'
 import { RotateCw, Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
@@ -17,7 +17,6 @@ interface Props {
 
 export default function IndexesTab({ session, db, collection }: Props) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const emptyConfirm: ConfirmState = { open: false, title: '', message: '' }
     const [confirm, setConfirm] = useState<ConfirmState>(emptyConfirm)
     const [indexes, setIndexes] = useState<MongoIndexInfo[]>([])
@@ -68,7 +67,7 @@ export default function IndexesTab({ session, db, collection }: Props) {
 
     const drop = (idxName: string) => {
         if (idxName === '_id_') {
-            message.error(t('mongo.indexes.unremovableDefault', '默认 _id 索引不可删除'))
+            toast.error(t('mongo.indexes.unremovableDefault', '默认 _id 索引不可删除'))
             return
         }
         setConfirm({
@@ -80,10 +79,10 @@ export default function IndexesTab({ session, db, collection }: Props) {
                 setConfirm(emptyConfirm)
                 try {
                     await API.mongoDropIndex(id, db, collection!, idxName)
-                    message.success(t('mongo.indexes.dropSuccess', { name: idxName, defaultValue: `已删除索引 ${idxName}` }))
+                    toast.success(t('mongo.indexes.dropSuccess', { name: idxName, defaultValue: `已删除索引 ${idxName}` }))
                     await load()
                 } catch (e) {
-                    message.error(errorMessage(e))
+                    toast.error(errorMessage(e))
                 }
             },
         })
@@ -116,15 +115,15 @@ export default function IndexesTab({ session, db, collection }: Props) {
     return (
         <div>
             <div className={sh.mongoToolbar} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px' }}>
-                <Button size="small" icon={<RotateCw size={13} />} disabled={busy} onClick={load}>
+                <Button size="sm" icon={<RotateCw size={13} />} disabled={busy} onClick={load}>
                     {t('mongo.indexes.refresh', '刷新')}
                 </Button>
-                <Button type="primary" size="small" icon={<Plus size={12} />} disabled={busy} onClick={() => { setCreateMsg(''); setShowCreate(v => !v) }}>
+                <Button variant="primary" size="sm" icon={<Plus size={12} />} disabled={busy} onClick={() => { setCreateMsg(''); setShowCreate(v => !v) }}>
                     {t('mongo.indexes.newIndex', '新建索引')}
                 </Button>
                 <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
                     {error && <span style={{ color: '#ef4444', fontSize: 12 }}>{error}</span>}
-                    <Tag color="geekblue">{t('mongo.indexes.indexesCount', { count: indexes.length, defaultValue: `${indexes.length} 个索引` })}</Tag>
+                    <Tag tone="blue">{t('mongo.indexes.indexesCount', { count: indexes.length, defaultValue: `${indexes.length} 个索引` })}</Tag>
                 </span>
             </div>
 
@@ -137,25 +136,25 @@ export default function IndexesTab({ session, db, collection }: Props) {
                     <div style={{ display: 'flex', gap: 12 }}>
                         <div style={{ flex: 1 }}>
                             <span style={{ fontSize: 12, color: 'var(--text-dim)', display: 'block', marginBottom: 4 }}>{t('mongo.indexes.nameOptional', '名称（可选）')}</span>
-                            <Input size="small" value={name} onChange={e => setName(e.target.value)} />
+                            <Input size="sm" value={name} onChange={e => setName(e.target.value)} />
                         </div>
                         <div style={{ flex: 1 }}>
                             <span style={{ fontSize: 12, color: 'var(--text-dim)', display: 'block', marginBottom: 4 }}>{t('mongo.indexes.ttlLabel', 'TTL 过期秒（0=无）')}</span>
-                            <InputNumber size="small" style={{ width: '100%' }} min={0} value={ttl} onChange={v => setTtl(v ?? 0)} />
+                            <InputNumber size="sm" style={{ width: '100%' }} min={0} value={ttl} onValueChange={v => setTtl(v ?? 0)} />
                         </div>
                     </div>
                     <div style={{ display: 'flex', gap: 16 }}>
-                        <Checkbox checked={unique} onChange={e => setUnique(e.target.checked)}>{t('mongo.indexes.unique', '唯一 (UNIQUE)')}</Checkbox>
-                        <Checkbox checked={sparse} onChange={e => setSparse(e.target.checked)}>{t('mongo.indexes.sparse', '稀疏 (SPARSE)')}</Checkbox>
+                        <Checkbox checked={unique} onCheckedChange={setUnique}>{t('mongo.indexes.unique', '唯一 (UNIQUE)')}</Checkbox>
+                        <Checkbox checked={sparse} onCheckedChange={setSparse}>{t('mongo.indexes.sparse', '稀疏 (SPARSE)')}</Checkbox>
                     </div>
                     {createMsg && (
                         <div style={{ marginTop: 8 }}>
-                            <Alert type={createMsg.includes('已创建') || createMsg.toLowerCase().includes('created') ? 'success' : 'error'} showIcon message={createMsg} />
+                            <Alert variant={createMsg.includes('已创建') || createMsg.toLowerCase().includes('created') ? 'success' : 'error'} title={createMsg} />
                         </div>
                     )}
                     <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                        <Button type="primary" size="small" disabled={createBusy} onClick={create}>{t('mongo.indexes.create', '创建')}</Button>
-                        <Button size="small" onClick={() => setShowCreate(false)}>{t('common:cancel', '取消')}</Button>
+                        <Button variant="primary" size="sm" disabled={createBusy} onClick={create}>{t('mongo.indexes.create', '创建')}</Button>
+                        <Button size="sm" onClick={() => setShowCreate(false)}>{t('common:cancel', '取消')}</Button>
                     </div>
                 </div>
             )}
@@ -177,15 +176,14 @@ export default function IndexesTab({ session, db, collection }: Props) {
                             <tr key={ix.name}>
                                 <td>{ix.name}</td>
                                 <td style={{ maxWidth: 360 }}>{ix.key}</td>
-                                <td>{ix.unique ? <Tag color="green">{t('mongo.indexes.yes', '是')}</Tag> : ''}</td>
-                                <td>{ix.sparse ? <Tag color="blue">{t('mongo.indexes.yes', '是')}</Tag> : ''}</td>
+                                <td>{ix.unique ? <Tag tone="green">{t('mongo.indexes.yes', '是')}</Tag> : ''}</td>
+                                <td>{ix.sparse ? <Tag tone="blue">{t('mongo.indexes.yes', '是')}</Tag> : ''}</td>
                                 <td>{ix.expireAfterSeconds ?? ''}</td>
                                 <td style={{ textAlign: 'center' }}>
-                                    <Tooltip title={t('mongo.indexes.dropTooltip', '删除索引')}>
+                                    <Tooltip content={t('mongo.indexes.dropTooltip', '删除索引')}>
                                         <Button
-                                            size="small"
-                                            type="text"
-                                            danger
+                                            size="sm"
+                                            variant="danger-ghost"
                                             icon={<Trash2 size={12} />}
                                             onClick={() => drop(ix.name)}
                                         />

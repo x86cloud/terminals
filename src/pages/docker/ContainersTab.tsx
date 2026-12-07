@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Table, Button, Space, Tag, Tooltip, Popconfirm } from 'antd'
-import type { ColumnsType } from 'antd/es/table'
+import { DataTable, type DataTableColumn, Button, Inline, Tag, Tooltip, Popconfirm } from '@/components/ui'
 import { Play, Square, RotateCw, Pause, FileText, Trash2, Code, Terminal, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { DockerContainerInfo } from '@/types'
@@ -73,7 +72,7 @@ export default function ContainersTab({
         }
     }, [pendingRunImage?.nonce, pendingRunImage?.image, onConsumePendingRunImage])
 
-    const columns: ColumnsType<DockerContainerInfo> = [
+    const columns: DataTableColumn<DockerContainerInfo>[] = [
         {
             title: t('containers.colState', { defaultValue: '状态' }),
             dataIndex: 'state',
@@ -129,7 +128,7 @@ export default function ContainersTab({
             ellipsis: true,
             render: (img: string) => (
                 <span className={s.monoText} title={img}>
-                    <Tag color="cyan">{img}</Tag>
+                    <Tag tone="cyan">{img}</Tag>
                 </span>
             ),
         },
@@ -168,7 +167,6 @@ export default function ContainersTab({
             title: t('containers.colActions', { defaultValue: '快捷操作' }),
             key: 'actions',
             width: 265,
-            fixed: 'right',
             render: (_, record) => {
                 const isRunning = record.state === 'running'
                 const isPaused = record.state === 'paused'
@@ -176,34 +174,33 @@ export default function ContainersTab({
                 const isLifecycleBusy = !!busyAction && busyAction !== 'inspect'
                 const isInspecting = busyAction === 'inspect'
                 return (
-                    <Space size={4}>
+                    <Inline gap={4}>
                         {isRunning ? (
                             <>
-                                <Tooltip title={t('containers.stopTooltip', { defaultValue: '停止容器' })}>
+                                <Tooltip content={t('containers.stopTooltip', { defaultValue: '停止容器' })}>
                                     <Button
-                                        size="small"
-                                        type="text"
-                                        danger
+                                        size="sm"
+                                        variant="danger-ghost"
                                         loading={busyAction === 'stop'}
                                         disabled={isLifecycleBusy && busyAction !== 'stop'}
                                         icon={<Square size={13} />}
                                         onClick={() => void handleControl(record, 'stop')}
                                     />
                                 </Tooltip>
-                                <Tooltip title={t('containers.restartTooltip', { defaultValue: '重启容器' })}>
+                                <Tooltip content={t('containers.restartTooltip', { defaultValue: '重启容器' })}>
                                     <Button
-                                        size="small"
-                                        type="text"
+                                        size="sm"
+                                        variant="ghost"
                                         loading={busyAction === 'restart'}
                                         disabled={isLifecycleBusy && busyAction !== 'restart'}
                                         icon={<RotateCw size={13} />}
                                         onClick={() => void handleControl(record, 'restart')}
                                     />
                                 </Tooltip>
-                                <Tooltip title={t('containers.pauseTooltip', { defaultValue: '暂停容器' })}>
+                                <Tooltip content={t('containers.pauseTooltip', { defaultValue: '暂停容器' })}>
                                     <Button
-                                        size="small"
-                                        type="text"
+                                        size="sm"
+                                        variant="ghost"
                                         loading={busyAction === 'pause'}
                                         disabled={isLifecycleBusy && busyAction !== 'pause'}
                                         icon={<Pause size={13} />}
@@ -212,10 +209,10 @@ export default function ContainersTab({
                                 </Tooltip>
                             </>
                         ) : isPaused ? (
-                            <Tooltip title={t('containers.resumeTooltip', { defaultValue: '恢复运行' })}>
+                            <Tooltip content={t('containers.resumeTooltip', { defaultValue: '恢复运行' })}>
                                 <Button
-                                    size="small"
-                                    type="text"
+                                    size="sm"
+                                    variant="ghost"
                                     style={{ color: 'var(--ok)' }}
                                     loading={busyAction === 'unpause'}
                                     disabled={isLifecycleBusy && busyAction !== 'unpause'}
@@ -224,10 +221,10 @@ export default function ContainersTab({
                                 />
                             </Tooltip>
                         ) : (
-                            <Tooltip title={t('containers.startTooltip', { defaultValue: '启动容器' })}>
+                            <Tooltip content={t('containers.startTooltip', { defaultValue: '启动容器' })}>
                                 <Button
-                                    size="small"
-                                    type="text"
+                                    size="sm"
+                                    variant="ghost"
                                     style={{ color: 'var(--ok)' }}
                                     loading={busyAction === 'start'}
                                     disabled={isLifecycleBusy && busyAction !== 'start'}
@@ -237,29 +234,29 @@ export default function ContainersTab({
                             </Tooltip>
                         )}
 
-                        <Tooltip title={t('containers.logsTooltip', { defaultValue: '实时日志' })}>
+                        <Tooltip content={t('containers.logsTooltip', { defaultValue: '实时日志' })}>
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 icon={<FileText size={13} />}
                                 onClick={() => setLogDrawer({ open: true, container: record })}
                             />
                         </Tooltip>
 
-                        <Tooltip title={t('containers.inspectTooltip', { defaultValue: 'JSON 详情 (Inspect)' })}>
+                        <Tooltip content={t('containers.inspectTooltip', { defaultValue: 'JSON 详情 (Inspect)' })}>
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 loading={isInspecting}
                                 icon={<Code size={13} />}
                                 onClick={() => void openInspect(record)}
                             />
                         </Tooltip>
 
-                        <Tooltip title={t('containers.execTooltip', { defaultValue: '终端 (Exec)' })}>
+                        <Tooltip content={t('containers.execTooltip', { defaultValue: '终端 (Exec)' })}>
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 disabled={!isRunning || isLifecycleBusy}
                                 icon={<Terminal size={13} />}
                                 onClick={() =>
@@ -282,23 +279,22 @@ export default function ContainersTab({
                                     : t('containers.deleteDesc', { defaultValue: '此操作不可逆' })
                             }
                             onConfirm={() => void handleControl(record, isRunning ? 'forceremove' : 'remove')}
-                            okText={t('containers.deleteBtn', { defaultValue: '删除' })}
+                            confirmText={t('containers.deleteBtn', { defaultValue: '删除' })}
                             cancelText={t('containers.cancelBtn', { defaultValue: '取消' })}
-                            okButtonProps={{ danger: true }}
+                            danger
                             disabled={isLifecycleBusy}
                         >
-                            <Tooltip title={t('containers.deleteTooltip', { defaultValue: '删除容器' })}>
+                            <Tooltip content={t('containers.deleteTooltip', { defaultValue: '删除容器' })}>
                                 <Button
-                                    size="small"
-                                    type="text"
-                                    danger
+                                    size="sm"
+                                    variant="danger-ghost"
                                     loading={busyAction === 'remove' || busyAction === 'forceremove'}
                                     disabled={isLifecycleBusy && busyAction !== 'remove' && busyAction !== 'forceremove'}
                                     icon={<Trash2 size={13} />}
                                 />
                             </Tooltip>
                         </Popconfirm>
-                    </Space>
+                    </Inline>
                 )
             },
         },
@@ -332,12 +328,12 @@ export default function ContainersTab({
                 onClearSelection={() => setSelectedRowKeys([])}
             />
 
-            <Table
+            <DataTable
                 columns={columns}
                 dataSource={filtered}
                 rowKey="id"
                 loading={loading}
-                size="small"
+                size="sm"
                 rowSelection={{ selectedRowKeys, onChange: setSelectedRowKeys }}
                 pagination={{
                     current: page,
@@ -345,13 +341,16 @@ export default function ContainersTab({
                     total: filtered.length,
                     showSizeChanger: true,
                     pageSizeOptions: ['10', '20', '50', '100'],
-                    showTotal: (total, range) =>
-                        t('common:paginationTotal', {
-                            defaultValue: `第 ${range[0]}-${range[1]} 条 / 共 ${total} 条`,
-                            from: range[0],
-                            to: range[1],
+                    showTotal: (total) => {
+                        const from = total === 0 ? 0 : (page - 1) * pageSize + 1
+                        const to = Math.min(page * pageSize, total)
+                        return t('common:paginationTotal', {
+                            defaultValue: `第 ${from}-${to} 条 / 共 ${total} 条`,
+                            from,
+                            to,
                             total,
-                        }),
+                        })
+                    },
                     onChange: (p, ps) => {
                         setPage(p)
                         setPageSize(ps)

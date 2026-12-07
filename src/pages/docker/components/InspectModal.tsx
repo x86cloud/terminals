@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Button, Input, Modal, Tabs, Tag, App } from 'antd'
+import { Button, Input, Modal, Tabs, Tag, toast } from '@/components/ui'
 import { Copy, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { copyText } from '@/utils'
@@ -22,7 +22,6 @@ function formatBytes(bytes: number): string {
 
 export default function InspectModal({ open, title, json, kind, onClose }: Props) {
     const { t } = useTranslation(['docker', 'common'])
-    const { message } = App.useApp()
     const [jsonKw, setJsonKw] = useState('')
     const [envKw, setEnvKw] = useState('')
 
@@ -96,7 +95,7 @@ export default function InspectModal({ open, title, json, kind, onClose }: Props
                         <div className={s.infoItem} style={{ gridColumn: 'span 2' }}>
                             <span className={s.infoLabel}>RepoTags</span>
                             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                                {tags.length > 0 ? tags.map((tg) => <Tag key={tg} color="blue">{tg}</Tag>) : '-'}
+                                {tags.length > 0 ? tags.map((tg) => <Tag key={tg} tone="blue">{tg}</Tag>) : '-'}
                             </div>
                         </div>
                         <div className={s.infoItem} style={{ gridColumn: 'span 2' }}>
@@ -137,7 +136,7 @@ export default function InspectModal({ open, title, json, kind, onClose }: Props
                     <div className={s.infoItem}>
                         <span className={s.infoLabel}>{t('inspect.stateStatus', { defaultValue: '运行状态' })}</span>
                         <span className={s.infoVal}>
-                            <Tag color={parsed.State?.Running ? 'success' : 'default'}>
+                            <Tag tone={parsed.State?.Running ? 'success' : 'default'}>
                                 {parsed.State?.Status || '-'}
                             </Tag>
                             {parsed.RestartCount ? ` (restarts: ${parsed.RestartCount})` : ''}
@@ -173,7 +172,7 @@ export default function InspectModal({ open, title, json, kind, onClose }: Props
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             {portsEntries.map(([cPort, bindings]) =>
                                 (bindings || []).map((b, i) => (
-                                    <Tag key={`${cPort}_${i}`} color="cyan" className={s.monoText}>
+                                    <Tag key={`${cPort}_${i}`} tone="cyan" className={s.monoText}>
                                         {`${b.HostIp || '0.0.0.0'}:${b.HostPort || '?'} -> ${cPort}`}
                                     </Tag>
                                 ))
@@ -188,11 +187,11 @@ export default function InspectModal({ open, title, json, kind, onClose }: Props
                         <div className={s.inspectList}>
                             {mounts.map((m, idx) => (
                                 <div key={idx} className={s.inspectListRow}>
-                                    <Tag color="blue" style={{ margin: 0 }}>{m.Type || 'bind'}</Tag>
+                                    <Tag tone="blue" style={{ margin: 0 }}>{m.Type || 'bind'}</Tag>
                                     <span className={s.monoText} style={{ flex: 1, minWidth: 0, wordBreak: 'break-all' }}>
                                         {m.Source || '-'} → {m.Destination || '-'}
                                     </span>
-                                    <Tag color={m.RW === false ? 'warning' : 'default'} style={{ margin: 0 }}>
+                                    <Tag tone={m.RW === false ? 'warning' : 'default'} style={{ margin: 0 }}>
                                         {m.RW === false ? 'ro' : 'rw'}
                                     </Tag>
                                 </div>
@@ -207,7 +206,7 @@ export default function InspectModal({ open, title, json, kind, onClose }: Props
                         <div className={s.inspectList}>
                             {networks.map(([netName, cfg]) => (
                                 <div key={netName} className={s.inspectListRow}>
-                                    <Tag color="purple" style={{ margin: 0 }}>{netName}</Tag>
+                                    <Tag tone="purple" style={{ margin: 0 }}>{netName}</Tag>
                                     <span className={s.monoText} style={{ fontSize: 12 }}>
                                         IP: {cfg.IPAddress || '-'} · GW: {cfg.Gateway || '-'} · MAC: {cfg.MacAddress || '-'}
                                     </span>
@@ -229,7 +228,7 @@ export default function InspectModal({ open, title, json, kind, onClose }: Props
                     {t('inspect.envVars', { defaultValue: '环境变量 (Environment)' })} ({envList.length})
                 </span>
                 <Input
-                    size="small"
+                    size="sm"
                     allowClear
                     prefix={<Search size={11} />}
                     placeholder={t('inspect.searchEnv', { defaultValue: '过滤环境变量...' })}
@@ -249,12 +248,12 @@ export default function InspectModal({ open, title, json, kind, onClose }: Props
                                 {ev.value}
                             </span>
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 icon={<Copy size={11} />}
                                 onClick={async () => {
                                     if (await copyText(ev.raw)) {
-                                        message.success(t('common:copied', { defaultValue: '已复制' }))
+                                        toast.success(t('common:copied', { defaultValue: '已复制' }))
                                     }
                                 }}
                             />
@@ -269,20 +268,22 @@ export default function InspectModal({ open, title, json, kind, onClose }: Props
         <Modal
             title={title}
             open={open}
-            onCancel={onClose}
+            onOpenChange={(v) => {
+                if (!v) onClose()
+            }}
             footer={[
                 <Button
                     key="copy"
                     icon={<Copy size={13} />}
                     onClick={async () => {
                         if (await copyText(json)) {
-                            message.success(t('images.copiedJson', { defaultValue: '已复制 JSON' }))
+                            toast.success(t('images.copiedJson', { defaultValue: '已复制 JSON' }))
                         }
                     }}
                 >
                     {t('images.copyJson', { defaultValue: '复制 JSON' })}
                 </Button>,
-                <Button key="close" type="primary" onClick={onClose}>
+                <Button key="close" variant="primary" onClick={onClose}>
                     {t('images.close', { defaultValue: '关闭' })}
                 </Button>,
             ]}
@@ -291,7 +292,6 @@ export default function InspectModal({ open, title, json, kind, onClose }: Props
         >
             <Tabs
                 defaultActiveKey="summary"
-                size="small"
                 items={[
                     {
                         key: 'summary',
@@ -305,7 +305,7 @@ export default function InspectModal({ open, title, json, kind, onClose }: Props
                             <div>
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                                     <Input
-                                        size="small"
+                                        size="sm"
                                         allowClear
                                         prefix={<Search size={12} />}
                                         placeholder={t('inspect.searchJson', { defaultValue: '按关键词过滤 JSON 行...' })}

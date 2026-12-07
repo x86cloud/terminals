@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Input } from 'antd'
+import { Button, Input } from '@/components/ui'
 import { RotateCcw, Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useTheme } from '@/contexts/ThemeContext'
@@ -437,7 +437,7 @@ export default function WikiGraphView({ graph, onSelectNode, active = true }: Pr
             <div className={s.graphOverlayTop}>
                 <div className={s.graphControls}>
                     <Input
-                        size="small"
+                        size="sm"
                         prefix={<Search size={12} />}
                         placeholder={t('graph.filterPlaceholder')}
                         value={filterText}
@@ -445,7 +445,7 @@ export default function WikiGraphView({ graph, onSelectNode, active = true }: Pr
                         style={{ width: 170 }}
                     />
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<RotateCcw size={12} />}
                         onClick={() => {
                             viewRef.current = { tx: 0, ty: 0, scale: 1 }

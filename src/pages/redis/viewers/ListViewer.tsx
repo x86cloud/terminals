@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react'
-import { Table, Input, Button, Space, Tooltip, Modal, Drawer, Tag, Popconfirm, App } from 'antd'
+import { DataTable, type DataTableColumn, Input, Button, Inline, Tooltip, Modal, Drawer, Tag, Popconfirm, toast } from '@/components/ui'
 import { Search, Plus, Trash2, Edit3, Eye, Copy, CornerDownLeft, CornerDownRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
@@ -25,8 +25,12 @@ interface ListRow {
 
 export default function ListViewer({ session, selected, value, onReload, flash }: Props) {
     const { t } = useTranslation('redis')
-    const { message } = App.useApp()
     const [searchText, setSearchText] = useState('')
+    const [popModal, setPopModal] = useState<{ open: boolean; left: boolean; value: string }>({
+        open: false,
+        left: true,
+        value: '',
+    })
 
     // Push Modal
     const [pushModalOpen, setPushModalOpen] = useState(false)
@@ -77,18 +81,18 @@ export default function ListViewer({ session, selected, value, onReload, flash }
 
     const handlePush = async () => {
         if (!pushContent.trim()) {
-            message.warning(t('viewers.list.reqPush'))
+            toast.warning(t('viewers.list.reqPush'))
             return
         }
         setPushing(true)
         try {
             await API.redisListPush(session.id, selected, pushContent, pushDirection === 'left')
-            message.success(pushDirection === 'left' ? t('viewers.list.pushLeftSuccess') : t('viewers.list.pushRightSuccess'))
+            toast.success(pushDirection === 'left' ? t('viewers.list.pushLeftSuccess') : t('viewers.list.pushRightSuccess'))
             setPushModalOpen(false)
             setPushContent('')
             onReload()
         } catch (e: any) {
-            message.error(t('viewers.list.pushFail', { error: e?.message || e }))
+            toast.error(t('viewers.list.pushFail', { error: e?.message || e }))
         } finally {
             setPushing(false)
         }
@@ -97,19 +101,10 @@ export default function ListViewer({ session, selected, value, onReload, flash }
     const handlePop = async (left: boolean) => {
         try {
             const popped = await API.redisListPop(session.id, selected, left)
-            Modal.info({
-                title: left ? t('viewers.list.lpopTitle') : t('viewers.list.rpopTitle'),
-                content: (
-                    <div style={{ marginTop: 12 }}>
-                        <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6 }}>{t('viewers.list.popRemoved')}</div>
-                        <CodeEditor value={popped || '(nil)'} onChange={() => {}} lang="plain" readOnly height="120px" />
-                    </div>
-                ),
-                okText: t('viewers.list.popOk'),
-            })
+            setPopModal({ open: true, left, value: popped || '(nil)' })
             onReload()
         } catch (e: any) {
-            message.error(t('viewers.list.popFail', { error: e?.message || e }))
+            toast.error(t('viewers.list.popFail', { error: e?.message || e }))
         }
     }
 
@@ -121,11 +116,11 @@ export default function ListViewer({ session, selected, value, onReload, flash }
             if (res && res.result && String(res.result).startsWith('ERR')) {
                 throw new Error(String(res.result))
             }
-            message.success(t('viewers.list.itemUpdated', { idx: editIndex }))
+            toast.success(t('viewers.list.itemUpdated', { idx: editIndex }))
             setEditModalOpen(false)
             onReload()
         } catch (e: any) {
-            message.error(t('viewers.list.editFail', { error: e?.message || e }))
+            toast.error(t('viewers.list.editFail', { error: e?.message || e }))
         } finally {
             setEditing(false)
         }
@@ -135,21 +130,21 @@ export default function ListViewer({ session, selected, value, onReload, flash }
         try {
             // LREM key 1 value
             await API.redisRaw(session.id, `LREM ${quoteRedisArg(selected)} 1 ${quoteRedisArg(row.val)}`)
-            message.success(t('viewers.list.itemDeleted'))
+            toast.success(t('viewers.list.itemDeleted'))
             onReload()
         } catch (e: any) {
-            message.error(t('viewers.list.deleteFail', { error: e?.message || e }))
+            toast.error(t('viewers.list.deleteFail', { error: e?.message || e }))
         }
     }
 
-    const columns = [
+    const columns: DataTableColumn<ListRow>[] = [
         {
             title: t('viewers.list.colIndex'),
             dataIndex: 'index',
             key: 'index',
             width: 110,
             render: (idx: number) => (
-                <Tag color="blue" style={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                <Tag tone="blue" style={{ fontFamily: 'monospace', fontWeight: 600 }}>
                     [{idx}]
                 </Tag>
             ),
@@ -170,7 +165,7 @@ export default function ListViewer({ session, selected, value, onReload, flash }
                         >
                             {val}
                         </span>
-                        {isJson && <Tag color="geekblue" style={{ fontSize: 10, padding: '0 4px', lineHeight: '16px' }}>JSON</Tag>}
+                        {isJson && <Tag tone="blue" style={{ fontSize: 10, padding: '0 4px', lineHeight: '16px' }}>JSON</Tag>}
                     </div>
                 )
             },
@@ -190,19 +185,19 @@ export default function ListViewer({ session, selected, value, onReload, flash }
             width: 120,
             align: 'right' as const,
             render: (_: any, row: ListRow) => (
-                <Space size={2}>
-                    <Tooltip title={t('viewers.common.inspect')}>
+                <Inline gap={2}>
+                    <Tooltip content={t('viewers.common.inspect')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Eye size={12} />}
                             onClick={() => setInspectDrawer({ open: true, index: row.index, val: row.val })}
                         />
                     </Tooltip>
-                    <Tooltip title={t('viewers.list.editLset')}>
+                    <Tooltip content={t('viewers.list.editLset')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Edit3 size={12} />}
                             onClick={() => {
                                 setEditIndex(row.index)
@@ -214,15 +209,15 @@ export default function ListViewer({ session, selected, value, onReload, flash }
                     <Popconfirm
                         title={t('viewers.list.deleteConfirm')}
                         onConfirm={() => handleDeleteItem(row)}
-                        okText={t('viewers.common.delete')}
+                        confirmText={t('viewers.common.delete')}
                         cancelText={t('viewers.common.cancel')}
-                        okButtonProps={{ danger: true }}
+                        danger
                     >
-                        <Tooltip title={t('viewers.list.deleteTooltip')}>
-                            <Button size="small" type="text" danger icon={<Trash2 size={12} />} />
+                        <Tooltip content={t('viewers.list.deleteTooltip')}>
+                            <Button size="sm" variant="danger-ghost" icon={<Trash2 size={12} />} />
                         </Tooltip>
                     </Popconfirm>
-                </Space>
+                </Inline>
             ),
         },
     ]
@@ -232,7 +227,7 @@ export default function ListViewer({ session, selected, value, onReload, flash }
             <div className={s.viewerToolbar}>
                 <div className={s.toolbarLeft}>
                     <Input
-                        size="small"
+                        size="sm"
                         prefix={<Search size={12} style={{ color: 'var(--text-dim)' }} />}
                         placeholder={t('viewers.list.searchPlaceholder')}
                         value={searchText}
@@ -247,18 +242,18 @@ export default function ListViewer({ session, selected, value, onReload, flash }
                 </div>
 
                 <div className={s.toolbarRight}>
-                    <Tooltip title={t('viewers.list.lpopTooltip')}>
-                        <Button size="small" disabled={rows.length === 0} onClick={() => handlePop(true)}>
+                    <Tooltip content={t('viewers.list.lpopTooltip')}>
+                        <Button size="sm" disabled={rows.length === 0} onClick={() => handlePop(true)}>
                             {t('viewers.list.lpopBtn')}
                         </Button>
                     </Tooltip>
-                    <Tooltip title={t('viewers.list.rpopTooltip')}>
-                        <Button size="small" disabled={rows.length === 0} onClick={() => handlePop(false)}>
+                    <Tooltip content={t('viewers.list.rpopTooltip')}>
+                        <Button size="sm" disabled={rows.length === 0} onClick={() => handlePop(false)}>
                             {t('viewers.list.rpopBtn')}
                         </Button>
                     </Tooltip>
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<CornerDownLeft size={12} />}
                         onClick={() => {
                             setPushDirection('left')
@@ -269,8 +264,8 @@ export default function ListViewer({ session, selected, value, onReload, flash }
                         {t('viewers.list.lpushBtn')}
                     </Button>
                     <Button
-                        size="small"
-                        type="primary"
+                        size="sm"
+                        variant="primary"
                         icon={<CornerDownRight size={12} />}
                         onClick={() => {
                             setPushDirection('right')
@@ -284,36 +279,33 @@ export default function ListViewer({ session, selected, value, onReload, flash }
             </div>
 
             <div className={s.tableArea}>
-                <Table
-                    size="small"
+                <DataTable
+                    size="sm"
                     rowKey="index"
                     dataSource={filteredRows}
                     columns={columns}
                     pagination={{
-                        defaultPageSize: 50,
+                        pageSize: 50,
                         pageSizeOptions: ['20', '50', '100', '200'],
                         showSizeChanger: true,
                         showTotal: (total) => t('viewers.common.totalRecords', { total }),
-                        size: 'small',
                     }}
-                    locale={{
-                        emptyText: (
-                            <div className={s.emptyTip}>
-                                <span>{t('viewers.list.emptyList')}</span>
-                                <Button
-                                    size="small"
-                                    type="primary"
-                                    icon={<Plus size={12} />}
-                                    onClick={() => {
-                                        setPushDirection('right')
-                                        setPushModalOpen(true)
-                                    }}
-                                >
-                                    {t('viewers.list.pushFirst')}
-                                </Button>
-                            </div>
-                        ),
-                    }}
+                    emptyText={
+                        <div className={s.emptyTip}>
+                            <span>{t('viewers.list.emptyList')}</span>
+                            <Button
+                                size="sm"
+                                variant="primary"
+                                icon={<Plus size={12} />}
+                                onClick={() => {
+                                    setPushDirection('right')
+                                    setPushModalOpen(true)
+                                }}
+                            >
+                                {t('viewers.list.pushFirst')}
+                            </Button>
+                        </div>
+                    }
                 />
             </div>
 
@@ -321,12 +313,18 @@ export default function ListViewer({ session, selected, value, onReload, flash }
             <Modal
                 title={pushDirection === 'left' ? t('viewers.list.lpushModalTitle') : t('viewers.list.rpushModalTitle')}
                 open={pushModalOpen}
-                onOk={handlePush}
-                confirmLoading={pushing}
-                onCancel={() => setPushModalOpen(false)}
-                okText={t('viewers.list.pushEnqueue')}
-                cancelText={t('viewers.common.cancel')}
+                onOpenChange={setPushModalOpen}
                 width={540}
+                footer={
+                    <>
+                        <Button size="sm" onClick={() => setPushModalOpen(false)} disabled={pushing}>
+                            {t('viewers.common.cancel')}
+                        </Button>
+                        <Button size="sm" variant="primary" loading={pushing} onClick={handlePush}>
+                            {t('viewers.list.pushEnqueue')}
+                        </Button>
+                    </>
+                }
             >
                 <div style={{ marginTop: 16 }}>
                     <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6 }}>{t('viewers.list.elemContentLabel')}</div>
@@ -345,12 +343,18 @@ export default function ListViewer({ session, selected, value, onReload, flash }
             <Modal
                 title={t('viewers.list.editItemTitle', { idx: editIndex })}
                 open={editModalOpen}
-                onOk={handleSaveEdit}
-                confirmLoading={editing}
-                onCancel={() => setEditModalOpen(false)}
-                okText={t('viewers.list.updateBtn')}
-                cancelText={t('viewers.common.cancel')}
+                onOpenChange={setEditModalOpen}
                 width={540}
+                footer={
+                    <>
+                        <Button size="sm" onClick={() => setEditModalOpen(false)} disabled={editing}>
+                            {t('viewers.common.cancel')}
+                        </Button>
+                        <Button size="sm" variant="primary" loading={editing} onClick={handleSaveEdit}>
+                            {t('viewers.list.updateBtn')}
+                        </Button>
+                    </>
+                }
             >
                 <div style={{ marginTop: 16 }}>
                     <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6 }}>{t('viewers.list.newElemContent')}</div>
@@ -364,20 +368,37 @@ export default function ListViewer({ session, selected, value, onReload, flash }
                 </div>
             </Modal>
 
+            {/* Pop Result Modal */}
+            <Modal
+                title={popModal.left ? t('viewers.list.lpopTitle') : t('viewers.list.rpopTitle')}
+                open={popModal.open}
+                onOpenChange={(open) => setPopModal((p) => ({ ...p, open }))}
+                footer={
+                    <Button size="sm" variant="primary" onClick={() => setPopModal((p) => ({ ...p, open: false }))}>
+                        {t('viewers.list.popOk')}
+                    </Button>
+                }
+            >
+                <div style={{ marginTop: 12 }}>
+                    <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6 }}>{t('viewers.list.popRemoved')}</div>
+                    <CodeEditor value={popModal.value} onChange={() => {}} lang="plain" readOnly height="120px" />
+                </div>
+            </Modal>
+
             {/* Inspect Drawer */}
             <Drawer
                 title={t('viewers.list.inspectTitle', { idx: inspectDrawer.index })}
                 open={inspectDrawer.open}
-                onClose={() => setInspectDrawer({ open: false, index: 0, val: '' })}
+                onOpenChange={(open) => { if (!open) setInspectDrawer({ open: false, index: 0, val: '' }) }}
                 size={600}
-                extra={
-                    <Space size={6}>
-                        <Button size="small" icon={<Copy size={12} />} onClick={async () => { if (await copyText(inspectDrawer.val)) message.success(t('viewers.common.copiedVal')) }}>
+                headerExtra={
+                    <Inline gap={6}>
+                        <Button size="sm" icon={<Copy size={12} />} onClick={async () => { if (await copyText(inspectDrawer.val)) toast.success(t('viewers.common.copiedVal')) }}>
                             {t('viewers.common.copy')}
                         </Button>
                         <Button
-                            size="small"
-                            type="primary"
+                            size="sm"
+                            variant="primary"
                             icon={<Edit3 size={12} />}
                             onClick={() => {
                                 setInspectDrawer({ open: false, index: 0, val: '' })
@@ -388,7 +409,7 @@ export default function ListViewer({ session, selected, value, onReload, flash }
                         >
                             {t('viewers.common.edit')}
                         </Button>
-                    </Space>
+                    </Inline>
                 }
             >
                 <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>

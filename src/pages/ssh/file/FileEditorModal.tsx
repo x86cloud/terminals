@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Modal, Button, Tag, Spin, Space, App } from 'antd'
+import { Modal, Button, Tag, Spin, Inline, toast } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { FileText, Save } from 'lucide-react'
 import CodeEditor, { LangKey } from '@/components/CodeEditor'
@@ -33,11 +33,11 @@ export default function FileEditorModal({
     onClose,
 }: Props) {
     const { t } = useTranslation(['file', 'common'])
-    const { message, modal } = App.useApp()
     const [content, setContent] = useState('')
     const [originalContent, setOriginalContent] = useState('')
     const [loading, setLoading] = useState(false)
     const [saving, setSaving] = useState(false)
+    const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false)
 
     const onCloseRef = useRef(onClose)
     onCloseRef.current = onClose
@@ -47,8 +47,6 @@ export default function FileEditorModal({
     writeContentRef.current = writeContent
     const tRef = useRef(t)
     tRef.current = t
-    const messageRef = useRef(message)
-    messageRef.current = message
 
     useEffect(() => {
         if (!open || !filePath) return
@@ -65,7 +63,7 @@ export default function FileEditorModal({
             })
             .catch((err) => {
                 if (!mounted) return
-                messageRef.current.error(
+                toast.error(
                     tRef.current('file:editor.readFileFailed', { error: errorMessage(err) })
                 )
                 onCloseRef.current()
@@ -85,17 +83,8 @@ export default function FileEditorModal({
             onCloseRef.current()
             return
         }
-        modal.confirm({
-            title: tRef.current('file:editor.unsavedTitle', '有未保存的更改'),
-            content: tRef.current('file:editor.unsavedDesc', '当前文件尚未保存，确定要放弃更改并关闭吗？'),
-            okText: tRef.current('common:discard', '放弃更改'),
-            cancelText: tRef.current('common:cancel', '取消'),
-            okButtonProps: { danger: true },
-            onOk: () => {
-                onCloseRef.current()
-            },
-        })
-    }, [isModified, modal])
+        setDiscardConfirmOpen(true)
+    }, [isModified])
 
     const handleSave = useCallback(async () => {
         if (!open || !filePath || saving) return
@@ -107,61 +96,91 @@ export default function FileEditorModal({
                 await API.writeRemoteFile(sessionId, filePath, content)
             }
             setOriginalContent(content)
-            message.success(t('file:editor.savedFile', { name: filePath.split('/').pop() }))
+            toast.success(t('file:editor.savedFile', { name: filePath.split('/').pop() }))
         } catch (err) {
-            message.error(t('file:editor.saveFileFailed', { error: errorMessage(err) }))
+            toast.error(t('file:editor.saveFileFailed', { error: errorMessage(err) }))
         } finally {
             setSaving(false)
         }
-    }, [open, sessionId, filePath, content, saving, t, message])
+    }, [open, sessionId, filePath, content, saving, t])
 
     const fileName = filePath.split('/').pop() || filePath
     const lang: LangKey = detectLang(fileName)
 
     return (
-        <Modal
-            open={open}
-            onCancel={handleRequestClose}
-            width={860}
-            style={{ top: 40 }}
-            title={
-                <div className={m.titleRow}>
-                    <FileText size={16} />
-                    <span className={m.fileName}>{fileName}</span>
-                    <span className={m.filePath}>({filePath})</span>
-                    {isModified && <Tag color="warning">{t('file:editor.modified')}</Tag>}
-                </div>
-            }
-            footer={
-                <Space style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                    <Button onClick={handleRequestClose}>{t('common:close')}</Button>
-                    <Button
-                        type="primary"
-                        icon={<Save size={13} />}
-                        loading={saving}
-                        disabled={saving || !isModified}
-                        onClick={handleSave}
-                    >
-                        {t('common:save')}
-                    </Button>
-                </Space>
-            }
-        >
-            <div className={m.editorContainer}>
-                {loading ? (
-                    <div className={m.loadingBox}>
-                        <Spin tip={t('file:editor.readingRemote')} />
+        <>
+            <Modal
+                open={open}
+                onOpenChange={(v) => { if (!v) handleRequestClose() }}
+                width={860}
+                styles={{ content: { marginTop: 40 } }}
+                centered={false}
+                title={
+                    <div className={m.titleRow}>
+                        <FileText size={16} />
+                        <span className={m.fileName}>{fileName}</span>
+                        <span className={m.filePath}>({filePath})</span>
+                        {isModified && <Tag tone="warning">{t('file:editor.modified')}</Tag>}
                     </div>
-                ) : (
-                    <CodeEditor
-                        value={content}
-                        onChange={setContent}
-                        lang={lang}
-                        height="100%"
-                        onModEnter={handleSave}
-                    />
-                )}
-            </div>
-        </Modal>
+                }
+                footer={
+                    <Inline gap={8} justify="flex-end">
+                        <Button onClick={handleRequestClose}>{t('common:close')}</Button>
+                        <Button
+                            variant="primary"
+                            icon={<Save size={13} />}
+                            loading={saving}
+                            disabled={saving || !isModified}
+                            onClick={handleSave}
+                        >
+                            {t('common:save')}
+                        </Button>
+                    </Inline>
+                }
+            >
+                <div className={m.editorContainer}>
+                    {loading ? (
+                        <div className={m.loadingBox}>
+                            <Spin tip={t('file:editor.readingRemote')} />
+                        </div>
+                    ) : (
+                        <CodeEditor
+                            value={content}
+                            onChange={setContent}
+                            lang={lang}
+                            height="100%"
+                            onModEnter={handleSave}
+                        />
+                    )}
+                </div>
+            </Modal>
+
+            <Modal
+                open={discardConfirmOpen}
+                onOpenChange={setDiscardConfirmOpen}
+                title={t('file:editor.unsavedTitle', '有未保存的更改')}
+                width={420}
+                footer={
+                    <Inline gap={8} justify="flex-end">
+                        <Button variant="secondary" onClick={() => setDiscardConfirmOpen(false)}>
+                            {t('common:cancel', '取消')}
+                        </Button>
+                        <Button
+                            variant="danger"
+                            onClick={() => {
+                                setDiscardConfirmOpen(false)
+                                onCloseRef.current()
+                            }}
+                        >
+                            {t('common:discard', '放弃更改')}
+                        </Button>
+                    </Inline>
+                }
+            >
+                <p style={{ margin: 0, fontSize: 13 }}>
+                    {t('file:editor.unsavedDesc', '当前文件尚未保存，确定要放弃更改并关闭吗？')}
+                </p>
+            </Modal>
+        </>
     )
 }

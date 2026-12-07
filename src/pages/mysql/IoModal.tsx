@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Modal, Segmented, Input, InputNumber, Alert } from 'antd'
+import { Modal, Segmented, Input, Textarea, InputNumber, Alert, Button, Inline } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 
 export interface ExportOptions {
@@ -51,21 +51,29 @@ export default function IoModal(props: {
             closable={false}
             open={true}
             title={kind === 'export' ? t('db:io.exportTitle') : t('db:io.importTitle')}
-            onCancel={() => !busy && onClose()}
-            onOk={handleOk}
-            confirmLoading={busy}
-            okText={kind === 'export' ? t('db:io.exportBtn') : t('db:io.importBtn')}
-            cancelText={t('common:cancel')}
-            okButtonProps={{ disabled: busy || (kind === 'export' ? !canExport : !canImport) }}
+            onOpenChange={(v) => { if (!v && !busy) onClose() }}
             width={520}
+            footer={
+                <Inline gap={8} justify="end">
+                    <Button onClick={() => !busy && onClose()} disabled={busy}>{t('common:cancel')}</Button>
+                    <Button
+                        variant="primary"
+                        loading={busy}
+                        disabled={busy || (kind === 'export' ? !canExport : !canImport)}
+                        onClick={handleOk}
+                    >
+                        {kind === 'export' ? t('db:io.exportBtn') : t('db:io.importBtn')}
+                    </Button>
+                </Inline>
+            }
         >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: '10px 0' }}>
                 <div>
                     <label style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6, display: 'block' }}>{t('db:io.format')}</label>
                     <Segmented
-                        size="small"
+                        size="sm"
                         value={mode}
-                        onChange={(v) => setMode(v as 'sql' | 'csv' | 'json')}
+                        onValueChange={(v) => setMode(v as 'sql' | 'csv' | 'json')}
                         options={[
                             { label: 'SQL', value: 'sql' },
                             { label: 'CSV', value: 'csv' },
@@ -79,9 +87,9 @@ export default function IoModal(props: {
                         <div>
                             <label style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6, display: 'block' }}>{t('db:io.source')}</label>
                             <Segmented
-                                size="small"
+                                size="sm"
                                 value={source}
-                                onChange={(v) => setSource(v as 'table' | 'query')}
+                                onValueChange={(v) => setSource(v as 'table' | 'query')}
                                 options={[
                                     { label: t('db:io.currentTable'), value: 'table', disabled: !table },
                                     { label: t('db:io.queryResult'), value: 'query' },
@@ -96,7 +104,7 @@ export default function IoModal(props: {
                         ) : (
                             <div>
                                 <label style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6, display: 'block' }}>{t('db:io.querySql')}</label>
-                                <Input.TextArea
+                                <Textarea
                                     value={customSql}
                                     onChange={(e) => setCustomSql(e.target.value)}
                                     rows={4}
@@ -107,7 +115,7 @@ export default function IoModal(props: {
                         )}
                         <div>
                             <label style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6, display: 'block' }}>{t('db:io.limitRows')}</label>
-                            <InputNumber min={0} value={limit} onChange={(v) => setLimit(v ?? 0)} style={{ width: '100%' }} />
+                            <InputNumber min={0} value={limit} onValueChange={(v) => setLimit(v ?? 0)} style={{ width: '100%' }} />
                         </div>
                     </>
                 ) : (
@@ -130,8 +138,7 @@ export default function IoModal(props: {
 
                 {msg && (
                     <Alert
-                        type={msg.includes('失败') || msg.toLowerCase().includes('fail') || msg.toLowerCase().includes('error') ? 'error' : 'success'}
-                        showIcon
+                        variant={msg.includes('失败') || msg.toLowerCase().includes('fail') || msg.toLowerCase().includes('error') ? 'error' : 'success'}
                         title={msg}
                     />
                 )}

@@ -1,5 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
-import { Button, Tooltip, Popover, Input, InputNumber, Popconfirm, Modal, App } from 'antd'
+import { Button, Tooltip, Popover, Input, InputNumber, Popconfirm, Modal, toast } from '@/components/ui'
 import { Copy, Check, Clock, RefreshCw, Trash2, Edit2, Database } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
@@ -25,7 +25,6 @@ export default function KeyHeader({
     onKeyDeleted,
 }: Props) {
     const { t } = useTranslation('redis')
-    const { message } = App.useApp()
     const [copied, setCopied] = useState(false)
     const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     useEffect(() => () => {
@@ -58,9 +57,9 @@ export default function KeyHeader({
             setCopied(true)
             if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
             copyTimerRef.current = setTimeout(() => setCopied(false), 2000)
-            message.success(t('header.copiedKey'))
+            toast.success(t('header.copiedKey'))
         } catch {
-            message.error(t('viewers.string.copyFail'))
+            toast.error(t('viewers.string.copyFail'))
         }
     }
 
@@ -68,11 +67,11 @@ export default function KeyHeader({
         setUpdatingTtl(true)
         try {
             await API.redisExpire(session.id, selected, newTtl)
-            message.success(newTtl === -1 ? t('header.ttlPermanentSuccess') : t('header.ttlSuccess', { ttl: newTtl }))
+            toast.success(newTtl === -1 ? t('header.ttlPermanentSuccess') : t('header.ttlSuccess', { ttl: newTtl }))
             setTtlPopoverOpen(false)
             onReload()
         } catch (e: any) {
-            message.error(t('header.ttlFail', { error: e?.message || e }))
+            toast.error(t('header.ttlFail', { error: e?.message || e }))
         } finally {
             setUpdatingTtl(false)
         }
@@ -81,7 +80,7 @@ export default function KeyHeader({
     const handleRename = async () => {
         const trimmed = renameVal.trim()
         if (!trimmed) {
-            message.warning(t('header.reqKeyName'))
+            toast.warning(t('header.reqKeyName'))
             return
         }
         if (trimmed === selected) {
@@ -91,11 +90,11 @@ export default function KeyHeader({
         setRenaming(true)
         try {
             await API.redisRenameKey(session.id, selected, trimmed)
-            message.success(t('header.renameSuccess', { key: trimmed }))
+            toast.success(t('header.renameSuccess', { key: trimmed }))
             setRenameOpen(false)
             if (onKeyRenamed) onKeyRenamed(trimmed)
         } catch (e: any) {
-            message.error(t('header.renameFail', { error: e?.message || e }))
+            toast.error(t('header.renameFail', { error: e?.message || e }))
         } finally {
             setRenaming(false)
         }
@@ -104,10 +103,10 @@ export default function KeyHeader({
     const handleDeleteKey = async () => {
         try {
             await API.redisDelete(session.id, selected)
-            message.success(t('header.deleteSuccess', { defaultValue: '已删除键 {{key}}', key: selected }))
+            toast.success(t('header.deleteSuccess', { defaultValue: '已删除键 {{key}}', key: selected }))
             if (onKeyDeleted) onKeyDeleted()
         } catch (e: any) {
-            message.error(t('client.deleteFail', { error: e?.message || e }))
+            toast.error(t('client.deleteFail', { error: e?.message || e }))
         }
     }
 
@@ -130,8 +129,8 @@ export default function KeyHeader({
                 {ttlPresets.map((p) => (
                     <Button
                         key={p.value}
-                        size="small"
-                        type={newTtl === p.value ? 'primary' : 'default'}
+                        size="sm"
+                        variant={newTtl === p.value ? 'primary' : 'secondary'}
                         onClick={() => setNewTtl(p.value)}
                     >
                         {p.label}
@@ -141,17 +140,17 @@ export default function KeyHeader({
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{t('header.customSeconds')}</span>
                 <InputNumber
-                    size="small"
+                    size="sm"
                     style={{ flex: 1 }}
                     value={newTtl}
-                    onChange={(v) => setNewTtl(v ?? -1)}
+                    onValueChange={(v) => setNewTtl(v ?? -1)}
                 />
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 4 }}>
-                <Button size="small" onClick={() => setTtlPopoverOpen(false)}>
+                <Button size="sm" onClick={() => setTtlPopoverOpen(false)}>
                     {t('viewers.common.cancel')}
                 </Button>
-                <Button size="small" type="primary" loading={updatingTtl} onClick={handleUpdateTtl}>
+                <Button size="sm" variant="primary" loading={updatingTtl} onClick={handleUpdateTtl}>
                     {t('header.apply')}
                 </Button>
             </div>
@@ -161,7 +160,7 @@ export default function KeyHeader({
     return (
         <div className={h.header}>
             <div className={h.leftSection}>
-                <Tooltip title={t('header.dataType', { type: TYPE_LABEL[value.type] || value.type })}>
+                <Tooltip content={t('header.dataType', { type: TYPE_LABEL[value.type] || value.type })}>
                     <span
                         className={h.typeBadge}
                         style={{
@@ -178,19 +177,19 @@ export default function KeyHeader({
                     {selected}
                 </span>
 
-                <Tooltip title={copied ? t('viewers.common.copied') : t('header.copyKey')}>
+                <Tooltip content={copied ? t('viewers.common.copied') : t('header.copyKey')}>
                     <Button
-                        size="small"
-                        type="text"
+                        size="sm"
+                        variant="ghost"
                         icon={copied ? <Check size={13} style={{ color: 'var(--ok)' }} /> : <Copy size={13} />}
                         onClick={handleCopy}
                     />
                 </Tooltip>
 
-                <Tooltip title={t('header.renameKey')}>
+                <Tooltip content={t('header.renameKey')}>
                     <Button
-                        size="small"
-                        type="text"
+                        size="sm"
+                        variant="ghost"
                         icon={<Edit2 size={13} />}
                         onClick={() => {
                             setRenameVal(selected)
@@ -202,7 +201,7 @@ export default function KeyHeader({
 
             <div className={h.rightSection}>
                 {sizeSummary && (
-                    <Tooltip title={t('header.dataSizeTooltip')}>
+                    <Tooltip content={t('header.dataSizeTooltip')}>
                         <span className={h.sizeTag}>
                             <Database size={11} />
                             {sizeSummary}
@@ -219,7 +218,7 @@ export default function KeyHeader({
                         if (open) setNewTtl(value.ttl)
                     }}
                 >
-                    <Tooltip title={t('header.ttlTooltip')}>
+                    <Tooltip content={t('header.ttlTooltip')}>
                         <span className={h.ttlTag}>
                             <Clock size={11} style={{ color: ttlInfo.isPermanent ? 'var(--ok)' : 'var(--warn)' }} />
                             TTL: {ttlInfo.text}
@@ -227,18 +226,18 @@ export default function KeyHeader({
                     </Tooltip>
                 </Popover>
 
-                <Tooltip title={t('header.reloadTooltip')}>
-                    <Button size="small" icon={<RefreshCw size={13} />} onClick={onReload} />
+                <Tooltip content={t('header.reloadTooltip')}>
+                    <Button size="sm" icon={<RefreshCw size={13} />} onClick={onReload} />
                 </Tooltip>
 
                 <Popconfirm
                     title={t('header.deleteConfirmDesc', { key: selected })}
                     onConfirm={handleDeleteKey}
-                    okText={t('viewers.common.delete')}
+                    confirmText={t('viewers.common.delete')}
                     cancelText={t('viewers.common.cancel')}
-                    okButtonProps={{ danger: true }}
+                    danger
                 >
-                    <Button size="small" danger icon={<Trash2 size={13} />}>
+                    <Button size="sm" variant="danger" icon={<Trash2 size={13} />}>
                         {t('viewers.common.delete')}
                     </Button>
                 </Popconfirm>
@@ -248,11 +247,17 @@ export default function KeyHeader({
             <Modal
                 title={t('header.renameModalTitle')}
                 open={renameOpen}
-                onOk={handleRename}
-                confirmLoading={renaming}
-                onCancel={() => setRenameOpen(false)}
-                okText={t('header.confirmRename')}
-                cancelText={t('viewers.common.cancel')}
+                onOpenChange={setRenameOpen}
+                footer={
+                    <>
+                        <Button size="sm" onClick={() => setRenameOpen(false)} disabled={renaming}>
+                            {t('viewers.common.cancel')}
+                        </Button>
+                        <Button size="sm" variant="primary" loading={renaming} onClick={handleRename}>
+                            {t('header.confirmRename')}
+                        </Button>
+                    </>
+                }
             >
                 <div style={{ marginTop: 12 }}>
                     <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6 }}>{t('header.newKeyName')}</div>

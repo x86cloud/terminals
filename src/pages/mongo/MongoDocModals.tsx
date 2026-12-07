@@ -1,6 +1,7 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { Alert, App, Button, Dropdown, MenuProps, Modal, Tag } from 'antd'
+import { Alert, Button, Inline, Modal, Tag, toast, type DropdownItem } from '@/components/ui'
 import { Code, Copy, CopyPlus, Edit, FileText, Trash2 } from 'lucide-react'
 import { API } from '@/api'
 import { copyText, errorMessage } from '@/utils'
@@ -65,9 +66,26 @@ export default function MongoDocModals({
     confirm, onCancelConfirm,
 }: Props) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
+    const menuRef = useRef<HTMLDivElement | null>(null)
 
-    const contextMenuItems: MenuProps['items'] = useMemo(() => {
+    useEffect(() => {
+        if (!contextMenu?.open) return
+        const onDocDown = (e: MouseEvent) => {
+            if (menuRef.current?.contains(e.target as Node)) return
+            setContextMenu(null)
+        }
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setContextMenu(null)
+        }
+        document.addEventListener('mousedown', onDocDown)
+        window.addEventListener('keydown', onKey)
+        return () => {
+            document.removeEventListener('mousedown', onDocDown)
+            window.removeEventListener('keydown', onKey)
+        }
+    }, [contextMenu?.open, setContextMenu])
+
+    const contextMenuItems: DropdownItem[] = useMemo(() => {
         if (!contextMenu) return []
         const row = parsedRows[contextMenu.rowIdx]
         if (!row) return []
@@ -87,7 +105,7 @@ export default function MongoDocModals({
                 label: t('mongo.data.actions.replaceWholeDoc', '替换整个文档'),
                 onClick: () => openReplace(raw),
             },
-            { type: 'divider' },
+            { key: 'div-1', divider: true },
             {
                 key: 'copy-cell',
                 icon: <Copy size={13} />,
@@ -96,7 +114,7 @@ export default function MongoDocModals({
                     const col = contextMenu.col
                     if (col && row[col] !== undefined) {
                         const cellText = typeof row[col] === 'object' ? JSON.stringify(row[col]) : String(row[col])
-                        if (await copyText(cellText)) message.success(t('mongo.data.actions.copiedCellVal', '已复制单元格内容'))
+                        if (await copyText(cellText)) toast.success(t('mongo.data.actions.copiedCellVal', '已复制单元格内容'))
                     }
                 },
             },
@@ -105,7 +123,7 @@ export default function MongoDocModals({
                 icon: <Code size={13} />,
                 label: t('mongo.data.actions.copyDocJson', '复制完整文档 JSON'),
                 onClick: async () => {
-                    if (await copyText(row.__pretty)) message.success(t('mongo.data.actions.copiedDocJson', '已复制文档 JSON'))
+                    if (await copyText(row.__pretty)) toast.success(t('mongo.data.actions.copiedDocJson', '已复制文档 JSON'))
                 },
             },
             ...(idStr
@@ -114,7 +132,7 @@ export default function MongoDocModals({
                     icon: <Copy size={13} />,
                     label: t('mongo.data.actions.copyDocId', { id: idStr, defaultValue: `复制 _id (${idStr})` }),
                     onClick: async () => {
-                        if (await copyText(idStr)) message.success(t('mongo.data.actions.copiedDocId', '已复制 _id 到剪贴板'))
+                        if (await copyText(idStr)) toast.success(t('mongo.data.actions.copiedDocId', '已复制 _id 到剪贴板'))
                     },
                 }]
                 : []),
@@ -127,14 +145,14 @@ export default function MongoDocModals({
                         const cloned = JSON.parse(raw)
                         delete cloned._id
                         await API.mongoInsertOne(id, db, collection, JSON.stringify(cloned))
-                        message.success(t('mongo.data.actions.cloneSuccess', '已克隆文档并保存'))
+                        toast.success(t('mongo.data.actions.cloneSuccess', '已克隆文档并保存'))
                         void runQuery(1, pageSize)
                     } catch (e) {
-                        message.error(errorMessage(e))
+                        toast.error(errorMessage(e))
                     }
                 },
             },
-            { type: 'divider' },
+            { key: 'div-2', divider: true },
             {
                 key: 'delete',
                 icon: <Trash2 size={13} />,
@@ -143,15 +161,65 @@ export default function MongoDocModals({
                 onClick: () => deleteDoc(raw),
             },
         ]
-    }, [collection, contextMenu, db, deleteDoc, id, message, openReplace, openUpdate, pageSize, parsedRows, runQuery, t])
+    }, [collection, contextMenu, db, deleteDoc, id, openReplace, openUpdate, pageSize, parsedRows, runQuery, t])
 
     return (
         <>
-            {contextMenu && (
-                <Dropdown menu={{ items: contextMenuItems }} open={contextMenu.open} onOpenChange={(v) => !v && setContextMenu(null)}>
-                    <span style={{ position: 'fixed', left: contextMenu.x, top: contextMenu.y, width: 1, height: 1, pointerEvents: 'none' }} />
-                </Dropdown>
-            )}
+            {contextMenu?.open &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                    <div
+                        ref={menuRef}
+                        role="menu"
+                        style={{
+                            position: 'fixed',
+                            left: Math.min(contextMenu.x, window.innerWidth - 220),
+                            top: Math.min(contextMenu.y, window.innerHeight - 280),
+                            zIndex: 1200,
+                            minWidth: 180,
+                            padding: 4,
+                            borderRadius: 8,
+                            background: 'var(--bg-1-solid, var(--bg-1))',
+                            border: '1px solid var(--border)',
+                            boxShadow: '0 8px 24px rgba(0,0,0,0.22)',
+                        }}
+                    >
+                        {contextMenuItems.map((item) =>
+                            item.divider ? (
+                                <div key={item.key} style={{ height: 1, margin: '4px 6px', background: 'var(--border)' }} />
+                            ) : (
+                                <button
+                                    key={item.key}
+                                    type="button"
+                                    role="menuitem"
+                                    disabled={item.disabled}
+                                    onClick={() => {
+                                        setContextMenu(null)
+                                        item.onClick?.()
+                                    }}
+                                    style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 8,
+                                        width: '100%',
+                                        padding: '6px 10px',
+                                        border: 'none',
+                                        borderRadius: 6,
+                                        background: 'transparent',
+                                        color: item.danger ? 'var(--danger, #ef4444)' : 'var(--text)',
+                                        fontSize: 12.5,
+                                        textAlign: 'left',
+                                        cursor: 'pointer',
+                                    }}
+                                >
+                                    {item.icon}
+                                    <span>{item.label}</span>
+                                </button>
+                            ),
+                        )}
+                    </div>,
+                    document.body,
+                )}
 
             {editOpen && (
                 <Modal
@@ -163,11 +231,17 @@ export default function MongoDocModals({
                                 ? t('mongo.data.actions.replaceTitle', '替换完整文档')
                                 : t('mongo.data.actions.updateTitle', '更新文档（支持 $set 等修改器）')
                     }
-                    onCancel={() => setEditOpen(null)}
-                    onOk={handleSaveDocModal}
-                    confirmLoading={editorBusy}
-                    okText={editOpen.mode === 'insert' ? t('mongo.data.actions.insertBtn', '插入') : t('mongo.data.actions.saveUpdate', '保存更新')}
-                    cancelText={t('common:cancel', '取消')}
+                    onOpenChange={(open) => !open && setEditOpen(null)}
+                    footer={
+                        <Inline gap={8} justify="end">
+                            <Button disabled={editorBusy} onClick={() => setEditOpen(null)}>
+                                {t('common:cancel', '取消')}
+                            </Button>
+                            <Button variant="primary" loading={editorBusy} onClick={handleSaveDocModal}>
+                                {editOpen.mode === 'insert' ? t('mongo.data.actions.insertBtn', '插入') : t('mongo.data.actions.saveUpdate', '保存更新')}
+                            </Button>
+                        </Inline>
+                    }
                     width={600}
                 >
                     <div style={{ marginTop: 8 }}>
@@ -175,7 +249,7 @@ export default function MongoDocModals({
                     </div>
                     {editorError && (
                         <div style={{ marginTop: 8 }}>
-                            <Alert type="error" showIcon message={editorError} />
+                            <Alert variant="error" title={editorError} />
                         </div>
                     )}
                 </Modal>
@@ -185,8 +259,14 @@ export default function MongoDocModals({
                 <Modal
                     open={true}
                     title={t('mongo.data.actions.collStatsTitle', { coll: collection, defaultValue: `${collection} 集合统计` })}
-                    onCancel={() => setStatsModalOpen(false)}
-                    footer={[<Button key="close" type="primary" onClick={() => setStatsModalOpen(false)}>{t('mongo.data.actions.close', '关闭')}</Button>]}
+                    onOpenChange={(open) => !open && setStatsModalOpen(false)}
+                    footer={
+                        <Inline gap={8} justify="end">
+                            <Button key="close" variant="primary" onClick={() => setStatsModalOpen(false)}>
+                                {t('mongo.data.actions.close', '关闭')}
+                            </Button>
+                        </Inline>
+                    }
                     width={440}
                 >
                     {statsBusy ? (
@@ -224,40 +304,41 @@ export default function MongoDocModals({
                     title={
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                             <span>{t('mongo.data.actions.cellModalTitle', '字段详情与在线编辑')}</span>
-                            <Tag color="blue" style={{ fontFamily: 'monospace', fontSize: 12 }}>{cellModal.colKey}</Tag>
+                            <Tag tone="blue" style={{ fontFamily: 'monospace', fontSize: 12 }}>{cellModal.colKey}</Tag>
                             {cellModal.docId !== undefined && (
-                                <Tag color="default" style={{ fontSize: 11, color: 'var(--text-dim)' }}>_id: {JSON.stringify(cellModal.docId)}</Tag>
+                                <Tag tone="default" style={{ fontSize: 11, color: 'var(--text-dim)' }}>_id: {JSON.stringify(cellModal.docId)}</Tag>
                             )}
                         </div>
                     }
                     open={cellModal.open}
                     width={760}
-                    destroyOnHidden
-                    onCancel={() => setCellModal(null)}
-                    footer={[
-                        <Button key="copy" icon={<Copy size={13} />} onClick={async () => { if (await copyText(cellModal.text)) message.success(t('mongo.data.actions.copiedCellContent', '已复制完整字段内容')) }}>
-                            {t('mongo.data.actions.copyContent', '复制内容')}
-                        </Button>,
-                        <Button
-                            key="format"
-                            onClick={() => {
-                                try {
-                                    const parsed = JSON.parse(cellModal.text)
-                                    setCellModal((prev) => (prev ? { ...prev, text: JSON.stringify(parsed, null, 2) } : null))
-                                    setCellModalError('')
-                                    message.success(t('mongo.data.actions.jsonFormatted', 'JSON 已格式化'))
-                                } catch (e: any) {
-                                    setCellModalError(t('mongo.data.actions.formatFail', { error: e?.message, defaultValue: `格式化失败: ${e?.message}` }))
-                                }
-                            }}
-                        >
-                            {t('mongo.data.actions.formatJson', '格式化 JSON')}
-                        </Button>,
-                        <Button key="cancel" onClick={() => setCellModal(null)}>{t('common:cancel', '取消')}</Button>,
-                        <Button key="save" type="primary" loading={cellModalBusy} onClick={handleSaveCellModal}>{t('mongo.data.actions.saveChangesSet', '保存修改 ($set)')}</Button>,
-                    ]}
+                    onOpenChange={(open) => !open && setCellModal(null)}
+                    footer={
+                        <Inline gap={8} justify="end">
+                            <Button key="copy" icon={<Copy size={13} />} onClick={async () => { if (await copyText(cellModal.text)) toast.success(t('mongo.data.actions.copiedCellContent', '已复制完整字段内容')) }}>
+                                {t('mongo.data.actions.copyContent', '复制内容')}
+                            </Button>
+                            <Button
+                                key="format"
+                                onClick={() => {
+                                    try {
+                                        const parsed = JSON.parse(cellModal.text)
+                                        setCellModal((prev) => (prev ? { ...prev, text: JSON.stringify(parsed, null, 2) } : null))
+                                        setCellModalError('')
+                                        toast.success(t('mongo.data.actions.jsonFormatted', 'JSON 已格式化'))
+                                    } catch (e: any) {
+                                        setCellModalError(t('mongo.data.actions.formatFail', { error: e?.message, defaultValue: `格式化失败: ${e?.message}` }))
+                                    }
+                                }}
+                            >
+                                {t('mongo.data.actions.formatJson', '格式化 JSON')}
+                            </Button>
+                            <Button key="cancel" onClick={() => setCellModal(null)}>{t('common:cancel', '取消')}</Button>
+                            <Button key="save" variant="primary" loading={cellModalBusy} onClick={handleSaveCellModal}>{t('mongo.data.actions.saveChangesSet', '保存修改 ($set)')}</Button>
+                        </Inline>
+                    }
                 >
-                    {cellModalError && <Alert type="error" showIcon message={cellModalError} style={{ marginBottom: 10 }} />}
+                    {cellModalError && <Alert variant="error" title={cellModalError} style={{ marginBottom: 10 }} />}
                     <CodeEditor lang="json" height="380px" value={cellModal.text} onChange={(v) => setCellModal((prev) => (prev ? { ...prev, text: v } : null))} onModEnter={handleSaveCellModal} />
                 </Modal>
             )}

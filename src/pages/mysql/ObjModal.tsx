@@ -1,4 +1,4 @@
-import { Modal, Input, Switch, Alert } from 'antd'
+import { Modal, Input, Switch, Alert, Button, Inline } from '@/components/ui'
 import CodeEditor from '@/components/CodeEditor'
 import { useTranslation } from 'react-i18next'
 
@@ -42,20 +42,27 @@ export default function ObjModal(props: {
             closable={false}
             open={true}
             title={titleMap[kind] || t('db:objModal.defaultTitle')}
-            onCancel={() => !busy && onClose()}
-            onOk={onConfirm}
-            confirmLoading={busy}
-            okText={needConfirm ? t('db:objModal.confirmExecute') : t('common:confirm')}
-            cancelText={t('common:cancel')}
-            okButtonProps={{ danger: needConfirm, disabled: isConfirmDisabled }}
+            onOpenChange={(v) => { if (!v && !busy) onClose() }}
             width={kind === 'createtable' ? 620 : 480}
+            footer={
+                <Inline gap={8} justify="end">
+                    <Button onClick={() => !busy && onClose()} disabled={busy}>{t('common:cancel')}</Button>
+                    <Button
+                        variant={needConfirm ? 'danger' : 'primary'}
+                        loading={busy}
+                        disabled={isConfirmDisabled}
+                        onClick={onConfirm}
+                    >
+                        {needConfirm ? t('db:objModal.confirmExecute') : t('common:confirm')}
+                    </Button>
+                </Inline>
+            }
         >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: '10px 0' }}>
                 {msg && (
                     <Alert
-                        type={msg.includes('失败') || msg.toLowerCase().includes('fail') || msg.toLowerCase().includes('error') ? 'error' : 'success'}
-                        showIcon
-                        message={msg}
+                        variant={msg.includes('失败') || msg.toLowerCase().includes('fail') || msg.toLowerCase().includes('error') ? 'error' : 'success'}
+                        title={msg}
                     />
                 )}
 
@@ -130,7 +137,7 @@ export default function ObjModal(props: {
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                             <span style={{ fontSize: 12 }}>{t('db:objModal.uniqueIndex')}</span>
-                            <Switch checked={unique} onChange={(checked) => onUnique?.(checked)} />
+                            <Switch checked={unique} onCheckedChange={(checked) => onUnique?.(checked)} />
                         </div>
                     </>
                 )}

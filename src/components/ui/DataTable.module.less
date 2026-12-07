@@ -1,0 +1,177 @@
+@import (reference) '../../styles/variables.less';
+
+.root {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
+
+    &.flexHeight {
+        flex: 1;
+        height: 100%;
+    }
+}
+
+.tableBox {
+    position: relative;
+    border: 1px solid @border;
+    border-radius: @radius-md;
+    background: transparent;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+
+    .flexHeight & {
+        flex: 1;
+    }
+}
+
+.scroller {
+    width: 100%;
+    overflow: auto;
+    min-height: 0;
+
+    .flexHeight & {
+        flex: 1;
+    }
+}
+
+.spinBox {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+
+    .flexHeight & {
+        flex: 1;
+    }
+}
+
+.table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: @font-size;
+    color: @text;
+
+    &.fixedLayout {
+        table-layout: fixed;
+
+        .th,
+        .td {
+            overflow: hidden;
+        }
+    }
+}
+
+.th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: @bg-2-solid;
+    color: @text-dim;
+    font-weight: 600;
+    font-size: 12px;
+    padding: 8px 10px;
+    border-bottom: 1px solid @border;
+    text-align: left;
+    white-space: nowrap;
+    user-select: none;
+
+    .sm & {
+        padding: 6px 8px;
+    }
+
+    &.sortable {
+        cursor: pointer;
+
+        &:hover {
+            color: @text;
+            background: @bg-3;
+        }
+    }
+}
+
+.thInner {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+}
+
+.sortIcons {
+    display: inline-flex;
+    flex-direction: column;
+    line-height: 0;
+    color: @text-faint;
+
+    .active {
+        color: @accent;
+    }
+}
+
+.tr {
+    transition: background @transition-fast ease;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 34px;
+
+    &:hover > .td {
+        background: @bg-2;
+    }
+
+    &.selected > .td {
+        background: @accent-soft;
+    }
+}
+
+.td {
+    padding: 8px 10px;
+    border-bottom: 1px solid color-mix(in srgb, @border 65%, transparent);
+    vertical-align: middle;
+
+    .sm & {
+        padding: 6px 8px;
+    }
+
+    &.ellipsis {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+}
+
+.tr:last-child > .td {
+    border-bottom: none;
+}
+
+.expandRow > td {
+    padding: 8px 12px 12px;
+    background: @bg-2;
+    border-bottom: 1px solid @border;
+}
+
+.expandBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: @text-dim;
+    cursor: pointer;
+    padding: 0;
+
+    &:hover {
+        background: @bg-3;
+        color: @text;
+    }
+}
+
+.paginationWrap {
+    flex: none;
+    padding-top: 10px;
+}

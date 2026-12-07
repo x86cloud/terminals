@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Button, Tooltip, Dropdown, App } from 'antd'
+import { Button, Tooltip, Dropdown, toast, type DropdownItem } from '@/components/ui'
 import { FileText, Folder, Trash2, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { copyText } from '@/utils'
@@ -26,12 +26,11 @@ export default function KeyItemTree({
     onDeleteKey: (fullKey: string) => void
 }) {
     const { t: tr } = useTranslation('redis')
-    const { message } = App.useApp()
     const [nodeLimit, setNodeLimit] = useState(200)
     const visibleNodes = nodes.length > nodeLimit ? nodes.slice(0, nodeLimit) : nodes
     const handleCopy = async (keyName: string) => {
         if (await copyText(keyName)) {
-            message.success(tr('keys.copiedKey'))
+            toast.success(tr('keys.copiedKey'))
         }
     }
 
@@ -42,7 +41,7 @@ export default function KeyItemTree({
                 const isSelected = node.isLeaf && node.fullKey === selected
                 const typeStyle = node.type ? TYPE_COLOR[node.type] : null
 
-                const menuItems = node.isLeaf && node.fullKey
+                const menuItems: DropdownItem[] = node.isLeaf && node.fullKey
                     ? [
                           {
                               key: 'copy',
@@ -51,7 +50,8 @@ export default function KeyItemTree({
                               onClick: () => handleCopy(node.fullKey!),
                           },
                           {
-                              type: 'divider' as const,
+                              key: 'divider',
+                              divider: true,
                           },
                           {
                               key: 'delete',
@@ -73,7 +73,7 @@ export default function KeyItemTree({
 
                 return (
                     <React.Fragment key={node.key}>
-                        <Dropdown menu={{ items: menuItems }} trigger={['contextMenu']}>
+                        <Dropdown items={menuItems} trigger="contextMenu">
                             <div
                                 className={`${t.treeRow} ${isSelected ? t.active : ''}`}
                                 style={{ paddingLeft: `${level * 14 + 6}px` }}
@@ -121,11 +121,10 @@ export default function KeyItemTree({
                                 {!node.isLeaf && <span className={t.treeCount}>({node.count})</span>}
 
                                 {!node.isLeaf ? (
-                                    <Tooltip title={tr('keys.deleteFolderTooltip', { name: node.name, count: node.count })}>
+                                    <Tooltip content={tr('keys.deleteFolderTooltip', { name: node.name, count: node.count })}>
                                         <Button
-                                            size="small"
-                                            type="text"
-                                            danger
+                                            size="sm"
+                                            variant="danger-ghost"
                                             icon={<Trash2 size={12} />}
                                             onClick={(e) => {
                                                 e.stopPropagation()
@@ -134,11 +133,10 @@ export default function KeyItemTree({
                                         />
                                     </Tooltip>
                                 ) : (
-                                    <Tooltip title={tr('keys.deleteKeyTooltip', { key: node.fullKey })}>
+                                    <Tooltip content={tr('keys.deleteKeyTooltip', { key: node.fullKey })}>
                                         <Button
-                                            size="small"
-                                            type="text"
-                                            danger
+                                            size="sm"
+                                            variant="danger-ghost"
                                             icon={<Trash2 size={12} />}
                                             onClick={(e) => {
                                                 e.stopPropagation()
@@ -167,7 +165,7 @@ export default function KeyItemTree({
             })}
             {nodes.length > nodeLimit && (
                 <div style={{ padding: `4px 0 4px ${level * 14 + 20}px` }}>
-                    <Button size="small" type="link" onClick={() => setNodeLimit((n) => n + 200)}>
+                    <Button size="sm" variant="link" onClick={() => setNodeLimit((n) => n + 200)}>
                         {tr('keys.more', '更多')} ({nodes.length - nodeLimit})
                     </Button>
                 </div>

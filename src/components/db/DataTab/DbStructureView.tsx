@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { Button, Input, Select, Switch, Popconfirm } from 'antd'
+import { Button, Input, Select, Switch, Popconfirm } from '@/components/ui'
 import { Trash2 } from 'lucide-react'
 import { DbDialect, DbColumnMeta, AlterTablePlan } from '../types'
 import { splitDataType, isLengthSupported } from '../dialectTypes'
@@ -93,69 +93,50 @@ export default function DbStructureView({
                                     </td>
                                     <td>
                                         <Input
-                                            size="small"
-                                            variant="borderless"
+                                            size="sm"
                                             className={s.structColInput}
                                             value={col.name}
-                                            status={isRenamed ? 'warning' : undefined}
+                                            style={isRenamed ? { borderColor: '#faad14' } : undefined}
                                             placeholder={t('db:dataTab.structure.colNamePlaceholder')}
                                             onChange={(e) => onColChange(idx, { name: e.target.value })}
                                         />
                                     </td>
                                     <td>
                                         <Select
-                                            variant="borderless"
-                                            size="small"
-                                            showSearch={{
-                                                filterOption: (input: string, option?: any) => {
-                                                    if (!option) return false
-                                                    const valMatch = option.value
-                                                        ? String(option.value).toLowerCase().includes(input.toLowerCase())
-                                                        : false
-                                                    const labelMatch =
-                                                        typeof option.label === 'string'
-                                                            ? option.label.toLowerCase().includes(input.toLowerCase())
-                                                            : false
-                                                    return valMatch || labelMatch
-                                                },
-                                            }}
-                                            style={{ width: '100%' }}
+                                            size="sm"
+                                            searchable
+                                            style={{ width: '100%', ...(isBaseTypeChanged ? { borderColor: '#faad14' } : {}) }}
                                             className={s.structColInput}
                                             options={allTypeOptions}
                                             value={baseType}
-                                            status={isBaseTypeChanged ? 'warning' : undefined}
                                             placeholder={t('db:dataTab.structure.colTypePlaceholder')}
-                                            onChange={(val) => onBaseTypeChange(idx, val)}
+                                            onValueChange={(val) => onBaseTypeChange(idx, val)}
                                         />
                                     </td>
                                     <td>
                                         <Input
-                                            size="small"
-                                            variant="borderless"
+                                            size="sm"
                                             className={s.structColInput}
                                             disabled={!supportsLen}
                                             value={supportsLen ? length : ''}
-                                            status={isLengthChanged ? 'warning' : undefined}
+                                            style={isLengthChanged ? { borderColor: '#faad14' } : undefined}
                                             placeholder={supportsLen ? t('db:dataTab.structure.colLengthPlaceholder') : '-'}
                                             onChange={(e) => onLengthChange(idx, e.target.value)}
                                         />
                                     </td>
                                     <td style={{ textAlign: 'center' }}>
                                         <Switch
-                                            size="small"
+                                            size="sm"
                                             checked={col.isNullable}
-                                            checkedChildren="YES"
-                                            unCheckedChildren="NO"
-                                            onChange={(checked) => onColChange(idx, { isNullable: checked })}
+                                            onCheckedChange={(checked) => onColChange(idx, { isNullable: checked })}
                                         />
                                     </td>
                                     <td>
                                         <Input
-                                            variant="borderless"
-                                            size="small"
+                                            size="sm"
                                             className={s.structColInput}
                                             value={col.defaultVal || ''}
-                                            status={isDefChanged ? 'warning' : undefined}
+                                            style={isDefChanged ? { borderColor: '#faad14' } : undefined}
                                             placeholder={t('db:dataTab.structure.colDefaultPlaceholder')}
                                             onChange={(e) => onColChange(idx, { defaultVal: e.target.value })}
                                         />
@@ -168,12 +149,11 @@ export default function DbStructureView({
                                     </td>
                                     <td>
                                         <Input
-                                            variant="borderless"
-                                            size="small"
+                                            size="sm"
                                             className={s.structColInput}
                                             value={col.comment || ''}
                                             disabled={dialect === 'sqlite'}
-                                            status={isCommentChanged ? 'warning' : undefined}
+                                            style={isCommentChanged ? { borderColor: '#faad14' } : undefined}
                                             placeholder={dialect === 'sqlite' ? t('db:dataTab.structure.colCommentSqlite') : t('db:dataTab.structure.colCommentPlaceholder')}
                                             onChange={(e) => onColChange(idx, { comment: e.target.value })}
                                         />
@@ -186,15 +166,14 @@ export default function DbStructureView({
                                                     ? t('db:dataTab.structure.deleteColDraft')
                                                     : t('db:dataTab.structure.deleteColPermanent', { name: col.name })
                                             }
-                                            okText={t('common:delete', '删除')}
+                                            confirmText={t('common:delete', '删除')}
                                             cancelText={t('common:cancel', '取消')}
-                                            okButtonProps={{ danger: true }}
+                                            danger
                                             onConfirm={() => onDropCol(idx)}
                                         >
                                             <Button
-                                                size="small"
-                                                type="text"
-                                                danger
+                                                size="sm"
+                                                variant="danger-ghost"
                                                 icon={<Trash2 size={13} />}
                                                 title={t('db:dataTab.structure.deleteColTooltip')}
                                             />

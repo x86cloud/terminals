@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
-import { Button } from 'antd'
+import { Button } from '@/components/ui'
 import { ArrowLeft, Palette, Bot, Info } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AppSettings } from '@/types'
@@ -79,7 +79,7 @@ export default function SettingsModal({ open, settings, onClose, onSave }: Props
             {/* 左侧 Sidebar 导航区 */}
             <div className={s.navSidebar}>
                 <Button
-                    type="text"
+                    variant="ghost"
                     icon={<ArrowLeft size={16} />}
                     onClick={onClose}
                     title={t('backToMainTip')}
@@ -94,7 +94,7 @@ export default function SettingsModal({ open, settings, onClose, onSave }: Props
 
                 <div className={s.navList}>
                     <Button
-                        type={activeTab === 'appearance' ? 'primary' : 'text'}
+                        variant={activeTab === 'appearance' ? 'primary' : 'ghost'}
                         icon={<Palette size={15} />}
                         onClick={() => setActiveTab('appearance')}
                         style={{ width: '100%', justifyContent: 'flex-start', textAlign: 'left', height: 36, marginBottom: 4 }}
@@ -102,7 +102,7 @@ export default function SettingsModal({ open, settings, onClose, onSave }: Props
                         {t('tabs.appearance')}
                     </Button>
                     <Button
-                        type={activeTab === 'aiAgent' ? 'primary' : 'text'}
+                        variant={activeTab === 'aiAgent' ? 'primary' : 'ghost'}
                         icon={<Bot size={15} />}
                         onClick={() => setActiveTab('aiAgent')}
                         style={{ width: '100%', justifyContent: 'flex-start', textAlign: 'left', height: 36, marginBottom: 4 }}
@@ -110,7 +110,7 @@ export default function SettingsModal({ open, settings, onClose, onSave }: Props
                         {t('tabs.aiAgent')}
                     </Button>
                     <Button
-                        type={activeTab === 'about' ? 'primary' : 'text'}
+                        variant={activeTab === 'about' ? 'primary' : 'ghost'}
                         icon={<Info size={15} />}
                         onClick={() => setActiveTab('about')}
                         style={{ width: '100%', justifyContent: 'flex-start', textAlign: 'left', height: 36, marginBottom: 4 }}

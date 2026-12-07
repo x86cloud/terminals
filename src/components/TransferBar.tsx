@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { Button, Progress, Tag, Tooltip } from 'antd'
+import { Button, Progress, Tag, Tooltip } from '@/components/ui'
 import { Upload, Download, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API, emitEvent, subscribe } from '@/api'
@@ -128,9 +128,8 @@ export default function TransferBar({ sessionId }: Props) {
                     <span className={tb.capsuleProgress}>
                         <Progress
                             percent={runningPercent}
-                            size="small"
+                            size="sm"
                             showInfo={false}
-                            style={{ width: 36, margin: 0 }}
                         />
                         <span className={tb.percentNum}>{runningPercent}%</span>
                     </span>
@@ -157,12 +156,12 @@ export default function TransferBar({ sessionId }: Props) {
                         </div>
 
                         <div className={tb.drawerActions}>
-                            <Button size="small" type="text" onClick={handleClear}>
+                            <Button size="sm" variant="ghost" onClick={handleClear}>
                                 {t('transfers.clear', { defaultValue: '清空' })}
                             </Button>
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 icon={<X size={13} />}
                                 onClick={() => setOpen(false)}
                             />
@@ -191,8 +190,7 @@ export default function TransferBar({ sessionId }: Props) {
                                     <span className={tb.tProgress}>
                                         <Progress
                                             percent={percent}
-                                            size="small"
-                                            style={{ flex: 1, margin: 0, minWidth: 28 }}
+                                            size="sm"
                                         />
                                         <span className={tb.tSize}>
                                             {formatSize(item.transferred)} / {item.size > 0 ? formatSize(item.size) : '--'}
@@ -200,12 +198,12 @@ export default function TransferBar({ sessionId }: Props) {
                                     </span>
                                     <span className={tb.tStatus}>
                                         <Tag
-                                            color={
+                                            tone={
                                                 item.status === 'running'
-                                                    ? 'processing'
+                                                    ? 'info'
                                                     : item.status === 'done'
                                                         ? 'success'
-                                                        : 'error'
+                                                        : 'danger'
                                             }
                                         >
                                             {item.error || statusText[item.status] || item.status}
@@ -213,11 +211,10 @@ export default function TransferBar({ sessionId }: Props) {
                                     </span>
                                     <span className={tb.tAction}>
                                         {item.status === 'running' && (
-                                            <Tooltip title={t('transfers.cancelTip', { defaultValue: '取消传输' })}>
+                                            <Tooltip content={t('transfers.cancelTip', { defaultValue: '取消传输' })}>
                                                 <Button
-                                                    size="small"
-                                                    type="text"
-                                                    danger
+                                                    size="sm"
+                                                    variant="danger-ghost"
                                                     icon={<X size={13} />}
                                                     onClick={() => handleCancel(item.id)}
                                                 />

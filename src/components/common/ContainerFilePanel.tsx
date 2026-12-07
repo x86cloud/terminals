@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { App, Button, Input, Spin, Tooltip } from 'antd'
+import { Button, Input, Spin, Tooltip, toast as message } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import {
     ChevronUp,
@@ -84,7 +84,6 @@ function createContainerFileOps(target: ContainerExecTarget) {
 
 export default function ContainerFilePanel({ open, target }: Props) {
     const { t } = useTranslation(['file', 'common'])
-    const { message } = App.useApp()
 
     const [path, setPath] = useState('/')
     const [pathInput, setPathInput] = useState('/')
@@ -375,25 +374,25 @@ export default function ContainerFilePanel({ open, target }: Props) {
                     <span>{t('common:containerFiles', '容器文件')}</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                    <Tooltip title={t('file:newFile', '新建文件')}>
-                        <Button size="small" type="text" icon={<FilePlus size={13} />} onClick={handleCreateFile} />
+                    <Tooltip content={t('file:newFile', '新建文件')}>
+                        <Button size="sm" variant="ghost" icon={<FilePlus size={13} />} onClick={handleCreateFile} />
                     </Tooltip>
-                    <Tooltip title={t('file:newFolder', '新建文件夹')}>
-                        <Button size="small" type="text" icon={<FolderPlus size={13} />} onClick={handleCreateFolder} />
+                    <Tooltip content={t('file:newFolder', '新建文件夹')}>
+                        <Button size="sm" variant="ghost" icon={<FolderPlus size={13} />} onClick={handleCreateFolder} />
                     </Tooltip>
-                    <Tooltip title={t('common:upload', '上传文件')}>
+                    <Tooltip content={t('common:upload', '上传文件')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             loading={busy}
                             icon={<Upload size={13} />}
                             onClick={() => void handleUploadPicker()}
                         />
                     </Tooltip>
-                    <Tooltip title={showHidden ? t('file:hideHidden', '隐藏点文件') : t('file:showHidden', '显示隐藏文件')}>
+                    <Tooltip content={showHidden ? t('file:hideHidden', '隐藏点文件') : t('file:showHidden', '显示隐藏文件')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={showHidden ? <Eye size={13} /> : <EyeOff size={13} />}
                             onClick={() => setShowHidden((v) => !v)}
                         />
@@ -402,27 +401,27 @@ export default function ContainerFilePanel({ open, target }: Props) {
             </div>
 
             <div className={s.toolbar}>
-                <Tooltip title={t('file:parentDir', '上级目录')}>
+                <Tooltip content={t('file:parentDir', '上级目录')}>
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<ChevronUp size={13} />}
                         disabled={path === '/'}
                         onClick={() => void loadDir(parentRemote(path))}
                     />
                 </Tooltip>
-                <Tooltip title={t('file:rootDir', '根目录')}>
-                    <Button size="small" icon={<Home size={13} />} onClick={() => void loadDir('/')} />
+                <Tooltip content={t('file:rootDir', '根目录')}>
+                    <Button size="sm" icon={<Home size={13} />} onClick={() => void loadDir('/')} />
                 </Tooltip>
                 <Input
-                    size="small"
+                    size="sm"
                     value={pathInput}
-                    onChange={(e) => setPathInput(e.target.value)}
+                    onValueChange={setPathInput}
                     onPressEnter={() => void loadDir(pathInput || '/')}
                     style={{ flex: 1, fontFamily: 'var(--font-mono)', fontSize: 12 }}
                 />
-                <Tooltip title={t('common:refresh', '刷新')}>
+                <Tooltip content={t('common:refresh', '刷新')}>
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<RotateCw size={12} />}
                         loading={loading}
                         onClick={() => void loadDir(path)}
@@ -432,17 +431,17 @@ export default function ContainerFilePanel({ open, target }: Props) {
 
             <div className={s.searchRow}>
                 <Input
-                    size="small"
+                    size="sm"
                     allowClear
                     prefix={<Search size={12} style={{ color: 'var(--text-faint)' }} />}
                     placeholder={t('common:filterPlaceholder', '过滤文件名...')}
                     value={filter}
-                    onChange={(e) => setFilter(e.target.value)}
+                    onValueChange={setFilter}
                 />
             </div>
 
             <div className={s.listWrap}>
-                <Spin spinning={loading} size="small">
+                <Spin spinning={loading} size="sm">
                     {visibleEntries.length === 0 ? (
                         <div className={s.emptyState}>
                             <Folder size={28} style={{ opacity: 0.4 }} />
@@ -482,7 +481,7 @@ export default function ContainerFilePanel({ open, target }: Props) {
                                     <div className={s.rowActions} onClick={(e) => e.stopPropagation()}>
                                         {!entry.isDir && (
                                             <>
-                                                <Tooltip title={t('common:edit', '编辑')}>
+                                                <Tooltip content={t('common:edit', '编辑')}>
                                                     <button
                                                         type="button"
                                                         className={s.iconBtn}
@@ -491,7 +490,7 @@ export default function ContainerFilePanel({ open, target }: Props) {
                                                         <FileText size={12} />
                                                     </button>
                                                 </Tooltip>
-                                                <Tooltip title={t('common:download', '下载')}>
+                                                <Tooltip content={t('common:download', '下载')}>
                                                     <button
                                                         type="button"
                                                         className={s.iconBtn}
@@ -502,7 +501,7 @@ export default function ContainerFilePanel({ open, target }: Props) {
                                                 </Tooltip>
                                             </>
                                         )}
-                                        <Tooltip title={t('common:delete', '删除')}>
+                                        <Tooltip content={t('common:delete', '删除')}>
                                             <button
                                                 type="button"
                                                 className={`${s.iconBtn} ${s.danger}`}

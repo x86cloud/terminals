@@ -1,5 +1,5 @@
 import React from 'react'
-import { Input, Select } from 'antd'
+import { Input, Select } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { ServerConfig, ServerGroup } from '@/types'
 
@@ -27,7 +27,7 @@ export const BasicFields: React.FC<Props> = ({ form, update, groups }) => {
                 <Select
                     style={{ width: '100%' }}
                     value={form.groupId || ''}
-                    onChange={(val) => update({ groupId: val })}
+                    onValueChange={(val) => update({ groupId: val })}
                     options={[
                         { label: t('noGroup'), value: '' },
                         ...groups.map((g) => ({ label: g.name, value: g.id })),

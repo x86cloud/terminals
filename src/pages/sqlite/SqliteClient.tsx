@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Space, Tooltip, Input, Dropdown, MenuProps, App } from 'antd'
+import { createPortal } from 'react-dom'
+import { Button, Inline, Tooltip, Input, type DropdownItem, toast } from '@/components/ui'
+import dropdownStyles from '@/components/ui/Dropdown.module.less'
 import { useTranslation } from 'react-i18next'
 import { Database, Plus, Table, RotateCw, Trash2, Eraser, Code, X } from 'lucide-react'
 import TabBar, { TabItem } from '@/components/common/TabBar'
@@ -38,7 +40,7 @@ function quoteIdent(s: string): string {
 
 export default function SqliteClient({ session, active = true, onClose }: Props) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
+    const ctxMenuRef = useRef<HTMLDivElement | null>(null)
     const [tables, setTables] = useState<SqliteTableInfo[]>([])
     const [filterText, setFilterText] = useState('')
     const [busy, setBusy] = useState(false)
@@ -83,6 +85,23 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
     }, [id, dbTitle])
 
     useEffect(() => {
+        if (!ctxMenu?.open) return
+        const onDocDown = (e: MouseEvent) => {
+            if (ctxMenuRef.current?.contains(e.target as Node)) return
+            setCtxMenu(null)
+        }
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setCtxMenu(null)
+        }
+        document.addEventListener('mousedown', onDocDown)
+        window.addEventListener('keydown', onKey)
+        return () => {
+            document.removeEventListener('mousedown', onDocDown)
+            window.removeEventListener('keydown', onKey)
+        }
+    }, [ctxMenu?.open])
+
+    useEffect(() => {
         return () => {
             if (createTimerRef.current) clearTimeout(createTimerRef.current)
         }
@@ -114,11 +133,11 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
             const list = await API.sqliteTables(id)
             setTables(list)
         } catch (e) {
-            message.error(t('sqlite.loadTableFailed', { error: errorMessage(e) }))
+            toast.error(t('sqlite.loadTableFailed', { error: errorMessage(e) }))
         } finally {
             setBusy(false)
         }
-    }, [id, t, message])
+    }, [id, t])
 
     const loadInfo = useCallback(async () => {
         try {
@@ -136,11 +155,11 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
 
     const copyPath = () => {
         if (!info.path) {
-            message.warning(t('sqlite.noFilePath'))
+            toast.warning(t('sqlite.noFilePath'))
             return
         }
         void copyText(info.path).then((ok) => {
-            if (ok) message.success(t('sqlite.filePathCopied'))
+            if (ok) toast.success(t('sqlite.filePathCopied'))
         })
     }
 
@@ -234,16 +253,16 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
                     try {
                         const sql = table.type === 'view' ? `DROP VIEW ${quoteIdent(table.name)}` : `DROP TABLE ${quoteIdent(table.name)}`
                         await API.sqliteRun(id, sql)
-                        message.success(t('sqlite.dropSuccess', { name: table.name }))
+                        toast.success(t('sqlite.dropSuccess', { name: table.name }))
                         handleCloseTab(`tbl_${table.name}`)
                         await loadTables()
                     } catch (e) {
-                        message.error(t('sqlite.dropFail', { error: errorMessage(e) }))
+                        toast.error(t('sqlite.dropFail', { error: errorMessage(e) }))
                     }
                 },
             })
         },
-        [id, t, message, handleCloseTab, loadTables]
+        [id, t, handleCloseTab, loadTables]
     )
 
     const handleTruncateTable = useCallback(
@@ -257,15 +276,15 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
                     setConfirmState(emptyConfirm)
                     try {
                         await API.sqliteRun(id, `DELETE FROM ${quoteIdent(table.name)}`)
-                        message.success(t('sqlite.truncateSuccess', { name: table.name }))
+                        toast.success(t('sqlite.truncateSuccess', { name: table.name }))
                         await loadTables()
                     } catch (e) {
-                        message.error(t('sqlite.truncateFail', { error: errorMessage(e) }))
+                        toast.error(t('sqlite.truncateFail', { error: errorMessage(e) }))
                     }
                 },
             })
         },
-        [id, t, message, loadTables]
+        [id, t, loadTables]
     )
 
     const fmtSize = (n: number) => {
@@ -291,7 +310,7 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
         return curr?.type === 'data' ? curr.table : null
     }, [tabs, activeTabKey])
 
-    const ctxMenuItems: MenuProps['items'] = useMemo(() => {
+    const ctxMenuItems: DropdownItem[] = useMemo(() => {
         if (!ctxMenu) return []
         const tbl = ctxMenu.tbl
         return [
@@ -302,7 +321,7 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
                 icon: <Code size={12} />,
                 onClick: () => openSqlEditor(`SELECT * FROM ${quoteIdent(tbl.name)} LIMIT 50;`),
             },
-            { type: 'divider' },
+            { key: 'div-1', divider: true },
             {
                 key: 'truncate',
                 label: t('sqlite.truncate'),
@@ -342,23 +361,23 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
 
             <aside className={sq.sqliteSide}>
                 <div className={sq.sqliteHead}>
-                    <Tooltip title={info.path ? info.path : 'unkown'}>
+                    <Tooltip content={info.path ? info.path : 'unkown'}>
                         <div className={sq.sqliteTitleWrap} onClick={copyPath}>
                             <Database size={15} style={{ color: '#faad14', flexShrink: 0 }} />
                             <span className={sq.sqliteTitle}>{session.title || 'SQLite'}</span>
                         </div>
                     </Tooltip>
-                    <Space size={2} style={{ marginLeft: 'auto' }}>
-                        <Tooltip title={t('sqlite.newTable')}>
-                            <Button size="small" type="text" icon={<Plus size={12} />} onClick={handleOpenCreateModal} />
+                    <Inline gap={2} style={{ marginLeft: 'auto' }}>
+                        <Tooltip content={t('sqlite.newTable')}>
+                            <Button size="sm" variant="ghost" icon={<Plus size={12} />} onClick={handleOpenCreateModal} />
                         </Tooltip>
-                        <Tooltip title={t('sqlite.sqlEditor')}>
-                            <Button size="small" type="text" icon={<Code size={12} />} onClick={() => openSqlEditor()} />
+                        <Tooltip content={t('sqlite.sqlEditor')}>
+                            <Button size="sm" variant="ghost" icon={<Code size={12} />} onClick={() => openSqlEditor()} />
                         </Tooltip>
-                        <Tooltip title={t('sqlite.reload')}>
+                        <Tooltip content={t('sqlite.reload')}>
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 icon={<RotateCw size={12} />}
                                 loading={busy}
                                 onClick={() => {
@@ -368,11 +387,11 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
                             />
                         </Tooltip>
                         {onClose && (
-                            <Tooltip title={t('sqlite.closeSession')}>
-                                <Button size="small" type="text" icon={<X size={12} />} onClick={onClose} />
+                            <Tooltip content={t('sqlite.closeSession')}>
+                                <Button size="sm" variant="ghost" icon={<X size={12} />} onClick={onClose} />
                             </Tooltip>
                         )}
-                    </Space>
+                    </Inline>
                 </div>
 
                 <div className={sq.sqliteStatus}>
@@ -382,7 +401,7 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
 
                 <div style={{ padding: '6px 8px 4px' }}>
                     <Input
-                        size="small"
+                        size="sm"
                         placeholder={t('sqlite.filterPlaceholder')}
                         value={filterText}
                         onChange={(e) => setFilterText(e.target.value)}
@@ -463,11 +482,41 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
                 </div>
             </main>
 
-            {ctxMenu && (
-                <Dropdown menu={{ items: ctxMenuItems }} open={ctxMenu.open} onOpenChange={(v) => !v && setCtxMenu(null)}>
-                    <span style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y, width: 1, height: 1, pointerEvents: 'none' }} />
-                </Dropdown>
-            )}
+            {ctxMenu?.open &&
+                typeof document !== 'undefined' &&
+                createPortal(
+                    <div
+                        ref={ctxMenuRef}
+                        role="menu"
+                        className={dropdownStyles.menu}
+                        style={{
+                            top: Math.min(ctxMenu.y, window.innerHeight - 200),
+                            left: Math.min(ctxMenu.x, window.innerWidth - 200),
+                        }}
+                    >
+                        {ctxMenuItems.map((item) =>
+                            item.divider ? (
+                                <div key={item.key} className={dropdownStyles.divider} />
+                            ) : (
+                                <button
+                                    key={item.key}
+                                    type="button"
+                                    role="menuitem"
+                                    disabled={item.disabled}
+                                    className={`${dropdownStyles.item} ${item.danger ? dropdownStyles.danger : ''}`}
+                                    onClick={() => {
+                                        setCtxMenu(null)
+                                        item.onClick?.()
+                                    }}
+                                >
+                                    {item.icon && <span className={dropdownStyles.itemIcon}>{item.icon}</span>}
+                                    <span>{item.label}</span>
+                                </button>
+                            ),
+                        )}
+                    </div>,
+                    document.body,
+                )}
         </div>
     )
 }

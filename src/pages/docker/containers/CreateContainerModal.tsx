@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Button, Input, Modal as AntdModal, Select, Space, Switch, App } from 'antd'
+import { Button, Input, Modal, Select, Stack, Switch, toast } from '@/components/ui'
 import { Plus, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
@@ -44,7 +44,6 @@ export default function CreateContainerModal({
     onCreated,
 }: Props) {
     const { t } = useTranslation(['docker', 'common'])
-    const { message } = App.useApp()
 
     const [creating, setCreating] = useState(false)
     const [createImage, setCreateImage] = useState('')
@@ -81,7 +80,7 @@ export default function CreateContainerModal({
 
     const handleCreateSubmit = async () => {
         if (!createImage.trim()) {
-            message.warning(t('containers.reqImage', '请输入镜像名称'))
+            toast.warning(t('containers.reqImage', '请输入镜像名称'))
             return
         }
         setCreating(true)
@@ -112,9 +111,9 @@ export default function CreateContainerModal({
             if (startAfterCreate && newId) {
                 try {
                     await API.dockerControlContainer(serverId, newId, 'start')
-                    message.success(t('containers.createAndStarted', { defaultValue: '容器创建并启动成功' }))
+                    toast.success(t('containers.createAndStarted', { defaultValue: '容器创建并启动成功' }))
                 } catch (startErr: any) {
-                    message.warning(
+                    toast.warning(
                         t('containers.createdStartFail', {
                             defaultValue: '容器已创建，但启动失败: {{error}}',
                             error: startErr?.message || String(startErr),
@@ -122,12 +121,12 @@ export default function CreateContainerModal({
                     )
                 }
             } else {
-                message.success(t('containers.createSuccess', { defaultValue: '容器创建成功' }))
+                toast.success(t('containers.createSuccess', { defaultValue: '容器创建成功' }))
             }
             onClose()
             await onCreated()
         } catch (err: any) {
-            message.error(
+            toast.error(
                 t('containers.createFail', {
                     defaultValue: '创建容器失败: {{error}}',
                     error: err.message || String(err),
@@ -139,18 +138,24 @@ export default function CreateContainerModal({
     }
 
     return (
-        <AntdModal
+        <Modal
             title={t('containers.createModalTitle', { defaultValue: '创建并配置新容器' })}
             open={open}
-            onCancel={() => !creating && onClose()}
-            onOk={() => void handleCreateSubmit()}
-            confirmLoading={creating}
-            okText={t('containers.createBtn', { defaultValue: '创建容器' })}
-            cancelText={t('containers.cancelBtn', { defaultValue: '取消' })}
+            onOpenChange={(v) => {
+                if (!v && !creating) onClose()
+            }}
+            footer={[
+                <Button key="cancel" onClick={onClose} disabled={creating}>
+                    {t('containers.cancelBtn', { defaultValue: '取消' })}
+                </Button>,
+                <Button key="create" variant="primary" loading={creating} onClick={() => void handleCreateSubmit()}>
+                    {t('containers.createBtn', { defaultValue: '创建容器' })}
+                </Button>,
+            ]}
             width={620}
             centered
         >
-            <Space orientation="vertical" size={12} style={{ width: '100%', padding: '8px 0' }}>
+            <Stack gap={12} style={{ width: '100%', padding: '8px 0' }}>
                 <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 10 }}>
                     <div>
                         <div style={{ fontSize: 13, marginBottom: 4, fontWeight: 500 }}>
@@ -184,8 +189,8 @@ export default function CreateContainerModal({
                             {t('containers.portsLabel', { defaultValue: '端口映射 (宿主端口:容器端口)' })}
                         </span>
                         <Button
-                            size="small"
-                            type="dashed"
+                            size="sm"
+                            style={{ borderStyle: 'dashed' }}
                             icon={<Plus size={12} />}
                             onClick={() =>
                                 setCreatePorts((prev) => [
@@ -200,7 +205,7 @@ export default function CreateContainerModal({
                     {createPorts.map((row) => (
                         <div key={row.id} className={s.kvRow}>
                             <Input
-                                size="small"
+                                size="sm"
                                 placeholder={t('containers.hostPortPh', { defaultValue: '宿主端口 (如 8080)' })}
                                 value={row.host}
                                 onChange={(e) =>
@@ -211,7 +216,7 @@ export default function CreateContainerModal({
                             />
                             <span style={{ color: 'var(--text-faint)' }}>:</span>
                             <Input
-                                size="small"
+                                size="sm"
                                 placeholder={t('containers.containerPortPh', { defaultValue: '容器端口 (如 80)' })}
                                 value={row.container}
                                 onChange={(e) =>
@@ -221,10 +226,10 @@ export default function CreateContainerModal({
                                 }
                             />
                             <Select
-                                size="small"
+                                size="sm"
                                 value={row.proto}
                                 style={{ width: 80 }}
-                                onChange={(val) =>
+                                onValueChange={(val) =>
                                     setCreatePorts((prev) =>
                                         prev.map((r) => (r.id === row.id ? { ...r, proto: val } : r))
                                     )
@@ -235,8 +240,8 @@ export default function CreateContainerModal({
                                 ]}
                             />
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 icon={<X size={13} />}
                                 disabled={createPorts.length <= 1}
                                 onClick={() => setCreatePorts((prev) => prev.filter((r) => r.id !== row.id))}
@@ -252,8 +257,8 @@ export default function CreateContainerModal({
                             {t('containers.volumesLabel', { defaultValue: '数据卷映射 (宿主路径:容器路径)' })}
                         </span>
                         <Button
-                            size="small"
-                            type="dashed"
+                            size="sm"
+                            style={{ borderStyle: 'dashed' }}
                             icon={<Plus size={12} />}
                             onClick={() =>
                                 setCreateVolumes((prev) => [
@@ -268,7 +273,7 @@ export default function CreateContainerModal({
                     {createVolumes.map((row) => (
                         <div key={row.id} className={s.kvRow}>
                             <Input
-                                size="small"
+                                size="sm"
                                 placeholder={t('containers.hostVolPh', { defaultValue: '宿主机路径或卷名' })}
                                 value={row.host}
                                 onChange={(e) =>
@@ -279,7 +284,7 @@ export default function CreateContainerModal({
                             />
                             <span style={{ color: 'var(--text-faint)' }}>:</span>
                             <Input
-                                size="small"
+                                size="sm"
                                 placeholder={t('containers.containerVolPh', { defaultValue: '容器内挂载路径' })}
                                 value={row.container}
                                 onChange={(e) =>
@@ -289,8 +294,8 @@ export default function CreateContainerModal({
                                 }
                             />
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 icon={<X size={13} />}
                                 disabled={createVolumes.length <= 1}
                                 onClick={() => setCreateVolumes((prev) => prev.filter((r) => r.id !== row.id))}
@@ -306,8 +311,8 @@ export default function CreateContainerModal({
                             {t('containers.envLabel', { defaultValue: '环境变量 (KEY = VALUE)' })}
                         </span>
                         <Button
-                            size="small"
-                            type="dashed"
+                            size="sm"
+                            style={{ borderStyle: 'dashed' }}
                             icon={<Plus size={12} />}
                             onClick={() =>
                                 setCreateEnv((prev) => [...prev, { id: makeRowId('env'), key: '', value: '' }])
@@ -319,7 +324,7 @@ export default function CreateContainerModal({
                     {createEnv.map((row) => (
                         <div key={row.id} className={s.kvRow}>
                             <Input
-                                size="small"
+                                size="sm"
                                 placeholder="KEY"
                                 value={row.key}
                                 onChange={(e) =>
@@ -330,7 +335,7 @@ export default function CreateContainerModal({
                             />
                             <span style={{ color: 'var(--text-faint)' }}>=</span>
                             <Input
-                                size="small"
+                                size="sm"
                                 placeholder="VALUE"
                                 value={row.value}
                                 onChange={(e) =>
@@ -340,8 +345,8 @@ export default function CreateContainerModal({
                                 }
                             />
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 icon={<X size={13} />}
                                 disabled={createEnv.length <= 1}
                                 onClick={() => setCreateEnv((prev) => prev.filter((r) => r.id !== row.id))}
@@ -358,7 +363,7 @@ export default function CreateContainerModal({
                         <Select
                             style={{ width: '100%' }}
                             value={createRestartPolicy}
-                            onChange={setCreateRestartPolicy}
+                            onValueChange={setCreateRestartPolicy}
                             options={[
                                 { label: 'unless-stopped', value: 'unless-stopped' },
                                 { label: 'always', value: 'always' },
@@ -371,16 +376,16 @@ export default function CreateContainerModal({
                         <div style={{ fontSize: 13, marginBottom: 4, fontWeight: 500 }}>
                             {t('containers.autoRemoveLabel', { defaultValue: '退出自动清理 (--rm)' })}
                         </div>
-                        <Switch checked={createAutoRemove} onChange={setCreateAutoRemove} />
+                        <Switch checked={createAutoRemove} onCheckedChange={setCreateAutoRemove} />
                     </div>
                     <div>
                         <div style={{ fontSize: 13, marginBottom: 4, fontWeight: 500 }}>
                             {t('containers.startAfterCreate', { defaultValue: '创建后立即启动' })}
                         </div>
-                        <Switch checked={startAfterCreate} onChange={setStartAfterCreate} />
+                        <Switch checked={startAfterCreate} onCheckedChange={setStartAfterCreate} />
                     </div>
                 </div>
-            </Space>
-        </AntdModal>
+            </Stack>
+        </Modal>
     )
 }

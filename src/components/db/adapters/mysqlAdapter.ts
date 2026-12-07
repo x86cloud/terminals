@@ -1,5 +1,5 @@
 import React from 'react'
-import { Tag } from 'antd'
+import { Tag } from '@/components/ui'
 import { API } from '@/api'
 import i18n from '@/i18n'
 import { buildMysqlWhereClause } from '@/components/ColumnFilterPopover'
@@ -44,7 +44,7 @@ function renderMysqlPlanNode(node: any): any {
                 { style: { display: 'inline-flex', alignItems: 'center', gap: 8, padding: '2px 0' } },
                 React.createElement(
                     Tag,
-                    { color: 'geekblue', style: { fontWeight: 700, marginInlineEnd: 0 } },
+                    { tone: 'blue', style: { fontWeight: 700, marginInlineEnd: 0 } },
                     `Query Block #${qb.select_id || 1}`
                 ),
                 React.createElement('span', { style: { color: 'var(--text-secondary)', fontSize: 12 } }, costInfo)
@@ -60,16 +60,16 @@ function renderMysqlPlanNode(node: any): any {
             title: React.createElement(
                 'div',
                 { style: { display: 'inline-flex', alignItems: 'center', gap: 8, padding: '2px 0' } },
-                React.createElement(Tag, { color: 'blue', style: { fontWeight: 600, marginInlineEnd: 0 } }, `Table: ${t.table_name}`),
+                React.createElement(Tag, { tone: 'blue', style: { fontWeight: 600, marginInlineEnd: 0 } }, `Table: ${t.table_name}`),
                 React.createElement(
                     Tag,
                     {
-                        color: t.access_type === 'ALL' ? 'red' : t.access_type === 'index' ? 'orange' : 'green',
+                        tone: t.access_type === 'ALL' ? 'red' : t.access_type === 'index' ? 'orange' : 'green',
                         style: { marginInlineEnd: 0 },
                     },
                     t.access_type || 'Scan'
                 ),
-                t.key ? React.createElement(Tag, { color: 'purple', style: { marginInlineEnd: 0 } }, `Key: ${t.key}`) : null,
+                t.key ? React.createElement(Tag, { tone: 'purple', style: { marginInlineEnd: 0 } }, `Key: ${t.key}`) : null,
                 React.createElement(
                     'span',
                     { style: { color: 'var(--text-secondary)', fontSize: 12 } },

@@ -1,5 +1,6 @@
+import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button } from 'antd'
+import { Button } from '@/components/ui'
 import { Plus, Link as LinkIcon, BarChart2, Bot } from 'lucide-react'
 import AppLogo from '@/components/AppLogo'
 import SessionPaneRenderer from '@/components/app/SessionPaneRenderer'
@@ -61,6 +62,16 @@ export default function Stage({
 
     const activeSshId = activeTarget?.kind === 'ssh' ? activeTarget.id : null
 
+    const handleRedisDbChange = useCallback(
+        (id: string, db: number, dbSize: number) => updateSession('redis', id, { db, dbSize }),
+        [updateSession],
+    )
+    const handleDbSelect = useCallback(
+        (dbKind: 'mysql' | 'postgres' | 'mongo', id: string, database: string) =>
+            updateSession(dbKind, id, { database }),
+        [updateSession],
+    )
+
     return (
         <div className={a.stage}>
             {!activeTarget && (
@@ -75,7 +86,7 @@ export default function Stage({
                         </p>
                         <div className={a.welcomeActions}>
                             <Button
-                                type="primary"
+                                variant="primary"
                                 icon={<Plus size={15} />}
                                 onClick={() => onNewServer()}
                             >
@@ -131,12 +142,8 @@ export default function Stage({
                                     session={s}
                                     active={isActive}
                                     onClose={() => void closeSession(kind, s.id)}
-                                    onRedisDbChange={(id, db, dbSize) =>
-                                        updateSession('redis', id, { db, dbSize })
-                                    }
-                                    onDbSelect={(dbKind, id, database) =>
-                                        updateSession(dbKind, id, { database })
-                                    }
+                                    onRedisDbChange={handleRedisDbChange}
+                                    onDbSelect={handleDbSelect}
                                 />
                             </div>
                         )

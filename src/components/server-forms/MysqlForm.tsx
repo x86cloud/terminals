@@ -1,5 +1,5 @@
 import React from 'react'
-import { Input, InputNumber, Space, Switch, Collapse, Select } from 'antd'
+import { Input, PasswordInput, InputNumber, Stack, Inline, Switch, Collapse, Select } from '@/components/ui'
 import { ShieldCheck, Workflow, Zap } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { BasicFields } from './BasicFields'
@@ -15,7 +15,7 @@ export const MysqlForm: React.FC<ServerFormProps> = ({
     const { t } = useTranslation(['server', 'common'])
 
     return (
-        <Space orientation="vertical" size={14} style={{ width: '100%' }}>
+        <Stack gap={14} style={{ width: '100%' }}>
             <BasicFields form={form} update={update} groups={groups} />
 
             {/* Host + Port */}
@@ -35,7 +35,7 @@ export const MysqlForm: React.FC<ServerFormProps> = ({
                         max={65535}
                         style={{ width: '100%' }}
                         value={form.port}
-                        onChange={(val) => update({ port: val || 3306 })}
+                        onValueChange={(val) => update({ port: val || 3306 })}
                     />
                 </div>
             </div>
@@ -52,7 +52,7 @@ export const MysqlForm: React.FC<ServerFormProps> = ({
                 </div>
                 <div>
                     <div style={{ fontSize: 13, marginBottom: 4, fontWeight: 500 }}>{t('server:password')}</div>
-                    <Input.Password
+                    <PasswordInput
                         placeholder={t('server:passwordPlaceholder')}
                         value={form.password || ''}
                         onChange={(e) => update({ password: e.target.value })}
@@ -82,22 +82,21 @@ export const MysqlForm: React.FC<ServerFormProps> = ({
 
             {/* 高级折叠面板 */}
             <Collapse
-                ghost
-                size="small"
+                bordered={false}
                 items={[
                     {
                         key: 'ssh',
                         label: (
-                            <Space size={6}>
+                            <Inline gap={6}>
                                 <Workflow size={13} color={form.mysqlSSHEnabled ? 'var(--accent)' : undefined} />
                                 <span style={{ fontSize: 13, fontWeight: form.mysqlSSHEnabled ? 600 : 400 }}>
                                     {t('server:mysql.tunnel')}
                                 </span>
                                 {form.mysqlSSHEnabled && <span style={{ fontSize: 11, color: 'var(--accent)', marginLeft: 4 }}>[{t('server:enabled')}]</span>}
-                            </Space>
+                            </Inline>
                         ),
                         children: (
-                            <Space orientation="vertical" size={10} style={{ width: '100%' }}>
+                            <Stack gap={10} style={{ width: '100%' }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                     <div>
                                         <div style={{ fontSize: 13, fontWeight: 500 }}>{t('server:mysql.tunnel')}</div>
@@ -105,7 +104,7 @@ export const MysqlForm: React.FC<ServerFormProps> = ({
                                     </div>
                                     <Switch
                                         checked={!!form.mysqlSSHEnabled}
-                                        onChange={(checked) => update({ mysqlSSHEnabled: checked })}
+                                        onCheckedChange={(checked) => update({ mysqlSSHEnabled: checked })}
                                     />
                                 </div>
 
@@ -126,19 +125,19 @@ export const MysqlForm: React.FC<ServerFormProps> = ({
                                         }}
                                     />
                                 )}
-                            </Space>
+                            </Stack>
                         ),
                     },
                     {
                         key: 'ssl',
                         label: (
-                            <Space size={6}>
+                            <Inline gap={6}>
                                 <ShieldCheck size={13} color={form.mysqlTLS ? 'var(--accent)' : undefined} />
                                 <span style={{ fontSize: 13, fontWeight: form.mysqlTLS ? 600 : 400 }}>
                                     {t('server:mysql.security')}
                                 </span>
                                 {form.mysqlTLS && <span style={{ fontSize: 11, color: 'var(--accent)', marginLeft: 4 }}>[{form.mysqlTLS}]</span>}
-                            </Space>
+                            </Inline>
                         ),
                         children: (
                             <div>
@@ -146,7 +145,7 @@ export const MysqlForm: React.FC<ServerFormProps> = ({
                                 <Select
                                     style={{ width: '100%' }}
                                     value={form.mysqlTLS || ''}
-                                    onChange={(val) => update({ mysqlTLS: val, mysqlSSLEnabled: !!val })}
+                                    onValueChange={(val) => update({ mysqlTLS: val, mysqlSSLEnabled: !!val })}
                                     options={[
                                         { label: t('server:mysql.sslDisable'), value: '' },
                                         { label: 'Preferred (TLS)', value: 'preferred' },
@@ -160,10 +159,10 @@ export const MysqlForm: React.FC<ServerFormProps> = ({
                     {
                         key: 'pool',
                         label: (
-                            <Space size={6}>
+                            <Inline gap={6}>
                                 <Zap size={13} />
                                 <span style={{ fontSize: 13 }}>{t('server:mysql.connectionPool')}</span>
-                            </Space>
+                            </Inline>
                         ),
                         children: (
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
@@ -174,7 +173,7 @@ export const MysqlForm: React.FC<ServerFormProps> = ({
                                         max={500}
                                         style={{ width: '100%' }}
                                         value={form.mysqlMaxOpenConns ?? 10}
-                                        onChange={(v) => update({ mysqlMaxOpenConns: v ?? 10 })}
+                                        onValueChange={(v) => update({ mysqlMaxOpenConns: v ?? 10 })}
                                     />
                                 </div>
                                 <div>
@@ -184,7 +183,7 @@ export const MysqlForm: React.FC<ServerFormProps> = ({
                                         max={100}
                                         style={{ width: '100%' }}
                                         value={form.mysqlMaxIdleConns ?? 5}
-                                        onChange={(v) => update({ mysqlMaxIdleConns: v ?? 5 })}
+                                        onValueChange={(v) => update({ mysqlMaxIdleConns: v ?? 5 })}
                                     />
                                 </div>
                                 <div>
@@ -194,8 +193,8 @@ export const MysqlForm: React.FC<ServerFormProps> = ({
                                         max={86400}
                                         style={{ width: '100%' }}
                                         value={form.mysqlConnMaxLifetime ?? 3600}
-                                        addonAfter={t('server:second')}
-                                        onChange={(v) => update({ mysqlConnMaxLifetime: v ?? 3600 })}
+                                        suffix={t('server:second')}
+                                        onValueChange={(v) => update({ mysqlConnMaxLifetime: v ?? 3600 })}
                                     />
                                 </div>
                             </div>
@@ -203,6 +202,6 @@ export const MysqlForm: React.FC<ServerFormProps> = ({
                     },
                 ]}
             />
-        </Space>
+        </Stack>
     )
 }

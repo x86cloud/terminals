@@ -4,11 +4,11 @@ import {
     Select,
     Button,
     Checkbox,
-    Space,
+    Inline,
     Tag,
     Tooltip,
     Segmented,
-} from 'antd'
+} from '@/components/ui'
 import {
     Radio,
     Send,
@@ -337,7 +337,7 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                     </div>
 
                     <div className={m.connMeta}>
-                        <Tag color="purple" style={{ margin: 0, fontSize: 11, fontFamily: 'var(--font-mono)' }} title="Client ID">
+                        <Tag tone="purple" style={{ margin: 0, fontSize: 11, fontFamily: 'var(--font-mono)' }} title="Client ID">
                             @{session.clientId || 'auto'}
                         </Tag>
                         <span style={{ fontSize: 11 }}>QoS 0/1/2</span>
@@ -355,8 +355,9 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                             </Tag>
                         </div>
                         <Button
-                            size="small"
-                            type={showAddSub ? 'primary' : 'dashed'}
+                            size="sm"
+                            variant={showAddSub ? 'primary' : 'secondary'}
+                            style={showAddSub ? undefined : { borderStyle: 'dashed' }}
                             icon={showAddSub ? <ChevronUp size={12} /> : <Plus size={12} />}
                             onClick={() => setShowAddSub(!showAddSub)}
                             title={t('mqtt.client.addSubTitle')}
@@ -369,19 +370,19 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                     {showAddSub && (
                         <div className={m.subAddInline}>
                             <Input
-                                size="small"
+                                size="sm"
                                 placeholder={t('mqtt.client.subPlaceholder')}
                                 value={subTopic}
-                                onChange={(e) => setSubTopic(e.target.value)}
+                                onValueChange={setSubTopic}
                                 onPressEnter={doSubscribe}
                                 autoFocus
                             />
                             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                                 <Select
-                                    size="small"
+                                    size="sm"
                                     style={{ flex: 1 }}
                                     value={subQos}
-                                    onChange={setSubQos}
+                                    onValueChange={setSubQos}
                                     options={[
                                         { value: 0, label: 'QoS 0' },
                                         { value: 1, label: 'QoS 1' },
@@ -389,8 +390,8 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                                     ]}
                                 />
                                 <Button
-                                    size="small"
-                                    type="primary"
+                                    size="sm"
+                                    variant="primary"
                                     loading={busy}
                                     onClick={doSubscribe}
                                 >
@@ -426,7 +427,7 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                                             {s.topic}
                                         </div>
                                         <div className={m.subMetaRow}>
-                                            <Tag color="cyan" style={{ fontSize: 10, lineHeight: '14px', padding: '0 3px', margin: 0 }}>
+                                            <Tag tone="cyan" style={{ fontSize: 10, lineHeight: '14px', padding: '0 3px', margin: 0 }}>
                                                 Q{s.qos}
                                             </Tag>
                                             {count > 0 && (
@@ -438,19 +439,18 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                                     </div>
 
                                     <div className={m.subActions} onClick={(e) => e.stopPropagation()}>
-                                        <Tooltip title={t('mqtt.client.quickPublish')}>
+                                        <Tooltip content={t('mqtt.client.quickPublish')}>
                                             <Button
-                                                size="small"
-                                                type="text"
+                                                size="sm"
+                                                variant="ghost"
                                                 icon={<Send size={11} />}
                                                 onClick={() => fillToPublish(s.topic)}
                                             />
                                         </Tooltip>
-                                        <Tooltip title={t('mqtt.client.unsubscribe')}>
+                                        <Tooltip content={t('mqtt.client.unsubscribe')}>
                                             <Button
-                                                size="small"
-                                                type="text"
-                                                danger
+                                                size="sm"
+                                                variant="danger-ghost"
                                                 icon={<Trash2 size={11} />}
                                                 disabled={busy}
                                                 onClick={() => doUnsubscribe(s.topic)}
@@ -470,9 +470,9 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                 <div className={m.streamToolbar}>
                     <div className={m.streamLeftControls}>
                         <Segmented
-                            size="small"
+                            size="sm"
                             value={dirFilter}
-                            onChange={(v) => setDirFilter(v as any)}
+                            onValueChange={(v) => setDirFilter(v as any)}
                             options={[
                                 { label: t('mqtt.client.allMessages', { count: messages.length }), value: 'all' },
                                 { label: t('mqtt.client.incomingMessages', { count: totalIn }), value: 'in' },
@@ -495,12 +495,12 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                         )}
 
                         <Input
-                            size="small"
+                            size="sm"
                             style={{ width: 180 }}
                             placeholder={t('mqtt.client.searchPlaceholder')}
                             prefix={<Search size={12} color="var(--text-dim)" />}
                             value={searchKeyword}
-                            onChange={(e) => setSearchKeyword(e.target.value)}
+                            onValueChange={setSearchKeyword}
                             allowClear
                         />
 
@@ -519,13 +519,13 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                         )}
                         <Checkbox
                             checked={autoScroll}
-                            onChange={(e) => setAutoScroll(e.target.checked)}
+                            onCheckedChange={setAutoScroll}
                             style={{ fontSize: 12 }}
                         >
                             {t('mqtt.client.autoScroll')}
                         </Checkbox>
                         <Button
-                            size="small"
+                            size="sm"
                             onClick={() => {
                                 msgBufferRef.current = []
                                 if (flushTimerRef.current) {
@@ -539,8 +539,8 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                         >
                             {t('mqtt.client.clearStream')}
                         </Button>
-                        <Tooltip title={t('mqtt.client.closeClient')}>
-                            <Button size="small" type="text" icon={<X size={14} />} onClick={onClose} />
+                        <Tooltip content={t('mqtt.client.closeClient')}>
+                            <Button size="sm" variant="ghost" icon={<X size={14} />} onClick={onClose} />
                         </Tooltip>
                     </div>
                 </div>
@@ -587,7 +587,7 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                                 <div className={m.msgCardHeader}>
                                     <div className={m.msgCardMetaLeft}>
                                         <Tag
-                                            color={isIncoming ? 'success' : 'processing'}
+                                            tone={isIncoming ? 'success' : 'info'}
                                             style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}
                                         >
                                             {isIncoming ? t('mqtt.client.incomingTag') : t('mqtt.client.outgoingTag')}
@@ -599,11 +599,11 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                                         >
                                             {msg.topic}
                                         </span>
-                                        <Tag color="cyan" style={{ margin: 0, fontSize: 10, lineHeight: '14px', padding: '0 3px' }}>
+                                        <Tag tone="cyan" style={{ margin: 0, fontSize: 10, lineHeight: '14px', padding: '0 3px' }}>
                                             Q{msg.qos}
                                         </Tag>
                                         {msg.retained && (
-                                            <Tag color="warning" style={{ margin: 0, fontSize: 10, lineHeight: '14px', padding: '0 3px' }}>
+                                            <Tag tone="warning" style={{ margin: 0, fontSize: 10, lineHeight: '14px', padding: '0 3px' }}>
                                                 Retained
                                             </Tag>
                                         )}
@@ -611,26 +611,26 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
 
                                     <div className={m.msgCardMetaRight}>
                                         <div className={m.cardHoverActions}>
-                                            <Tooltip title={isCopied ? t('mqtt.client.copied') : t('mqtt.client.copyPayload')}>
+                                            <Tooltip content={isCopied ? t('mqtt.client.copied') : t('mqtt.client.copyPayload')}>
                                                 <Button
-                                                    size="small"
-                                                    type="text"
+                                                    size="sm"
+                                                    variant="ghost"
                                                     icon={isCopied ? <Check size={12} color="#22c55e" /> : <Copy size={12} />}
                                                     onClick={() => copyPayload(msg.payload, msgId)}
                                                 />
                                             </Tooltip>
-                                            <Tooltip title={t('mqtt.client.publishThisTopic')}>
+                                            <Tooltip content={t('mqtt.client.publishThisTopic')}>
                                                 <Button
-                                                    size="small"
-                                                    type="text"
+                                                    size="sm"
+                                                    variant="ghost"
                                                     icon={<Send size={12} />}
                                                     onClick={() => fillToPublish(msg.topic, msg.payload)}
                                                 />
                                             </Tooltip>
-                                            <Tooltip title={t('mqtt.client.onlyThisTopic')}>
+                                            <Tooltip content={t('mqtt.client.onlyThisTopic')}>
                                                 <Button
-                                                    size="small"
-                                                    type="text"
+                                                    size="sm"
+                                                    variant="ghost"
                                                     icon={<Filter size={12} />}
                                                     onClick={() => setFilterTopic(msg.topic)}
                                                 />
@@ -652,18 +652,18 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                     <div className={m.publishControlsBar}>
                         <Input
                             style={{ flex: 1 }}
-                            size="small"
+                            size="sm"
                             placeholder={t('mqtt.client.pubTopicPlaceholder')}
                             value={pubTopic}
-                            onChange={(e) => setPubTopic(e.target.value)}
+                            onValueChange={setPubTopic}
                             onPressEnter={doPublish}
                         />
 
                         <Select
-                            size="small"
+                            size="sm"
                             style={{ width: 85 }}
                             value={pubQos}
-                            onChange={setPubQos}
+                            onValueChange={setPubQos}
                             options={[
                                 { value: 0, label: 'QoS 0' },
                                 { value: 1, label: 'QoS 1' },
@@ -673,36 +673,36 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
 
                         <Checkbox
                             checked={pubRetained}
-                            onChange={(e) => setPubRetained(e.target.checked)}
+                            onCheckedChange={setPubRetained}
                             style={{ fontSize: 12 }}
                         >
                             {t('mqtt.client.retain')}
                         </Checkbox>
 
-                        <Space size={4}>
-                            <Tooltip title={t('mqtt.client.beautifyTitle')}>
+                        <Inline gap={4}>
+                            <Tooltip content={t('mqtt.client.beautifyTitle')}>
                                 <Button
-                                    size="small"
+                                    size="sm"
                                     icon={<Sparkles size={12} />}
                                     onClick={beautifyJson}
                                 >
                                     {t('mqtt.client.beautify')}
                                 </Button>
                             </Tooltip>
-                            <Tooltip title={t('mqtt.client.minifyTitle')}>
+                            <Tooltip content={t('mqtt.client.minifyTitle')}>
                                 <Button
-                                    size="small"
+                                    size="sm"
                                     icon={<Minimize2 size={12} />}
                                     onClick={minifyJson}
                                 >
                                     {t('mqtt.client.minify')}
                                 </Button>
                             </Tooltip>
-                        </Space>
+                        </Inline>
 
                         <Button
-                            size="small"
-                            type="primary"
+                            size="sm"
+                            variant="primary"
                             icon={<Send size={12} />}
                             loading={busy}
                             onClick={doPublish}
@@ -710,10 +710,10 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                             {t('mqtt.client.send')}
                         </Button>
 
-                        <Tooltip title={publishDockExpanded ? t('mqtt.client.collapseEditor') : t('mqtt.client.expandEditor')}>
+                        <Tooltip content={publishDockExpanded ? t('mqtt.client.collapseEditor') : t('mqtt.client.expandEditor')}>
                             <Button
-                                size="small"
-                                type="text"
+                                size="sm"
+                                variant="ghost"
                                 icon={publishDockExpanded ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
                                 onClick={() => setPublishDockExpanded(!publishDockExpanded)}
                             />

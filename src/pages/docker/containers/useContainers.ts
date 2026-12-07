@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { App } from 'antd'
+import { toast } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
 import type { DockerContainerInfo } from '@/types'
@@ -18,7 +18,6 @@ export function useContainers({
     onMutate,
 }: UseContainersOptions) {
     const { t } = useTranslation(['docker', 'common'])
-    const { message } = App.useApp()
 
     const [containers, setContainers] = useState<DockerContainerInfo[]>([])
     const [loading, setLoading] = useState(false)
@@ -57,7 +56,7 @@ export function useContainers({
             } catch (err: any) {
                 if (seq !== reqSeqRef.current) return
                 if (!quiet) {
-                    message.error(
+                    toast.error(
                         t('containers.fetchFail', {
                             defaultValue: '获取容器列表失败: {{error}}',
                             error: err.message || String(err),
@@ -70,7 +69,7 @@ export function useContainers({
                 }
             }
         },
-        [serverId, message, t]
+        [serverId, t]
     )
 
     useEffect(() => {
@@ -137,14 +136,14 @@ export function useContainers({
         if (busyMap[record.id]) return
         const displayName = record.name || record.shortId
         setBusyMap((prev) => ({ ...prev, [record.id]: action }))
-        const hide = message.loading(`[${displayName}] ${actionPendingLabel(action)}`, 0)
+        const hide = toast.loading(`[${displayName}] ${actionPendingLabel(action)}`, 0)
         try {
             await API.dockerControlContainer(serverId, record.id, action)
-            message.success(actionSuccessLabel(action, displayName))
+            toast.success(actionSuccessLabel(action, displayName))
             await fetchContainers(true)
             onMutate?.()
         } catch (err: any) {
-            message.error(
+            toast.error(
                 t('containers.opFail', {
                     defaultValue: '操作失败: {{error}}',
                     error: err.message || String(err),
@@ -171,7 +170,7 @@ export function useContainers({
             })
             return next
         })
-        const hide = message.loading(
+        const hide = toast.loading(
             t('containers.batchExecuting', {
                 defaultValue: '正在对 {{count}} 个容器执行操作...',
                 count: ids.length,
@@ -185,14 +184,14 @@ export function useContainers({
             const failedCount = results.filter((r) => r.status === 'rejected').length
             const okCount = results.length - failedCount
             if (failedCount === 0) {
-                message.success(
+                toast.success(
                     t('containers.batchSuccess', {
                         defaultValue: '批量操作完成（成功 {{count}} 个）',
                         count: okCount,
                     })
                 )
             } else {
-                message.warning(
+                toast.warning(
                     t('containers.batchPartial', {
                         defaultValue: '批量操作完成：成功 {{ok}} 个，失败 {{failed}} 个',
                         ok: okCount,
@@ -228,7 +227,7 @@ export function useContainers({
                 json,
             })
         } catch (err: any) {
-            message.error(
+            toast.error(
                 t('containers.inspectFail', {
                     defaultValue: '查看详情失败: {{error}}',
                     error: err.message || String(err),

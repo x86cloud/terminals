@@ -1,0 +1,155 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { computeFloatingPosition, type FloatingPlacement } from './floating'
+import s from './Dropdown.module.less'
+
+export interface DropdownItem {
+    key: string
+    label?: React.ReactNode
+    icon?: React.ReactNode
+    danger?: boolean
+    disabled?: boolean
+    divider?: boolean
+    onClick?: () => void
+}
+
+export interface DropdownProps {
+    items: DropdownItem[]
+    placement?: FloatingPlacement
+    trigger?: 'click' | 'contextMenu'
+    disabled?: boolean
+    onSelect?: (key: string) => void
+    children: React.ReactNode
+}
+
+function DropdownMenuPortal({
+    triggerRef,
+    items,
+    placement,
+    onSelect,
+    onClose,
+}: {
+    triggerRef: React.RefObject<HTMLSpanElement | null>
+    items: DropdownItem[]
+    placement: FloatingPlacement
+    onSelect?: (key: string) => void
+    onClose: () => void
+}) {
+    const menuRef = useRef<HTMLDivElement | null>(null)
+    const [coords, setCoords] = useState({ top: -9999, left: -9999 })
+
+    useLayoutEffect(() => {
+        if (!triggerRef.current || !menuRef.current) return
+        const pos = computeFloatingPosition(
+            triggerRef.current.getBoundingClientRect(),
+            menuRef.current.getBoundingClientRect(),
+            placement,
+            4,
+        )
+        setCoords({ top: pos.top, left: pos.left })
+    }, [triggerRef, placement, items])
+
+    useEffect(() => {
+        const onDocDown = (e: MouseEvent) => {
+            const target = e.target as Node
+            if (triggerRef.current?.contains(target) || menuRef.current?.contains(target)) {
+                return
+            }
+            onClose()
+        }
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') onClose()
+        }
+        document.addEventListener('mousedown', onDocDown)
+        window.addEventListener('keydown', onKey)
+        return () => {
+            document.removeEventListener('mousedown', onDocDown)
+            window.removeEventListener('keydown', onKey)
+        }
+    }, [triggerRef, onClose])
+
+    if (typeof document === 'undefined') return null
+
+    return createPortal(
+        <div
+            ref={menuRef}
+            role="menu"
+            className={s.menu}
+            style={{ top: coords.top, left: coords.left }}
+        >
+            {items.map((item) =>
+                item.divider ? (
+                    <div key={item.key} className={s.divider} />
+                ) : (
+                    <button
+                        key={item.key}
+                        type="button"
+                        role="menuitem"
+                        disabled={item.disabled}
+                        className={`${s.item} ${item.danger ? s.danger : ''}`}
+                        onClick={() => {
+                            onClose()
+                            item.onClick?.()
+                            onSelect?.(item.key)
+                        }}
+                    >
+                        {item.icon && <span className={s.itemIcon}>{item.icon}</span>}
+                        <span>{item.label}</span>
+                    </button>
+                ),
+            )}
+        </div>,
+        document.body,
+    )
+}
+
+export function Dropdown({
+    items,
+    placement = 'bottom-start',
+    trigger = 'click',
+    disabled = false,
+    onSelect,
+    children,
+}: DropdownProps) {
+    const [open, setOpen] = useState(false)
+    const triggerRef = useRef<HTMLSpanElement | null>(null)
+
+    if (disabled) return <>{children}</>
+
+    return (
+        <>
+            <span
+                ref={triggerRef}
+                className={s.trigger}
+                onClick={
+                    trigger === 'click'
+                        ? (e) => {
+                              e.stopPropagation()
+                              setOpen((v) => !v)
+                          }
+                        : undefined
+                }
+                onContextMenu={
+                    trigger === 'contextMenu'
+                        ? (e) => {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              setOpen(true)
+                          }
+                        : undefined
+                }
+            >
+                {children}
+            </span>
+            {open && (
+                <DropdownMenuPortal
+                    triggerRef={triggerRef}
+                    items={items}
+                    placement={placement}
+                    onSelect={onSelect}
+                    onClose={() => setOpen(false)}
+                />
+            )}
+        </>
+    )
+}

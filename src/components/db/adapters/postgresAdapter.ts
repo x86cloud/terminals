@@ -1,5 +1,5 @@
 import React from 'react'
-import { Tag } from 'antd'
+import { Tag } from '@/components/ui'
 import { API } from '@/api'
 import i18n from '@/i18n'
 import { buildPgWhereClause } from '@/components/ColumnFilterPopover'
@@ -30,18 +30,18 @@ function renderPgPlanNode(plan: any): any {
         { style: { display: 'inline-flex', alignItems: 'center', gap: 8, padding: '2px 0' } },
         React.createElement(
             Tag,
-            { color: 'geekblue', style: { fontWeight: 700, marginInlineEnd: 0 } },
+            { tone: 'blue', style: { fontWeight: 700, marginInlineEnd: 0 } },
             plan['Node Type'] || 'Node'
         ),
         plan['Relation Name']
             ? React.createElement(
                   Tag,
-                  { color: 'blue', style: { marginInlineEnd: 0 } },
+                  { tone: 'blue', style: { marginInlineEnd: 0 } },
                   plan['Schema'] ? `${plan['Schema']}.${plan['Relation Name']}` : plan['Relation Name']
               )
             : null,
         plan['Index Name']
-            ? React.createElement(Tag, { color: 'purple', style: { marginInlineEnd: 0 } }, plan['Index Name'])
+            ? React.createElement(Tag, { tone: 'purple', style: { marginInlineEnd: 0 } }, plan['Index Name'])
             : null,
         React.createElement(
             'span',

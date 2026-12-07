@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
-import { App as AntApp } from 'antd'
+import { toast } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
 import { copyText } from '@/utils'
@@ -14,7 +14,6 @@ interface UseComposeStacksOptions {
 
 export function useComposeStacks({ serverId, refreshSignal, onMutate }: UseComposeStacksOptions) {
     const { t } = useTranslation(['docker', 'common'])
-    const { message } = AntApp.useApp()
 
     const [items, setItems] = useState<MergedComposeItem[]>([])
     const [loading, setLoading] = useState(false)
@@ -63,21 +62,21 @@ export function useComposeStacks({ serverId, refreshSignal, onMutate }: UseCompo
 
             if (recordsRes.status === 'rejected' && stacksRes.status === 'rejected') {
                 const err = stacksRes.reason || recordsRes.reason
-                message.error(
+                toast.error(
                     t('compose.fetchFail', {
                         defaultValue: '获取 Compose 列表失败: {{error}}',
                         error: err?.message || String(err),
                     })
                 )
             } else if (stacksRes.status === 'rejected') {
-                message.warning(
+                toast.warning(
                     t('compose.fetchRemoteFail', {
                         defaultValue: '获取远程 Compose 状态失败: {{error}}',
                         error: stacksRes.reason?.message || String(stacksRes.reason),
                     })
                 )
             } else if (recordsRes.status === 'rejected') {
-                message.warning(
+                toast.warning(
                     t('compose.fetchLocalFail', {
                         defaultValue: '读取本地 Compose 记录失败: {{error}}',
                         error: recordsRes.reason?.message || String(recordsRes.reason),
@@ -156,7 +155,7 @@ export function useComposeStacks({ serverId, refreshSignal, onMutate }: UseCompo
                 setLoading(false)
             }
         }
-    }, [serverId, t, message])
+    }, [serverId, t])
 
     useEffect(() => {
         void fetchData()
@@ -171,7 +170,7 @@ export function useComposeStacks({ serverId, refreshSignal, onMutate }: UseCompo
     const handleDelete = async (item: MergedComposeItem) => {
         if (busyProjects[item.name]) return
         setBusyProjects((prev) => ({ ...prev, [item.name]: 'delete' }))
-        const hide = message.loading(
+        const hide = toast.loading(
             t('compose.cleaningProject', {
                 defaultValue: '正在清理并销毁项目 [{{name}}]...',
                 name: item.name,
@@ -184,7 +183,7 @@ export function useComposeStacks({ serverId, refreshSignal, onMutate }: UseCompo
             } else {
                 await API.dockerControlComposeStack(serverId, item.name, 'down')
             }
-            message.success(
+            toast.success(
                 t('compose.deleteSuccess', {
                     defaultValue: '项目 [{{name}}] 已彻底清理并移除',
                     name: item.name,
@@ -193,7 +192,7 @@ export function useComposeStacks({ serverId, refreshSignal, onMutate }: UseCompo
             void fetchData()
             onMutate?.()
         } catch (err: any) {
-            message.error(
+            toast.error(
                 t('compose.deleteFail', {
                     defaultValue: '删除清理失败: {{error}}',
                     error: err.message || String(err),
@@ -212,7 +211,7 @@ export function useComposeStacks({ serverId, refreshSignal, onMutate }: UseCompo
     const handleControl = async (name: string, action: string) => {
         if (busyProjects[name]) return
         setBusyProjects((prev) => ({ ...prev, [name]: action }))
-        const hide = message.loading(
+        const hide = toast.loading(
             t('compose.executingOp', {
                 defaultValue: '正在执行 {{action}} 操作...',
                 action: action.toUpperCase(),
@@ -221,11 +220,11 @@ export function useComposeStacks({ serverId, refreshSignal, onMutate }: UseCompo
         )
         try {
             await API.dockerControlComposeStack(serverId, name, action)
-            message.success(t('compose.opSuccess', { defaultValue: '操作 {{action}} 成功', action }))
+            toast.success(t('compose.opSuccess', { defaultValue: '操作 {{action}} 成功', action }))
             void fetchData()
             onMutate?.()
         } catch (err: any) {
-            message.error(
+            toast.error(
                 t('compose.opFail', {
                     defaultValue: '操作失败: {{error}}',
                     error: err.message || String(err),
@@ -244,7 +243,7 @@ export function useComposeStacks({ serverId, refreshSignal, onMutate }: UseCompo
     const handleContainerControl = async (containerId: string, action: string) => {
         if (busyContainers[containerId]) return
         setBusyContainers((prev) => ({ ...prev, [containerId]: action }))
-        const hide = message.loading(
+        const hide = toast.loading(
             t('compose.containerExecuting', {
                 defaultValue: '正在对容器执行 {{action}}...',
                 action: action.toUpperCase(),
@@ -253,7 +252,7 @@ export function useComposeStacks({ serverId, refreshSignal, onMutate }: UseCompo
         )
         try {
             await API.dockerControlContainer(serverId, containerId, action)
-            message.success(
+            toast.success(
                 t('compose.containerOpSuccess', {
                     defaultValue: '容器 {{action}} 操作成功',
                     action,
@@ -262,7 +261,7 @@ export function useComposeStacks({ serverId, refreshSignal, onMutate }: UseCompo
             void fetchData()
             onMutate?.()
         } catch (err: any) {
-            message.error(
+            toast.error(
                 t('compose.containerOpFail', {
                     defaultValue: '容器操作失败: {{error}}',
                     error: err.message || String(err),
@@ -318,7 +317,7 @@ export function useComposeStacks({ serverId, refreshSignal, onMutate }: UseCompo
     const copyUUID = async (uuid: string) => {
         if (await copyText(uuid)) {
             setCopiedId(uuid)
-            message.success(t('compose.copiedUuid', { defaultValue: 'UUID 已复制到剪贴板' }))
+            toast.success(t('compose.copiedUuid', { defaultValue: 'UUID 已复制到剪贴板' }))
             setTimeout(() => setCopiedId(null), 2000)
         }
     }

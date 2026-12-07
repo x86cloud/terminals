@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { App } from 'antd'
+import { toast } from '@/components/ui'
 import { DbAdapter, DbTableStructure, DbColumnMeta, AlterTablePlan } from '../types'
 import {
     getDialectTypeCategories,
@@ -34,7 +34,6 @@ export function useDbStructureEditor({
     loadData,
 }: UseDbStructureEditorParams) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
 
     const [origCols, setOrigCols] = useState<DbColumnMeta[]>([])
     const [structCols, setStructCols] = useState<DbColumnMeta[]>([])
@@ -198,19 +197,19 @@ export function useDbStructureEditor({
     const handleSaveStructChanges = useCallback(async () => {
         if (!structDirtyState.isDirty) return
         if (!adapter.generateAlterTableSql) {
-            message.error(t('db:dataTab.unsupportedAlter'))
+            toast.error(t('db:dataTab.unsupportedAlter'))
             return
         }
 
         const names = structCols.map((c) => c.name.trim())
         if (names.some((n) => !n)) {
-            message.warning(t('db:dataTab.emptyColName'))
+            toast.warning(t('db:dataTab.emptyColName'))
             return
         }
         const nameSet = new Set<string>()
         for (const n of names) {
             if (nameSet.has(n.toLowerCase())) {
-                message.warning(t('db:dataTab.duplicateColName', { name: n }))
+                toast.warning(t('db:dataTab.duplicateColName', { name: n }))
                 return
             }
             nameSet.add(n.toLowerCase())
@@ -222,26 +221,26 @@ export function useDbStructureEditor({
             setAlterPlan(plan)
             setAlterModalOpen(true)
         } catch (e: any) {
-            message.error(t('db:dataTab.generateSqlFail', { msg: e.message || e }))
+            toast.error(t('db:dataTab.generateSqlFail', { msg: e.message || e }))
         }
-    }, [structDirtyState.isDirty, adapter, structCols, origCols, message, t])
+    }, [structDirtyState.isDirty, adapter, structCols, origCols, t])
 
     const handleExecuteAlterTable = useCallback(async () => {
         if (!alterPlan || !adapter.executeAlterTable) return
         setAlterLoading(true)
         try {
             await adapter.executeAlterTable(alterPlan.sqls)
-            message.success(t('db:dataTab.alterSuccess'))
+            toast.success(t('db:dataTab.alterSuccess'))
             setAlterModalOpen(false)
             setAlterPlan(null)
             await Promise.all([loadStructure(), loadDDL()])
             if (viewMode === 'data') void loadData(page, pageSize, activeWhere)
         } catch (e: any) {
-            message.error(t('db:dataTab.alterFail', { msg: e.message || e }))
+            toast.error(t('db:dataTab.alterFail', { msg: e.message || e }))
         } finally {
             setAlterLoading(false)
         }
-    }, [alterPlan, adapter, loadStructure, loadDDL, viewMode, loadData, page, pageSize, activeWhere, message, t])
+    }, [alterPlan, adapter, loadStructure, loadDDL, viewMode, loadData, page, pageSize, activeWhere, t])
 
     return {
         structCols,

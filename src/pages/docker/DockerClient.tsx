@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { Segmented, Button, Space, Tag, App } from 'antd'
+import { Segmented, Button, Inline, Tag, toast } from '@/components/ui'
 import {
     Activity,
     Box,
@@ -31,7 +31,6 @@ type TabKey = 'overview' | 'compose' | 'containers' | 'images' | 'volumes' | 'ne
 
 export default function DockerClient({ session, onClose, active = true }: Props) {
     const { t } = useTranslation(['docker', 'common'])
-    const { message } = App.useApp()
     const isActive = active
 
     const [activeTab, setActiveTab] = useState<TabKey>('overview')
@@ -75,7 +74,7 @@ export default function DockerClient({ session, onClose, active = true }: Props)
             setOverview(data)
         } catch (err: any) {
             if (!quiet) {
-                message.error(t('client.statusFail', { defaultValue: '获取 Docker 状态失败: {{error}}', error: err.message || String(err) }))
+                toast.error(t('client.statusFail', { defaultValue: '获取 Docker 状态失败: {{error}}', error: err.message || String(err) }))
             }
         } finally {
             if (!quiet) setLoading(false)
@@ -130,55 +129,55 @@ export default function DockerClient({ session, onClose, active = true }: Props)
         {
             value: 'overview',
             label: (
-                <Space size={6}>
+                <Inline gap={6}>
                     <Activity size={14} />
                     <span>{t('tabs.overview', '系统概览')}</span>
-                </Space>
+                </Inline>
             ),
         },
         {
             value: 'compose',
             label: (
-                <Space size={6}>
+                <Inline gap={6}>
                     <Layers size={14} />
                     <span>Compose ({overview?.composeTotal ?? 0})</span>
-                </Space>
+                </Inline>
             ),
         },
         {
             value: 'containers',
             label: (
-                <Space size={6}>
+                <Inline gap={6}>
                     <Box size={14} />
                     <span>{t('tabs.containers', '容器')} ({overview?.containersTotal ?? 0})</span>
-                </Space>
+                </Inline>
             ),
         },
         {
             value: 'images',
             label: (
-                <Space size={6}>
+                <Inline gap={6}>
                     <Sliders size={14} />
                     <span>{t('tabs.images', '镜像')} ({overview?.imagesTotal ?? 0})</span>
-                </Space>
+                </Inline>
             ),
         },
         {
             value: 'volumes',
             label: (
-                <Space size={6}>
+                <Inline gap={6}>
                     <HardDrive size={14} />
                     <span>{t('tabs.volumes', '数据卷')} ({overview?.volumesTotal ?? 0})</span>
-                </Space>
+                </Inline>
             ),
         },
         {
             value: 'networks',
             label: (
-                <Space size={6}>
+                <Inline gap={6}>
                     <Network size={14} />
                     <span>{t('tabs.networks', '网络')} ({overview?.networksTotal ?? 0})</span>
-                </Space>
+                </Inline>
             ),
         },
     ]
@@ -201,7 +200,7 @@ export default function DockerClient({ session, onClose, active = true }: Props)
                         </span>
 
                         {pingLatency !== null && (
-                            <Tag color={pingLatency < 80 ? 'success' : pingLatency < 300 ? 'warning' : 'default'} style={{ margin: 0 }}>
+                            <Tag tone={pingLatency < 80 ? 'success' : pingLatency < 300 ? 'warning' : 'default'} style={{ margin: 0 }}>
                                 {pingLatency} ms
                             </Tag>
                         )}
@@ -211,14 +210,14 @@ export default function DockerClient({ session, onClose, active = true }: Props)
                 <div className={s.headerRight}>
                     <Segmented
                         value={activeTab}
-                        onChange={(v) => selectTab(v as TabKey)}
+                        onValueChange={(v) => selectTab(v as TabKey)}
                         options={tabItems}
-                        size="small"
+                        size="sm"
                     />
 
                     <Button
-                        type='primary'
-                        size="small"
+                        variant="primary"
+                        size="sm"
                         icon={<RefreshCw size={13} className={loading ? 'animate-spin' : ''} />}
                         onClick={handleGlobalRefresh}
                     >

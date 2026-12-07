@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Modal, Form, Input, Select, App } from 'antd'
+import { Modal, Form, FormItem, useForm, Input, Select, Button, Inline, toast } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
 import { API } from '@/api'
@@ -16,8 +16,7 @@ export function CreateDbModal({
     onSuccess: () => void
 }) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
-    const [form] = Form.useForm()
+    const form = useForm()
     const [loading, setLoading] = useState(false)
 
     const handleCreate = async () => {
@@ -26,11 +25,12 @@ export function CreateDbModal({
             setLoading(true)
             await API.postgresCreateDatabase(serverId, vals.name.trim(), vals.owner || '', vals.encoding || 'UTF8', '')
             form.resetFields()
-            message.success(t('postgres.obj.createDbSuccess'))
+            toast.success(t('postgres.obj.createDbSuccess'))
             onSuccess()
             onClose()
         } catch (e: any) {
-            message.error(t('postgres.obj.createDbFail', { error: e.message || e }))
+            if (e?.errorFields) return
+            toast.error(t('postgres.obj.createDbFail', { error: e.message || e }))
         } finally {
             setLoading(false)
         }
@@ -40,17 +40,21 @@ export function CreateDbModal({
         <Modal
             title={t('postgres.obj.createDbTitle')}
             open={open}
-            onOk={handleCreate}
-            onCancel={onClose}
-            confirmLoading={loading}
-            okText={t('postgres.obj.create')}
-            cancelText={t('postgres.obj.cancel')}
+            onOpenChange={(v) => !v && onClose()}
+            footer={
+                <Inline justify="flex-end" gap={8}>
+                    <Button onClick={onClose}>{t('postgres.obj.cancel')}</Button>
+                    <Button variant="primary" loading={loading} onClick={handleCreate}>
+                        {t('postgres.obj.create')}
+                    </Button>
+                </Inline>
+            }
         >
             <Form form={form} layout="vertical" initialValues={{ encoding: 'UTF8' }}>
-                <Form.Item label={t('postgres.obj.dbName')} name="name" rules={[{ required: true, message: t('postgres.obj.dbNameReq') }]}>
+                <FormItem label={t('postgres.obj.dbName')} name="name" rules={[{ required: true, message: t('postgres.obj.dbNameReq') }]}>
                     <Input placeholder={t('postgres.obj.dbNamePlaceholder')} />
-                </Form.Item>
-                <Form.Item label={t('postgres.obj.encoding')} name="encoding">
+                </FormItem>
+                <FormItem label={t('postgres.obj.encoding')} name="encoding">
                     <Select
                         options={[
                             { label: 'UTF8', value: 'UTF8' },
@@ -58,10 +62,10 @@ export function CreateDbModal({
                             { label: 'GBK', value: 'GBK' },
                         ]}
                     />
-                </Form.Item>
-                <Form.Item label={t('postgres.obj.owner')} name="owner">
+                </FormItem>
+                <FormItem label={t('postgres.obj.owner')} name="owner">
                     <Input placeholder={t('postgres.obj.ownerDbPlaceholder')} />
-                </Form.Item>
+                </FormItem>
             </Form>
         </Modal>
     )
@@ -81,8 +85,7 @@ export function CreateSchemaModal({
     onSuccess: () => void
 }) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
-    const [form] = Form.useForm()
+    const form = useForm()
     const [loading, setLoading] = useState(false)
 
     const handleCreate = async () => {
@@ -94,7 +97,8 @@ export function CreateSchemaModal({
             onSuccess()
             onClose()
         } catch (e: any) {
-            message.error(t('postgres.obj.createSchemaFail', { error: e.message || e }))
+            if (e?.errorFields) return
+            toast.error(t('postgres.obj.createSchemaFail', { error: e.message || e }))
         } finally {
             setLoading(false)
         }
@@ -104,19 +108,23 @@ export function CreateSchemaModal({
         <Modal
             title={t('postgres.obj.createSchemaTitle')}
             open={open}
-            onOk={handleCreate}
-            onCancel={onClose}
-            confirmLoading={loading}
-            okText={t('postgres.obj.create')}
-            cancelText={t('postgres.obj.cancel')}
+            onOpenChange={(v) => !v && onClose()}
+            footer={
+                <Inline justify="flex-end" gap={8}>
+                    <Button onClick={onClose}>{t('postgres.obj.cancel')}</Button>
+                    <Button variant="primary" loading={loading} onClick={handleCreate}>
+                        {t('postgres.obj.create')}
+                    </Button>
+                </Inline>
+            }
         >
             <Form form={form} layout="vertical">
-                <Form.Item label={t('postgres.obj.schemaName')} name="name" rules={[{ required: true, message: t('postgres.obj.schemaNameReq') }]}>
+                <FormItem label={t('postgres.obj.schemaName')} name="name" rules={[{ required: true, message: t('postgres.obj.schemaNameReq') }]}>
                     <Input placeholder={t('postgres.obj.schemaNamePlaceholder')} />
-                </Form.Item>
-                <Form.Item label={t('postgres.obj.owner')} name="owner">
+                </FormItem>
+                <FormItem label={t('postgres.obj.owner')} name="owner">
                     <Input placeholder={t('postgres.obj.ownerSchemaPlaceholder')} />
-                </Form.Item>
+                </FormItem>
             </Form>
         </Modal>
     )
@@ -138,14 +146,13 @@ export function CreateTableModal({
     onSuccess: () => void
 }) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const [tableName, setTableName] = useState('')
     const [defs, setDefs] = useState(`  id SERIAL PRIMARY KEY,\n  name VARCHAR(100) NOT NULL,\n  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP`)
     const [loading, setLoading] = useState(false)
 
     const handleCreate = async () => {
         if (!tableName.trim()) {
-            message.warning(t('postgres.obj.tableNameReq'))
+            toast.warning(t('postgres.obj.tableNameReq'))
             return
         }
         setLoading(true)
@@ -155,7 +162,7 @@ export function CreateTableModal({
             onSuccess()
             onClose()
         } catch (e: any) {
-            message.error(t('postgres.obj.createTableFail', { error: e.message || e }))
+            toast.error(t('postgres.obj.createTableFail', { error: e.message || e }))
         } finally {
             setLoading(false)
         }
@@ -166,11 +173,15 @@ export function CreateTableModal({
             title={t('postgres.obj.createTableTitle', { schema })}
             open={open}
             width={640}
-            onOk={handleCreate}
-            onCancel={onClose}
-            confirmLoading={loading}
-            okText={t('postgres.obj.create')}
-            cancelText={t('postgres.obj.cancel')}
+            onOpenChange={(v) => !v && onClose()}
+            footer={
+                <Inline justify="flex-end" gap={8}>
+                    <Button onClick={onClose}>{t('postgres.obj.cancel')}</Button>
+                    <Button variant="primary" loading={loading} onClick={handleCreate}>
+                        {t('postgres.obj.create')}
+                    </Button>
+                </Inline>
+            }
         >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 12 }}>
                 <div>

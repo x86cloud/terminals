@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
-import { Button, Drawer, Input, Space, Tag, App } from 'antd'
+import { Button, Drawer, Input, Inline, Tag, toast } from '@/components/ui'
 import { Copy, Layers, Play, RotateCcw, Sparkles, Undo2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
@@ -63,7 +63,6 @@ export default function K8sOrchestrationDrawer({
     onApplied,
 }: Props) {
     const { t } = useTranslation(['k8s', 'common'])
-    const { message } = App.useApp()
 
     const [formName, setFormName] = useState('')
     const [formYaml, setFormYaml] = useState('')
@@ -121,7 +120,7 @@ export default function K8sOrchestrationDrawer({
         setFormYaml(preAiSnapshot.formYaml)
         setFormName(preAiSnapshot.formName)
         setPreAiSnapshot(null)
-        message.info(t('k8s:yaml.aiUndoSuccess', { defaultValue: '已回退至 AI 生成前的内容' }))
+        toast.info(t('k8s:yaml.aiUndoSuccess', { defaultValue: '已回退至 AI 生成前的内容' }))
     }
 
     const handleSaveAndApply = async () => {
@@ -129,11 +128,11 @@ export default function K8sOrchestrationDrawer({
         const trimmedYaml = formYaml.trim()
 
         if (!trimmedName) {
-            message.warning(t('k8s:yaml.reqName'))
+            toast.warning(t('k8s:yaml.reqName'))
             return
         }
         if (!trimmedYaml) {
-            message.warning(t('k8s:yaml.reqYaml'))
+            toast.warning(t('k8s:yaml.reqYaml'))
             return
         }
 
@@ -154,7 +153,7 @@ export default function K8sOrchestrationDrawer({
 
             const results = await API.k8sApplyOrchestration(serverId, payload)
             if (!results || results.length === 0) {
-                message.warning(t('k8s:yaml.invalidYaml'))
+                toast.warning(t('k8s:yaml.invalidYaml'))
                 return
             }
 
@@ -162,29 +161,29 @@ export default function K8sOrchestrationDrawer({
             const successes = results.filter((r) => r.action !== 'failed')
 
             if (failures.length === 0) {
-                message.success(
+                toast.success(
                     t('k8s:yaml.deploySuccess', { name: trimmedName, count: successes.length })
                 )
             } else if (successes.length === 0) {
                 const detail = failures
                     .map((r) => `${r.kind}/${r.name || t('common:unknown')}: ${r.message}`)
                     .join('; ')
-                message.error(t('k8s:yaml.deployFail', { detail }), 6)
+                toast.error(t('k8s:yaml.deployFail', { detail }), 6000)
                 return
             } else {
-                message.warning(
+                toast.warning(
                     t('k8s:yaml.deployPartial', {
                         successCount: successes.length,
                         failCount: failures.length,
                     }),
-                    5
+                    5000
                 )
             }
 
             onClose()
             await onApplied()
         } catch (err: any) {
-            message.error(t('k8s:yaml.deployFail', { detail: err.message || String(err) }), 6)
+            toast.error(t('k8s:yaml.deployFail', { detail: err.message || String(err) }), 6000)
         } finally {
             setSaving(false)
         }
@@ -204,7 +203,7 @@ export default function K8sOrchestrationDrawer({
                     </span>
                     {editingRecord && (
                         <Tag
-                            color={editingRecord.status === 'deployed' ? 'success' : 'default'}
+                            tone={editingRecord.status === 'deployed' ? 'success' : 'default'}
                             style={{ marginLeft: 4 }}
                         >
                             {editingRecord.status === 'deployed'
@@ -216,11 +215,11 @@ export default function K8sOrchestrationDrawer({
             }
             size={860}
             open={open}
-            onClose={() => !saving && !aiGenerating && onClose()}
-            extra={
-                <Space size={8}>
+            onOpenChange={(v) => { if (!v && !saving && !aiGenerating) onClose() }}
+            headerExtra={
+                <Inline gap={8}>
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<RotateCcw size={12} />}
                         disabled={saving || aiGenerating}
                         onClick={() => setFormYaml('')}
@@ -228,21 +227,21 @@ export default function K8sOrchestrationDrawer({
                         {t('common:clear')}
                     </Button>
                     <Button
-                        size="small"
+                        size="sm"
                         icon={<Copy size={12} />}
                         onClick={async () => {
                             if (!formYaml) {
-                                message.info(t('k8s:yaml.noYamlToCopy'))
+                                toast.info(t('k8s:yaml.noYamlToCopy'))
                                 return
                             }
                             if (await copyText(formYaml)) {
-                                message.success(t('k8s:yaml.copiedYaml'))
+                                toast.success(t('k8s:yaml.copiedYaml'))
                             }
                         }}
                     >
                         {t('common:copy')}
                     </Button>
-                </Space>
+                </Inline>
             }
             footer={
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, padding: '6px 0' }}>
@@ -250,7 +249,7 @@ export default function K8sOrchestrationDrawer({
                         {t('common:cancel')}
                     </Button>
                     <Button
-                        type="primary"
+                        variant="primary"
                         icon={<Play size={13} />}
                         loading={saving}
                         disabled={aiGenerating}
@@ -295,23 +294,22 @@ export default function K8sOrchestrationDrawer({
                             {t('k8s:yaml.yamlFileRequired')}
                             <span style={{ color: 'var(--danger, #ff4d4f)' }}>*</span>
                         </span>
-                        <Space size={8}>
+                        <Inline gap={8}>
                             {preAiSnapshot && !aiGenerating && (
-                                <Button size="small" icon={<Undo2 size={12} />} onClick={handleUndoAi}>
+                                <Button size="sm" icon={<Undo2 size={12} />} onClick={handleUndoAi}>
                                     {t('k8s:yaml.aiUndoBtn', { defaultValue: '回退生成前内容' })}
                                 </Button>
                             )}
                             <Button
-                                size="small"
-                                type={aiPanelOpen ? 'primary' : 'default'}
-                                ghost={aiPanelOpen}
+                                size="sm"
+                                variant={aiPanelOpen ? 'primary' : 'secondary'}
                                 icon={<Sparkles size={12} />}
                                 disabled={saving || aiGenerating}
                                 onClick={() => setAiPanelOpen((v) => !v)}
                             >
                                 {t('k8s:yaml.aiGenerateBtn')}
                             </Button>
-                        </Space>
+                        </Inline>
                     </div>
                     <K8sYamlAiPanel
                         open={aiPanelOpen}

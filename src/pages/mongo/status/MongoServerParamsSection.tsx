@@ -1,4 +1,4 @@
-import { Input, Table, Tag } from 'antd'
+import { DataTable, Input, Tag } from '@/components/ui'
 import { Search } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import s from '../StatusPanel.module.less'
@@ -23,7 +23,7 @@ export default function MongoServerParamsSection({ searchParam, setSearchParam, 
             <div className={s.sectionHeader}>
                 <span>{t('mongo.status.serverStatus.title', 'ServerStatus 参数实时检索')}</span>
                 <Input
-                    size="small"
+                    size="sm"
                     placeholder={t('mongo.status.serverStatus.searchPlaceholder', '搜索参数名或值...')}
                     prefix={<Search size={12} style={{ color: 'var(--text-faint)' }} />}
                     value={searchParam}
@@ -33,17 +33,17 @@ export default function MongoServerParamsSection({ searchParam, setSearchParam, 
                 />
             </div>
 
-            <Table
-                size="small"
+            <DataTable
+                size="sm"
                 rowKey="key"
                 dataSource={filteredParams}
-                pagination={{ pageSize: 50, size: 'small', showSizeChanger: false }}
+                pagination={{ pageSize: 50, showSizeChanger: false }}
                 columns={[
                     {
                         title: t('mongo.status.serverStatus.colGroup', '所属分组'),
                         dataIndex: 'section',
                         width: 140,
-                        render: (sec) => <Tag color="default">{sec}</Tag>,
+                        render: (sec) => <Tag tone="default">{sec}</Tag>,
                     },
                     {
                         title: t('mongo.status.serverStatus.colKey', '参数名称 (Key)'),

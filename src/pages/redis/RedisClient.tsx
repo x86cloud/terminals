@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { App } from 'antd'
+import { toast } from '@/components/ui'
 import { Database, Zap, ShieldCheck, Radio, Bell, ListOrdered, Activity } from 'lucide-react'
 import { API } from '@/api'
 import type {
@@ -53,7 +53,6 @@ interface Props {
 
 export default function RedisClient({ session, onClose, onDbChange, active = true }: Props) {
     const { t } = useTranslation(['redis', 'common'])
-    const { message } = App.useApp()
     const [tab, setTab] = useState<Tab>('keys')
     const [createKeyOpen, setCreateKeyOpen] = useState(false)
 
@@ -150,7 +149,7 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
         if (!m) return
         const lower = m.toLowerCase()
         if (m.includes('失败') || m.includes('ERROR') || m.includes('错误') || lower.includes('fail') || lower.includes('error')) {
-            message.error(m)
+            toast.error(m)
         } else if (
             m.includes('成功') ||
             m.includes('已保存') ||
@@ -169,11 +168,11 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
             lower.includes('subscribed') ||
             lower.includes('done')
         ) {
-            message.success(m)
+            toast.success(m)
         } else if (m.includes('不是合法') || m.includes('冲突') || m.includes('警告') || m.includes('中止') || lower.includes('aborted') || lower.includes('warn') || lower.includes('conflict')) {
-            message.warning(m)
+            toast.warning(m)
         } else {
-            message.info(m)
+            toast.info(m)
         }
     }, [])
 

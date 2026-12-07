@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Select, Input, Button, Segmented, Tag, Checkbox, Tooltip, Alert } from 'antd'
+import { Select, Input, Button, Segmented, Tag, Checkbox, Tooltip, Alert } from '@/components/ui'
 import { Copy, PanelLeft, Send, Save, Globe, Clock, Database, Download, Edit2, Trash2, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
@@ -80,9 +80,9 @@ export function HttpToolbar({ state, active = true }: { state: ApiState; active?
 
     return (
         <div className={a.apiToolbar}>
-            <Tooltip title={showApiTree ? t('api:request.hideApiTree', { defaultValue: '隐藏接口列表' }) : t('api:request.showApiTree', { defaultValue: '显示接口列表' })}>
+            <Tooltip content={showApiTree ? t('api:request.hideApiTree', { defaultValue: '隐藏接口列表' }) : t('api:request.showApiTree', { defaultValue: '显示接口列表' })}>
                 <Button
-                    type="text"
+                    variant="ghost"
                     style={{ flexShrink: 0, height: 34, width: 34, padding: 0 }}
                     icon={<PanelLeft size={16} />}
                     onClick={() => setShowApiTree((v) => !v)}
@@ -91,8 +91,7 @@ export function HttpToolbar({ state, active = true }: { state: ApiState; active?
 
             <Segmented
                 value={mode}
-                style={{ flexShrink: 0, height: 34, display: 'flex', alignItems: 'center' }}
-                onChange={(v) => state.wsSwitchMode(v as any)}
+                onValueChange={(v) => state.wsSwitchMode(v as any)}
                 options={[
                     { label: 'HTTP', value: 'http' },
                     { label: 'WebSocket', value: 'ws' },
@@ -103,7 +102,7 @@ export function HttpToolbar({ state, active = true }: { state: ApiState; active?
                 <Select
                     style={{ flexShrink: 0, width: 105, height: 34 }}
                     value={method}
-                    onChange={(v) => setMethod(v as ApiState['method'])}
+                    onValueChange={(v) => setMethod(v as ApiState['method'])}
                     options={methodOptions}
                 />
             )}
@@ -113,7 +112,7 @@ export function HttpToolbar({ state, active = true }: { state: ApiState; active?
                 placeholder={mode === 'ws' ? 'ws://example.com/ws' : 'https://example.com/api/v1/resource'}
                 value={url}
                 spellCheck={false}
-                onChange={(e) => updateUrl(e.target.value)}
+                onValueChange={updateUrl}
                 onKeyDown={(e) => {
                     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                         e.preventDefault()
@@ -135,7 +134,7 @@ export function HttpToolbar({ state, active = true }: { state: ApiState; active?
                         style={{ flexShrink: 0, width: 140, height: 34, fontSize: 13 }}
                         value={editingNameValue}
                         placeholder={t('api:request.inputApiNamePlaceholder', { defaultValue: '输入新接口名称' })}
-                        onChange={(e) => setEditingNameValue(e.target.value)}
+                        onValueChange={setEditingNameValue}
                         onBlur={saveEditingName}
                         onKeyDown={(e) => {
                             if (e.key === 'Enter') {
@@ -147,9 +146,9 @@ export function HttpToolbar({ state, active = true }: { state: ApiState; active?
                         }}
                     />
                 ) : (
-                    <Tooltip title={t('api:request.editApiName', { defaultValue: '点击修改接口名称' })}>
+                    <Tooltip content={t('api:request.editApiName', { defaultValue: '点击修改接口名称' })}>
                         <Tag
-                            color="blue"
+                            tone="blue"
                             style={{
                                 flexShrink: 1,
                                 height: 34,
@@ -177,7 +176,7 @@ export function HttpToolbar({ state, active = true }: { state: ApiState; active?
             )}
 
             {/* 保存修改按钮 */}
-            <Tooltip title={currentApiId ? (isModified ? t('api:request.saveModifiedTip', { defaultValue: '接口内容已变更，点击保存修改 (Ctrl+S)' }) : t('api:request.savedTip', { defaultValue: '当前配置已保存 (Ctrl+S)' })) : t('api:request.saveAsNewTip', { defaultValue: '保存为新接口 (Ctrl+S)' })}>
+            <Tooltip content={currentApiId ? (isModified ? t('api:request.saveModifiedTip', { defaultValue: '接口内容已变更，点击保存修改 (Ctrl+S)' }) : t('api:request.savedTip', { defaultValue: '当前配置已保存 (Ctrl+S)' })) : t('api:request.saveAsNewTip', { defaultValue: '保存为新接口 (Ctrl+S)' })}>
                 <Button
                     style={{
                         flexShrink: 0,
@@ -197,12 +196,12 @@ export function HttpToolbar({ state, active = true }: { state: ApiState; active?
 
             {mode === 'ws' ? (
                 wsStatus === 'open' ? (
-                    <Button danger style={{ flexShrink: 0, height: 34, padding: '0 16px' }} onClick={wsDisconnect}>
+                    <Button variant="danger" style={{ flexShrink: 0, height: 34, padding: '0 16px' }} onClick={wsDisconnect}>
                         {t('api:request.disconnect', { defaultValue: '断开' })}
                     </Button>
                 ) : (
                     <Button
-                        type="primary"
+                        variant="primary"
                         style={{ flexShrink: 0, height: 34, padding: '0 16px', fontWeight: 600 }}
                         loading={wsConnecting}
                         onClick={wsConnect}
@@ -213,7 +212,7 @@ export function HttpToolbar({ state, active = true }: { state: ApiState; active?
             ) : (
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                     <Button
-                        type="primary"
+                        variant="primary"
                         style={{ flexShrink: 0, height: 34, padding: '0 16px', fontWeight: 600 }}
                         icon={<Send size={14} />}
                         loading={sending}
@@ -222,9 +221,9 @@ export function HttpToolbar({ state, active = true }: { state: ApiState; active?
                         {t('api:request.send', { defaultValue: '发送' })}
                     </Button>
                     {sending && (
-                        <Tooltip title={t('common:cancel', { defaultValue: '取消' })}>
+                        <Tooltip content={t('common:cancel', { defaultValue: '取消' })}>
                             <Button
-                                danger
+                                variant="danger"
                                 style={{ flexShrink: 0, height: 34, width: 34, padding: 0 }}
                                 icon={<X size={14} />}
                                 onClick={cancelSend}
@@ -254,7 +253,7 @@ export function HttpResponseArea({ state }: { state: ApiState }) {
                 {response ? (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <Tag
-                            color={response.error ? 'error' : response.statusCode >= 200 && response.statusCode < 300 ? 'success' : response.statusCode >= 400 ? 'error' : 'warning'}
+                            tone={response.error ? 'error' : response.statusCode >= 200 && response.statusCode < 300 ? 'success' : response.statusCode >= 400 ? 'error' : 'warning'}
                             style={{ fontWeight: 700, padding: '2px 8px', fontSize: 13 }}
                         >
                             {response.error
@@ -266,12 +265,12 @@ export function HttpResponseArea({ state }: { state: ApiState }) {
                                     : `${response.statusCode || 'OK'}`}
                         </Tag>
                         {response.durationMs > 0 && (
-                            <Tag color="geekblue" icon={<Clock size={12} style={{ verticalAlign: -1, marginRight: 4 }} />} style={{ padding: '2px 8px', fontSize: 12 }}>
+                            <Tag tone="primary" icon={<Clock size={12} style={{ verticalAlign: -1, marginRight: 4 }} />} style={{ padding: '2px 8px', fontSize: 12 }}>
                                 {response.durationMs} ms
                             </Tag>
                         )}
                         {response.size > 0 && (
-                            <Tag color="purple" icon={<Database size={12} style={{ verticalAlign: -1, marginRight: 4 }} />} style={{ padding: '2px 8px', fontSize: 12 }}>
+                            <Tag tone="purple" icon={<Database size={12} style={{ verticalAlign: -1, marginRight: 4 }} />} style={{ padding: '2px 8px', fontSize: 12 }}>
                                 {response.size >= 1024
                                     ? (response.size / 1024).toFixed(1) + ' KB'
                                     : response.size + ' B'}
@@ -284,7 +283,7 @@ export function HttpResponseArea({ state }: { state: ApiState }) {
                 {response && (
                     <Segmented
                         value={respTab}
-                        onChange={(v) => setRespTab(v as any)}
+                        onValueChange={(v) => setRespTab(v as any)}
                         options={[
                             { label: t('api:request.respBody', { defaultValue: `响应体 (${respLang.toUpperCase()})`, lang: respLang.toUpperCase() }), value: 'body' },
                             { label: t('api:request.respHeaders', { defaultValue: `响应头 (${respHeaders.length})`, count: respHeaders.length }), value: 'headers' },
@@ -306,9 +305,8 @@ export function HttpResponseArea({ state }: { state: ApiState }) {
                         {response.error && (
                             <div style={{ padding: '10px 14px' }}>
                                 <Alert
-                                    type="error"
-                                    showIcon
-                                    message={t('api:request.requestFailed', { defaultValue: '请求失败' })}
+                                    variant="error"
+                                    title={t('api:request.requestFailed', { defaultValue: '请求失败' })}
                                     description={response.error}
                                 />
                             </div>
@@ -316,13 +314,13 @@ export function HttpResponseArea({ state }: { state: ApiState }) {
                         <div className={a.respBodyTools}>
                             <Checkbox
                                 checked={bodyPretty}
-                                onChange={(e) => setBodyPretty(e.target.checked)}
+                                onCheckedChange={setBodyPretty}
                             >
                                 {t('api:request.prettifyJson', { defaultValue: '美化 JSON' })}
                             </Checkbox>
                             {state.isLargeResponse && !state.forcePrettyLarge && (
                                 <Button
-                                    size="small"
+                                    size="sm"
                                     onClick={() => state.setForcePrettyLarge(true)}
                                 >
                                     {t('api:request.formatLargeJson', { defaultValue: '格式化大 JSON' })}
@@ -369,9 +367,9 @@ export function HttpResponseArea({ state }: { state: ApiState }) {
                             <div key={k} className={a.respHeaderRow}>
                                 <span className={a.respHeaderKey}>{k}</span>
                                 <span className={a.respHeaderVal}>{v}</span>
-                                <Tooltip title={t('common:copy', { defaultValue: '复制' })}>
+                                <Tooltip content={t('common:copy', { defaultValue: '复制' })}>
                                     <Button
-                                        type="text"
+                                        variant="ghost"
                                         style={{ height: 26, width: 26, padding: 0 }}
                                         icon={<Copy size={12} />}
                                         onClick={() => copy(`${k}: ${v}`)}

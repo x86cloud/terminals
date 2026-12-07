@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react'
-import { Table, Input, InputNumber, Button, Space, Tooltip, Modal, Drawer, Tag, Popconfirm, App } from 'antd'
+import { DataTable, type DataTableColumn, Input, InputNumber, Button, Inline, Tooltip, Modal, Drawer, Tag, Popconfirm, toast } from '@/components/ui'
 import { Search, Plus, Trash2, Edit3, Eye, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
@@ -25,7 +25,6 @@ interface ZSetRow {
 
 export default function ZSetViewer({ session, selected, value, onReload, flash }: Props) {
     const { t } = useTranslation('redis')
-    const { message } = App.useApp()
     const [searchText, setSearchText] = useState('')
     const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([])
 
@@ -84,17 +83,17 @@ export default function ZSetViewer({ session, selected, value, onReload, flash }
 
     const handleSave = async () => {
         if (!modalMember.trim()) {
-            message.warning(t('viewers.zset.reqMember'))
+            toast.warning(t('viewers.zset.reqMember'))
             return
         }
         setSubmitting(true)
         try {
             await API.redisZSetAdd(session.id, selected, modalMember.trim(), modalScore ?? 0)
-            message.success(isAdding ? t('viewers.zset.memberAdded', { member: modalMember }) : t('viewers.zset.scoreUpdated', { score: modalScore }))
+            toast.success(isAdding ? t('viewers.zset.memberAdded', { member: modalMember }) : t('viewers.zset.scoreUpdated', { score: modalScore }))
             setModalOpen(false)
             onReload()
         } catch (e: any) {
-            message.error(t('viewers.zset.opFail', { error: e?.message || e }))
+            toast.error(t('viewers.zset.opFail', { error: e?.message || e }))
         } finally {
             setSubmitting(false)
         }
@@ -103,10 +102,10 @@ export default function ZSetViewer({ session, selected, value, onReload, flash }
     const handleDeleteSingle = async (member: string) => {
         try {
             await API.redisZSetRem(session.id, selected, [member])
-            message.success(t('viewers.zset.memberRemoved'))
+            toast.success(t('viewers.zset.memberRemoved'))
             onReload()
         } catch (e: any) {
-            message.error(t('viewers.zset.removeFail', { error: e?.message || e }))
+            toast.error(t('viewers.zset.removeFail', { error: e?.message || e }))
         }
     }
 
@@ -115,21 +114,21 @@ export default function ZSetViewer({ session, selected, value, onReload, flash }
         if (members.length === 0) return
         try {
             await API.redisZSetRem(session.id, selected, members)
-            message.success(t('viewers.zset.batchRemoved', { count: members.length }))
+            toast.success(t('viewers.zset.batchRemoved', { count: members.length }))
             setSelectedRowKeys([])
             onReload()
         } catch (e: any) {
-            message.error(t('viewers.zset.batchRemoveFail', { error: e?.message || e }))
+            toast.error(t('viewers.zset.batchRemoveFail', { error: e?.message || e }))
         }
     }
 
-    const columns = [
+    const columns: DataTableColumn<ZSetRow>[] = [
         {
             title: t('viewers.zset.colRank'),
             width: 90,
             align: 'center' as const,
             render: (_: any, __: any, index: number) => (
-                <Tag color="cyan" style={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                <Tag tone="cyan" style={{ fontFamily: 'monospace', fontWeight: 600 }}>
                     #{index + 1}
                 </Tag>
             ),
@@ -163,7 +162,7 @@ export default function ZSetViewer({ session, selected, value, onReload, flash }
                         >
                             {member}
                         </span>
-                        {isJson && <Tag color="geekblue" style={{ fontSize: 10, padding: '0 4px', lineHeight: '16px' }}>JSON</Tag>}
+                        {isJson && <Tag tone="blue" style={{ fontSize: 10, padding: '0 4px', lineHeight: '16px' }}>JSON</Tag>}
                     </div>
                 )
             },
@@ -183,19 +182,19 @@ export default function ZSetViewer({ session, selected, value, onReload, flash }
             width: 120,
             align: 'right' as const,
             render: (_: any, row: ZSetRow) => (
-                <Space size={2}>
-                    <Tooltip title={t('viewers.zset.inspectTooltip')}>
+                <Inline gap={2}>
+                    <Tooltip content={t('viewers.zset.inspectTooltip')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Eye size={12} />}
                             onClick={() => setInspectDrawer({ open: true, member: row.member, score: row.score })}
                         />
                     </Tooltip>
-                    <Tooltip title={t('viewers.zset.editScoreTooltip')}>
+                    <Tooltip content={t('viewers.zset.editScoreTooltip')}>
                         <Button
-                            size="small"
-                            type="text"
+                            size="sm"
+                            variant="ghost"
                             icon={<Edit3 size={12} />}
                             onClick={() => {
                                 setIsAdding(false)
@@ -208,15 +207,15 @@ export default function ZSetViewer({ session, selected, value, onReload, flash }
                     <Popconfirm
                         title={t('viewers.zset.removeConfirm')}
                         onConfirm={() => handleDeleteSingle(row.member)}
-                        okText={t('viewers.common.delete')}
+                        confirmText={t('viewers.common.delete')}
                         cancelText={t('viewers.common.cancel')}
-                        okButtonProps={{ danger: true }}
+                        danger
                     >
-                        <Tooltip title={t('viewers.zset.removeTooltip')}>
-                            <Button size="small" type="text" danger icon={<Trash2 size={12} />} />
+                        <Tooltip content={t('viewers.zset.removeTooltip')}>
+                            <Button size="sm" variant="danger-ghost" icon={<Trash2 size={12} />} />
                         </Tooltip>
                     </Popconfirm>
-                </Space>
+                </Inline>
             ),
         },
     ]
@@ -226,7 +225,7 @@ export default function ZSetViewer({ session, selected, value, onReload, flash }
             <div className={s.viewerToolbar}>
                 <div className={s.toolbarLeft}>
                     <Input
-                        size="small"
+                        size="sm"
                         prefix={<Search size={12} style={{ color: 'var(--text-dim)' }} />}
                         placeholder={t('viewers.zset.searchPlaceholder')}
                         value={searchText}
@@ -242,11 +241,11 @@ export default function ZSetViewer({ session, selected, value, onReload, flash }
                         <Popconfirm
                             title={t('viewers.zset.batchRemoveConfirm', { count: selectedRowKeys.length })}
                             onConfirm={handleBatchDelete}
-                            okText={t('viewers.common.batchRemove')}
+                            confirmText={t('viewers.common.batchRemove')}
                             cancelText={t('viewers.common.cancel')}
-                            okButtonProps={{ danger: true }}
+                            danger
                         >
-                            <Button size="small" danger icon={<Trash2 size={12} />}>
+                            <Button size="sm" variant="danger" icon={<Trash2 size={12} />}>
                                 {t('viewers.zset.batchRemoveBtn', { count: selectedRowKeys.length })}
                             </Button>
                         </Popconfirm>
@@ -255,8 +254,8 @@ export default function ZSetViewer({ session, selected, value, onReload, flash }
 
                 <div className={s.toolbarRight}>
                     <Button
-                        size="small"
-                        type="primary"
+                        size="sm"
+                        variant="primary"
                         icon={<Plus size={12} />}
                         onClick={() => {
                             setIsAdding(true)
@@ -271,42 +270,39 @@ export default function ZSetViewer({ session, selected, value, onReload, flash }
             </div>
 
             <div className={s.tableArea}>
-                <Table
-                    size="small"
+                <DataTable
+                    size="sm"
                     rowKey="member"
                     dataSource={filteredRows}
                     columns={columns}
                     pagination={{
-                        defaultPageSize: 50,
+                        pageSize: 50,
                         pageSizeOptions: ['20', '50', '100', '200'],
                         showSizeChanger: true,
                         showTotal: (total) => t('viewers.common.totalRecords', { total }),
-                        size: 'small',
                     }}
                     rowSelection={{
                         selectedRowKeys,
                         onChange: setSelectedRowKeys,
                     }}
-                    locale={{
-                        emptyText: (
-                            <div className={s.emptyTip}>
-                                <span>{t('viewers.zset.emptyZSet')}</span>
-                                <Button
-                                    size="small"
-                                    type="primary"
-                                    icon={<Plus size={12} />}
-                                    onClick={() => {
-                                        setIsAdding(true)
-                                        setModalMember('')
-                                        setModalScore(0)
-                                        setModalOpen(true)
-                                    }}
-                                >
-                                    {t('viewers.zset.addFirstMember')}
-                                </Button>
-                            </div>
-                        ),
-                    }}
+                    emptyText={
+                        <div className={s.emptyTip}>
+                            <span>{t('viewers.zset.emptyZSet')}</span>
+                            <Button
+                                size="sm"
+                                variant="primary"
+                                icon={<Plus size={12} />}
+                                onClick={() => {
+                                    setIsAdding(true)
+                                    setModalMember('')
+                                    setModalScore(0)
+                                    setModalOpen(true)
+                                }}
+                            >
+                                {t('viewers.zset.addFirstMember')}
+                            </Button>
+                        </div>
+                    }
                 />
             </div>
 
@@ -314,12 +310,18 @@ export default function ZSetViewer({ session, selected, value, onReload, flash }
             <Modal
                 title={isAdding ? t('viewers.zset.addModalTitle') : t('viewers.zset.editScoreModalTitle', { member: modalMember })}
                 open={modalOpen}
-                onOk={handleSave}
-                confirmLoading={submitting}
-                onCancel={() => setModalOpen(false)}
-                okText={t('viewers.common.saveWrite')}
-                cancelText={t('viewers.common.cancel')}
+                onOpenChange={setModalOpen}
                 width={520}
+                footer={
+                    <>
+                        <Button size="sm" onClick={() => setModalOpen(false)} disabled={submitting}>
+                            {t('viewers.common.cancel')}
+                        </Button>
+                        <Button size="sm" variant="primary" loading={submitting} onClick={handleSave}>
+                            {t('viewers.common.saveWrite')}
+                        </Button>
+                    </>
+                }
             >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 16 }}>
                     <div>
@@ -338,7 +340,7 @@ export default function ZSetViewer({ session, selected, value, onReload, flash }
                             step={1}
                             placeholder={t('viewers.zset.scorePlaceholder')}
                             value={modalScore}
-                            onChange={(v) => setModalScore(v ?? 0)}
+                            onValueChange={(v) => setModalScore(v ?? 0)}
                         />
                     </div>
                 </div>
@@ -348,16 +350,16 @@ export default function ZSetViewer({ session, selected, value, onReload, flash }
             <Drawer
                 title={t('viewers.zset.inspectTitle', { score: inspectDrawer.score })}
                 open={inspectDrawer.open}
-                onClose={() => setInspectDrawer({ open: false, member: '', score: 0 })}
+                onOpenChange={(open) => { if (!open) setInspectDrawer({ open: false, member: '', score: 0 }) }}
                 size={600}
-                extra={
-                    <Space size={6}>
-                        <Button size="small" icon={<Copy size={12} />} onClick={async () => { if (await copyText(inspectDrawer.member)) message.success(t('viewers.common.copiedMember')) }}>
+                headerExtra={
+                    <Inline gap={6}>
+                        <Button size="sm" icon={<Copy size={12} />} onClick={async () => { if (await copyText(inspectDrawer.member)) toast.success(t('viewers.common.copiedMember')) }}>
                             {t('viewers.common.copy')}
                         </Button>
                         <Button
-                            size="small"
-                            type="primary"
+                            size="sm"
+                            variant="primary"
                             icon={<Edit3 size={12} />}
                             onClick={() => {
                                 setInspectDrawer({ open: false, member: '', score: 0 })
@@ -369,7 +371,7 @@ export default function ZSetViewer({ session, selected, value, onReload, flash }
                         >
                             {t('viewers.zset.modifyScore')}
                         </Button>
-                    </Space>
+                    </Inline>
                 }
             >
                 <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
-import { Table, Button, Tag, Input, Switch, Tooltip, Popconfirm, Space, Segmented, App } from 'antd'
+import { DataTable, Button, Tag, Input, Switch, Tooltip, Popconfirm, Inline, Segmented, toast } from '@/components/ui'
 import { RotateCw, Activity, HardDrive, ShieldCheck, Clock, Search, Copy, Check } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
@@ -20,7 +20,6 @@ export default function StatusPanel({
     active?: boolean
 }) {
     const { t } = useTranslation(['db', 'common'])
-    const { message } = App.useApp()
     const { activeTarget } = useSession()
     const isActive = active && (!sessionId || (activeTarget?.kind === 'postgres' && activeTarget.id === sessionId))
 
@@ -79,13 +78,13 @@ export default function StatusPanel({
         try {
             const ok = await API.postgresKillSession(serverId, dbName, pid, terminate)
             if (ok) {
-                message.success(terminate ? t('postgres.status.killTerminated', { pid }) : t('postgres.status.killCanceled', { pid }))
+                toast.success(terminate ? t('postgres.status.killTerminated', { pid }) : t('postgres.status.killCanceled', { pid }))
                 void loadMetrics()
             } else {
-                message.warning(t('postgres.status.killWarn'))
+                toast.warning(t('postgres.status.killWarn'))
             }
         } catch (e: any) {
-            message.error(t('postgres.status.opFail', { error: e.message || e }))
+            toast.error(t('postgres.status.opFail', { error: e.message || e }))
         }
     }
 
@@ -168,9 +167,9 @@ export default function StatusPanel({
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                         <Segmented
-                            size="small"
+                            size="sm"
                             value={stateFilter}
-                            onChange={(v) => setStateFilter(v as any)}
+                            onValueChange={(v) => setStateFilter(v as any)}
                             options={[
                                 { label: t('postgres.status.allCount', { count: sessions.length }), value: 'all' },
                                 { label: t('postgres.status.activeCount', { count: activeCount }), value: 'active' },
@@ -179,7 +178,7 @@ export default function StatusPanel({
                         />
 
                         <Input
-                            size="small"
+                            size="sm"
                             placeholder={t('postgres.status.searchPlaceholder')}
                             value={searchUser}
                             allowClear
@@ -188,14 +187,14 @@ export default function StatusPanel({
                             onChange={(e) => setSearchUser(e.target.value)}
                         />
 
-                        <Space size={6}>
+                        <Inline gap={6}>
                             <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{t('postgres.status.autoRefresh')}</span>
-                            <Switch size="small" checked={autoRefresh} onChange={setAutoRefresh} />
-                        </Space>
+                            <Switch size="sm" checked={autoRefresh} onCheckedChange={setAutoRefresh} />
+                        </Inline>
 
-                        <Tooltip title={t('postgres.status.manualRefresh')}>
+                        <Tooltip content={t('postgres.status.manualRefresh')}>
                             <Button
-                                size="small"
+                                size="sm"
                                 icon={<RotateCw size={13} />}
                                 loading={loading}
                                 onClick={loadMetrics}
@@ -205,14 +204,14 @@ export default function StatusPanel({
                 </div>
 
                 <div className={pg.tableWrap}>
-                    <Table
-                        size="small"
+                    <DataTable
+                        size="sm"
                         dataSource={filteredSessions}
                         rowKey="pid"
                         scroll={{ x: 950 }}
-                        pagination={{ pageSize: 20, size: 'small', showSizeChanger: true, pageSizeOptions: ['20', '50', '100'] }}
+                        pagination={{ pageSize: 20, showSizeChanger: true, pageSizeOptions: ['20', '50', '100'] }}
                         columns={[
-                            { title: t('postgres.status.colPid'), dataIndex: 'pid', width: 80, fixed: 'left' },
+                            { title: t('postgres.status.colPid'), dataIndex: 'pid', width: 80 },
                             {
                                 title: t('postgres.status.colUser'),
                                 dataIndex: 'user',
@@ -229,20 +228,20 @@ export default function StatusPanel({
                                 dataIndex: 'state',
                                 width: 120,
                                 render: (st) => {
-                                    const color =
+                                    const tone =
                                         st === 'active'
                                             ? 'green'
-                                             : st === 'idle in transaction'
+                                            : st === 'idle in transaction'
                                             ? 'orange'
                                             : 'default'
-                                    return <Tag color={color}>{st || '-'}</Tag>
+                                    return <Tag tone={tone}>{st || '-'}</Tag>
                                 },
                             },
                             {
                                 title: t('postgres.status.colDuration'),
                                 dataIndex: 'durationSec',
                                 width: 90,
-                                render: (sec) => (sec > 5 ? <Tag color="error">{sec}s</Tag> : (sec + 's')),
+                                render: (sec) => (sec > 5 ? <Tag tone="error">{sec}s</Tag> : (sec + 's')),
                             },
                             {
                                 title: t('postgres.status.colWaitEvent'),
@@ -260,10 +259,10 @@ export default function StatusPanel({
                                             {q || '-'}
                                         </span>
                                         {q && (
-                                            <Tooltip title={t('postgres.status.copySql')}>
+                                            <Tooltip content={t('postgres.status.copySql')}>
                                                 <Button
-                                                    size="small"
-                                                    type="text"
+                                                    size="sm"
+                                                    variant="ghost"
                                                     style={{ width: 20, height: 20, padding: 0, flexShrink: 0 }}
                                                     icon={copiedPid === r.pid ? <Check size={11} color="#52c41a" /> : <Copy size={11} />}
                                                     onClick={() => copySql(r.pid, q)}
@@ -276,27 +275,26 @@ export default function StatusPanel({
                             {
                                 title: t('postgres.status.colAction'),
                                 width: 120,
-                                fixed: 'right',
                                 render: (_, r: PgSession) => (
-                                    <Space size={6}>
+                                    <Inline gap={6}>
                                         <Popconfirm
                                             title={t('postgres.status.cancelConfirm')}
                                             onConfirm={() => handleKill(r.pid, false)}
                                         >
-                                            <Button size="small" type="link" style={{ padding: 0 }}>
+                                            <Button size="sm" variant="link" style={{ padding: 0 }}>
                                                 {t('postgres.status.cancel')}
                                             </Button>
                                         </Popconfirm>
                                         <Popconfirm
                                             title={t('postgres.status.terminateConfirm')}
-                                            okButtonProps={{ danger: true }}
+                                            danger
                                             onConfirm={() => handleKill(r.pid, true)}
                                         >
-                                            <Button size="small" type="link" danger style={{ padding: 0 }}>
+                                            <Button size="sm" variant="danger-ghost" style={{ padding: 0 }}>
                                                 {t('postgres.status.terminate')}
                                             </Button>
                                         </Popconfirm>
-                                    </Space>
+                                    </Inline>
                                 ),
                             },
                         ]}

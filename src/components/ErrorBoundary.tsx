@@ -1,5 +1,5 @@
 import { Component, ErrorInfo, ReactNode } from 'react'
-import { Button, Result, Space } from 'antd'
+import { Button, Result, Inline } from '@/components/ui'
 import i18n from '@/i18n'
 import s from './ErrorBoundary.module.less'
 
@@ -41,8 +41,8 @@ export default class ErrorBoundary extends Component<Props, State> {
                         title={this.props.title || i18n.t('common:errorBoundary.defaultTitle', '页面渲染异常')}
                         subTitle={this.state.error?.message || i18n.t('common:errorBoundary.defaultMessage', '发生了未捕获的渲染错误')}
                         extra={
-                            <Space size={12}>
-                                <Button type="primary" onClick={this.handleReset}>
+                            <Inline gap={12}>
+                                <Button variant="primary" onClick={this.handleReset}>
                                     {i18n.t('common:retry', '重试加载')}
                                 </Button>
                                 {this.props.onClose && (
@@ -50,7 +50,7 @@ export default class ErrorBoundary extends Component<Props, State> {
                                         {i18n.t('common:closeTab', '关闭标签页')}
                                     </Button>
                                 )}
-                            </Space>
+                            </Inline>
                         }
                     />
                 </div>

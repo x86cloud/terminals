@@ -1,6 +1,5 @@
 import { Play, Square, RotateCw, FileText, Terminal } from 'lucide-react'
-import { Table as AntTable, Button as AntButton, Space as AntSpace, Tag as AntTag, Tooltip as AntTooltip } from 'antd'
-import type { ColumnsType } from 'antd/es/table'
+import { DataTable, type DataTableColumn, Button, Inline, Tag, Tooltip } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import type { DockerComposeServiceInfo } from '@/types'
 import type { ContainerExecTarget } from '@/components/common/ContainerTerminalModal'
@@ -25,7 +24,7 @@ export default function ComposeServiceSubTable({
 }: Props) {
     const { t } = useTranslation(['docker', 'common'])
 
-    const serviceSubColumns: ColumnsType<DockerComposeServiceInfo> = [
+    const serviceSubColumns: DataTableColumn<DockerComposeServiceInfo>[] = [
         {
             title: t('compose.colService', { defaultValue: '服务名' }),
             dataIndex: 'serviceName',
@@ -71,9 +70,9 @@ export default function ComposeServiceSubTable({
             render: (state: string) => {
                 const isRunning = state === 'running'
                 return (
-                    <AntTag color={isRunning ? 'success' : 'default'} style={{ margin: 0 }}>
+                    <Tag tone={isRunning ? 'success' : 'default'} style={{ margin: 0 }}>
                         {state}
-                    </AntTag>
+                    </Tag>
                 )
             },
         },
@@ -85,54 +84,54 @@ export default function ComposeServiceSubTable({
                 const isRunning = record.state === 'running'
                 const svcBusy = busyContainers[record.containerId]
                 return (
-                    <AntSpace size={4}>
+                    <Inline gap={4}>
                         {isRunning ? (
                             <>
-                                <AntTooltip title={t('containers.stopTooltip', { defaultValue: '停止容器' })}>
-                                    <AntButton
-                                        size="small"
-                                        type="text"
+                                <Tooltip content={t('containers.stopTooltip', { defaultValue: '停止容器' })}>
+                                    <Button
+                                        size="sm"
+                                        variant="ghost"
                                         loading={svcBusy === 'stop'}
                                         disabled={!!svcBusy && svcBusy !== 'stop'}
                                         icon={<Square size={13} color="var(--warn)" />}
                                         onClick={() => onContainerControl(record.containerId, 'stop')}
                                     />
-                                </AntTooltip>
-                                <AntTooltip title={t('containers.restartTooltip', { defaultValue: '重启容器' })}>
-                                    <AntButton
-                                        size="small"
-                                        type="text"
+                                </Tooltip>
+                                <Tooltip content={t('containers.restartTooltip', { defaultValue: '重启容器' })}>
+                                    <Button
+                                        size="sm"
+                                        variant="ghost"
                                         loading={svcBusy === 'restart'}
                                         disabled={!!svcBusy && svcBusy !== 'restart'}
                                         icon={<RotateCw size={13} color="var(--accent)" />}
                                         onClick={() => onContainerControl(record.containerId, 'restart')}
                                     />
-                                </AntTooltip>
+                                </Tooltip>
                             </>
                         ) : (
-                            <AntTooltip title={t('containers.startTooltip', { defaultValue: '启动容器' })}>
-                                <AntButton
-                                    size="small"
-                                    type="text"
+                            <Tooltip content={t('containers.startTooltip', { defaultValue: '启动容器' })}>
+                                <Button
+                                    size="sm"
+                                    variant="ghost"
                                     loading={svcBusy === 'start'}
                                     disabled={!!svcBusy && svcBusy !== 'start'}
                                     icon={<Play size={13} color="var(--ok)" />}
                                     onClick={() => onContainerControl(record.containerId, 'start')}
                                 />
-                            </AntTooltip>
+                            </Tooltip>
                         )}
-                        <AntTooltip title={t('containers.logsTooltip', { defaultValue: '查看实时日志' })}>
-                            <AntButton
-                                size="small"
-                                type="text"
+                        <Tooltip content={t('containers.logsTooltip', { defaultValue: '查看实时日志' })}>
+                            <Button
+                                size="sm"
+                                variant="ghost"
                                 icon={<FileText size={13} />}
                                 onClick={() => onOpenLogs(record)}
                             />
-                        </AntTooltip>
-                        <AntTooltip title={t('containers.execTooltip', { defaultValue: '终端 (Exec)' })}>
-                            <AntButton
-                                size="small"
-                                type="text"
+                        </Tooltip>
+                        <Tooltip content={t('containers.execTooltip', { defaultValue: '终端 (Exec)' })}>
+                            <Button
+                                size="sm"
+                                variant="ghost"
                                 disabled={!isRunning}
                                 icon={<Terminal size={13} />}
                                 onClick={() =>
@@ -145,8 +144,8 @@ export default function ComposeServiceSubTable({
                                     })
                                 }
                             />
-                        </AntTooltip>
-                    </AntSpace>
+                        </Tooltip>
+                    </Inline>
                 )
             },
         },
@@ -160,12 +159,12 @@ export default function ComposeServiceSubTable({
                     count: services.length,
                 })}
             </div>
-            <AntTable
+            <DataTable
                 columns={serviceSubColumns}
                 dataSource={services}
                 rowKey="containerId"
                 pagination={false}
-                size="small"
+                size="sm"
             />
         </div>
     )

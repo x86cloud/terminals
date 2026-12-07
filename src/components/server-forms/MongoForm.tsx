@@ -1,5 +1,5 @@
 import React from 'react'
-import { Input, InputNumber, Radio, Space, Switch, Collapse, Select, Button } from 'antd'
+import { Input, PasswordInput, InputNumber, RadioGroup, Stack, Inline, Switch, Collapse, Select, Button } from '@/components/ui'
 import { FileSearch, FolderOpen, Key, Network, ShieldCheck, Zap } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
@@ -82,27 +82,29 @@ export const MongoForm: React.FC<ServerFormProps> = ({
     }
 
     return (
-        <Space orientation="vertical" size={14} style={{ width: '100%' }}>
+        <Stack gap={14} style={{ width: '100%' }}>
             <BasicFields form={form} update={update} groups={groups} />
 
             <div>
                 <div style={{ fontSize: 13, marginBottom: 4, fontWeight: 500 }}>{t('server:mongo.accessMode')}</div>
-                <Radio.Group
+                <RadioGroup
+                    variant="button"
                     value={form.mongoAuthMode || 'scram'}
-                    onChange={(e) => update({ mongoAuthMode: e.target.value as any })}
-                    buttonStyle="solid"
-                >
-                    <Radio.Button value="scram">{t('server:mongo.modeScram')}</Radio.Button>
-                    <Radio.Button value="uri">{t('server:mongo.modeUri')}</Radio.Button>
-                    <Radio.Button value="none">{t('server:mongo.modeNone')}</Radio.Button>
-                </Radio.Group>
+                    onValueChange={(val) => update({ mongoAuthMode: val as any })}
+                    options={[
+                        { label: t('server:mongo.modeScram'), value: 'scram' },
+                        { label: t('server:mongo.modeUri'), value: 'uri' },
+                        { label: t('server:mongo.modeNone'), value: 'none' },
+                    ]}
+                />
             </div>
 
             {form.mongoAuthMode === 'uri' ? (
                 <div>
                     <div style={{ fontSize: 13, marginBottom: 4, fontWeight: 500 }}>MongoDB URI</div>
-                    <Space.Compact style={{ width: '100%' }}>
+                    <Inline gap={6} style={{ width: '100%' }}>
                         <Input
+                            style={{ flex: 1 }}
                             placeholder="mongodb://user:pass@host:27017/dbname?authSource=admin"
                             value={form.mongoUri || form.mongoURI || ''}
                             onChange={(e) => update({ mongoUri: e.target.value, mongoURI: undefined })}
@@ -110,7 +112,7 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                         <Button icon={<FileSearch size={14} />} onClick={handleParseMongoURI}>
                             {t('server:mongo.parseFill')}
                         </Button>
-                    </Space.Compact>
+                    </Inline>
                 </div>
             ) : (
                 <>
@@ -131,7 +133,7 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                                 max={65535}
                                 style={{ width: '100%' }}
                                 value={form.port}
-                                onChange={(val) => update({ port: val || 27017 })}
+                                onValueChange={(val) => update({ port: val || 27017 })}
                             />
                         </div>
                     </div>
@@ -148,7 +150,7 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                             </div>
                             <div>
                                 <div style={{ fontSize: 13, marginBottom: 4, fontWeight: 500 }}>{t('server:password')}</div>
-                                <Input.Password
+                                <PasswordInput
                                     placeholder={t('server:passwordPlaceholder')}
                                     value={form.password || ''}
                                     onChange={(e) => update({ password: e.target.value })}
@@ -180,22 +182,21 @@ export const MongoForm: React.FC<ServerFormProps> = ({
 
             {/* 高级折叠面板 */}
             <Collapse
-                ghost
-                size="small"
+                bordered={false}
                 items={[
                     {
                         key: 'tls',
                         label: (
-                            <Space size={6}>
+                            <Inline gap={6}>
                                 <ShieldCheck size={13} color={form.mongoTlsEnabled ? 'var(--accent)' : undefined} />
                                 <span style={{ fontSize: 13, fontWeight: form.mongoTlsEnabled ? 600 : 400 }}>
                                     {t('server:mongo.tlsTitle')}
                                 </span>
                                 {form.mongoTlsEnabled && <span style={{ fontSize: 11, color: 'var(--accent)', marginLeft: 4 }}>[{t('server:enabled')}]</span>}
-                            </Space>
+                            </Inline>
                         ),
                         children: (
-                            <Space orientation="vertical" size={10} style={{ width: '100%' }}>
+                            <Stack gap={10} style={{ width: '100%' }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                     <div>
                                         <div style={{ fontSize: 13, fontWeight: 500 }}>{t('server:mongo.enableTls')}</div>
@@ -203,7 +204,7 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                                     </div>
                                     <Switch
                                         checked={!!form.mongoTlsEnabled}
-                                        onChange={(checked) => update({ mongoTlsEnabled: checked })}
+                                        onCheckedChange={(checked) => update({ mongoTlsEnabled: checked })}
                                     />
                                 </div>
 
@@ -216,14 +217,15 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                                             </div>
                                             <Switch
                                                 checked={!!form.mongoTlsInsecure}
-                                                onChange={(checked) => update({ mongoTlsInsecure: checked })}
+                                                onCheckedChange={(checked) => update({ mongoTlsInsecure: checked })}
                                             />
                                         </div>
 
                                         <div>
                                             <div style={{ fontSize: 12, marginBottom: 4, fontWeight: 500 }}>{t('server:mongo.caCert')}</div>
-                                            <Space.Compact style={{ width: '100%' }}>
+                                            <Inline gap={6} style={{ width: '100%' }}>
                                                 <Input
+                                                    style={{ flex: 1 }}
                                                     placeholder={t('server:mongo.caCertPlaceholder')}
                                                     value={form.mongoTlsCaCert || ''}
                                                     onChange={(e) => update({ mongoTlsCaCert: e.target.value })}
@@ -231,14 +233,15 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                                                 <Button icon={<FolderOpen size={14} />} onClick={() => handlePickCert('mongoTlsCaCert')}>
                                                     {t('server:browse')}
                                                 </Button>
-                                            </Space.Compact>
+                                            </Inline>
                                         </div>
 
                                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                                             <div>
                                                 <div style={{ fontSize: 12, marginBottom: 4, fontWeight: 500 }}>{t('server:mongo.clientCert')}</div>
-                                                <Space.Compact style={{ width: '100%' }}>
+                                                <Inline gap={6} style={{ width: '100%' }}>
                                                     <Input
+                                                        style={{ flex: 1 }}
                                                         placeholder={t('server:mongo.clientCertPlaceholder')}
                                                         value={form.mongoTlsClientCert || ''}
                                                         onChange={(e) => update({ mongoTlsClientCert: e.target.value })}
@@ -246,12 +249,13 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                                                     <Button icon={<FolderOpen size={14} />} onClick={() => handlePickCert('mongoTlsClientCert')}>
                                                         {t('server:browse')}
                                                     </Button>
-                                                </Space.Compact>
+                                                </Inline>
                                             </div>
                                             <div>
                                                 <div style={{ fontSize: 12, marginBottom: 4, fontWeight: 500 }}>{t('server:mongo.clientKey')}</div>
-                                                <Space.Compact style={{ width: '100%' }}>
+                                                <Inline gap={6} style={{ width: '100%' }}>
                                                     <Input
+                                                        style={{ flex: 1 }}
                                                         placeholder={t('server:mongo.clientKeyPlaceholder')}
                                                         value={form.mongoTlsClientKey || ''}
                                                         onChange={(e) => update({ mongoTlsClientKey: e.target.value })}
@@ -259,27 +263,27 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                                                     <Button icon={<Key size={14} />} onClick={() => handlePickCert('mongoTlsClientKey')}>
                                                         {t('server:browse')}
                                                     </Button>
-                                                </Space.Compact>
+                                                </Inline>
                                             </div>
                                         </div>
                                     </>
                                 )}
-                            </Space>
+                            </Stack>
                         ),
                     },
                     {
                         key: 'replica',
                         label: (
-                            <Space size={6}>
+                            <Inline gap={6}>
                                 <Network size={13} color={form.mongoReplicaSet ? 'var(--accent)' : undefined} />
                                 <span style={{ fontSize: 13, fontWeight: form.mongoReplicaSet ? 600 : 400 }}>
                                     {t('server:mongo.replicaTitle')}
                                 </span>
                                 {form.mongoReplicaSet && <span style={{ fontSize: 11, color: 'var(--accent)', marginLeft: 4 }}>[{form.mongoReplicaSet}]</span>}
-                            </Space>
+                            </Inline>
                         ),
                         children: (
-                            <Space orientation="vertical" size={10} style={{ width: '100%' }}>
+                            <Stack gap={10} style={{ width: '100%' }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                     <div>
                                         <div style={{ fontSize: 13, fontWeight: 500 }}>{t('server:mongo.useSrv')}</div>
@@ -287,7 +291,7 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                                     </div>
                                     <Switch
                                         checked={!!form.mongoSrv}
-                                        onChange={(checked) => update({ mongoSrv: checked })}
+                                        onCheckedChange={(checked) => update({ mongoSrv: checked })}
                                     />
                                 </div>
 
@@ -314,7 +318,7 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                                         <Select
                                             style={{ width: '100%' }}
                                             value={form.mongoAuthMech || 'SCRAM-SHA-256'}
-                                            onChange={(v) => update({ mongoAuthMech: v })}
+                                            onValueChange={(v) => update({ mongoAuthMech: v })}
                                             options={[
                                                 { label: t('server:mongo.scramSha256Rec', 'SCRAM-SHA-256 (推荐)'), value: 'SCRAM-SHA-256' },
                                                 { label: 'SCRAM-SHA-1', value: 'SCRAM-SHA-1' },
@@ -330,7 +334,7 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                                     <Select
                                         style={{ width: '100%' }}
                                         value={form.mongoReadPreference || 'primary'}
-                                        onChange={(v) => update({ mongoReadPreference: v })}
+                                        onValueChange={(v) => update({ mongoReadPreference: v })}
                                         options={[
                                             { label: 'Primary', value: 'primary' },
                                             { label: 'PrimaryPreferred', value: 'primaryPreferred' },
@@ -340,19 +344,19 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                                         ]}
                                     />
                                 </div>
-                            </Space>
+                            </Stack>
                         ),
                     },
                     {
                         key: 'pool',
                         label: (
-                            <Space size={6}>
+                            <Inline gap={6}>
                                 <Zap size={13} />
                                 <span style={{ fontSize: 13 }}>{t('server:mongo.poolTimingsTitle')}</span>
-                            </Space>
+                            </Inline>
                         ),
                         children: (
-                            <Space orientation="vertical" size={10} style={{ width: '100%' }}>
+                            <Stack gap={10} style={{ width: '100%' }}>
                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                                     <div>
                                         <div style={{ fontSize: 12, marginBottom: 4 }}>{t('server:mongo.maxPoolSize')}</div>
@@ -361,7 +365,7 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                                             max={1000}
                                             style={{ width: '100%' }}
                                             value={form.mongoMaxPoolSize ?? 100}
-                                            onChange={(v) => update({ mongoMaxPoolSize: v ?? 100 })}
+                                            onValueChange={(v) => update({ mongoMaxPoolSize: v ?? 100 })}
                                         />
                                     </div>
                                     <div>
@@ -371,7 +375,7 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                                             max={100}
                                             style={{ width: '100%' }}
                                             value={form.mongoMinPoolSize ?? 0}
-                                            onChange={(v) => update({ mongoMinPoolSize: v ?? 0 })}
+                                            onValueChange={(v) => update({ mongoMinPoolSize: v ?? 0 })}
                                         />
                                     </div>
                                 </div>
@@ -384,8 +388,8 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                                             max={60}
                                             style={{ width: '100%' }}
                                             value={form.mongoConnectTimeout ?? 10}
-                                            addonAfter={t('server:second')}
-                                            onChange={(v) => update({ mongoConnectTimeout: v ?? 10 })}
+                                            suffix={t('server:second')}
+                                            onValueChange={(v) => update({ mongoConnectTimeout: v ?? 10 })}
                                         />
                                     </div>
                                     <div>
@@ -395,8 +399,8 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                                             max={60}
                                             style={{ width: '100%' }}
                                             value={form.mongoServerSelectTimeout ?? 10}
-                                            addonAfter={t('server:second')}
-                                            onChange={(v) => update({ mongoServerSelectTimeout: v ?? 10 })}
+                                            suffix={t('server:second')}
+                                            onValueChange={(v) => update({ mongoServerSelectTimeout: v ?? 10 })}
                                         />
                                     </div>
                                     <div>
@@ -406,8 +410,8 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                                             max={300}
                                             style={{ width: '100%' }}
                                             value={form.mongoSocketTimeout ?? 30}
-                                            addonAfter={t('server:second')}
-                                            onChange={(v) => update({ mongoSocketTimeout: v ?? 30 })}
+                                            suffix={t('server:second')}
+                                            onValueChange={(v) => update({ mongoSocketTimeout: v ?? 30 })}
                                         />
                                     </div>
                                 </div>
@@ -430,11 +434,11 @@ export const MongoForm: React.FC<ServerFormProps> = ({
                                         />
                                     </div>
                                 </div>
-                            </Space>
+                            </Stack>
                         ),
                     },
                 ]}
             />
-        </Space>
+        </Stack>
     )
 }

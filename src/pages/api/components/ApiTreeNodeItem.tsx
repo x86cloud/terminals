@@ -1,5 +1,5 @@
 import React from 'react'
-import { Tag } from 'antd'
+import { Tag, type TagTone } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { Folder, FolderPlus, Plus, Edit2, Copy, Trash2, FileCode } from 'lucide-react'
 import type { MenuItem, MenuState } from '@/components/ContextMenu'
@@ -7,7 +7,7 @@ import { buildCurlCommand, countApiItems } from '../apiTypes'
 import type { ApiFolderNode, SavedApiItem } from '../apiTypes'
 import a from '../ApiTreeList.module.less'
 
-export const METHOD_COLORS: Record<string, string> = {
+export const METHOD_COLORS: Record<string, TagTone> = {
     GET: 'green',
     POST: 'orange',
     PUT: 'blue',
@@ -15,7 +15,7 @@ export const METHOD_COLORS: Record<string, string> = {
     PATCH: 'purple',
     HEAD: 'cyan',
     OPTIONS: 'default',
-    WS: 'geekblue',
+    WS: 'primary',
 }
 
 export interface NameModalState {
@@ -206,7 +206,7 @@ export function ApiItemTitle({
     const { t } = useTranslation(['api', 'common'])
     const isWs = item.mode === 'ws' || item.method === ('WS' as any)
     const methodTag = isWs ? 'WS' : item.method || 'GET'
-    const color = isWs ? 'geekblue' : METHOD_COLORS[methodTag] || 'default'
+    const color: TagTone = isWs ? 'primary' : METHOD_COLORS[methodTag] || 'default'
     const unnamedApi = t('api:tree.unnamedApi', { defaultValue: '未命名接口' })
 
     const handleContextMenu = (e: React.MouseEvent) => {
@@ -310,7 +310,7 @@ export function ApiItemTitle({
                 title={`${item.name || unnamedApi}\n${item.url || t('api:tree.noUrl', { defaultValue: '未填地址' })}`}
             >
                 <Tag
-                    color={color}
+                    tone={color}
                     style={{
                         fontSize: 11,
                         fontWeight: 700,

@@ -1,0 +1,151 @@
+@import (reference) '../../styles/variables.less';
+
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: @control-h-md;
+    padding: 0 12px;
+    border-radius: @radius-sm;
+    border: 1px solid @border;
+    background: @bg-1-solid;
+    color: @text;
+    font-family: @font-family;
+    font-size: @font-size;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    flex-shrink: 0;
+    cursor: pointer;
+    user-select: none;
+    transition: background @transition-fast ease, border-color @transition-fast ease, color @transition-fast ease, opacity @transition-fast ease;
+
+    &:hover:not(:disabled) {
+        border-color: color-mix(in srgb, @accent 55%, @border);
+        color: @accent;
+        background: @bg-2;
+    }
+
+    &:active:not(:disabled) {
+        transform: translateY(0.5px);
+    }
+
+    &:focus-visible {
+        outline: none;
+        box-shadow: @focus-ring;
+    }
+
+    &:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+}
+
+.sm {
+    height: @control-h-sm;
+    padding: 0 8px;
+    font-size: 12px;
+    gap: 4px;
+}
+
+.lg {
+    height: @control-h-lg;
+    padding: 0 16px;
+    font-size: 14px;
+}
+
+.iconOnly {
+    padding: 0;
+    width: @control-h-md;
+
+    &.sm {
+        width: @control-h-sm;
+    }
+
+    &.lg {
+        width: @control-h-lg;
+    }
+}
+
+.block {
+    width: 100%;
+}
+
+.primary {
+    background: @accent;
+    border-color: @accent;
+    color: #fff;
+
+    &:hover:not(:disabled) {
+        background: @accent-dim;
+        border-color: @accent-dim;
+        color: #fff;
+    }
+}
+
+.secondary {
+    background: @bg-elev-solid;
+    border-color: @border;
+    color: @text;
+}
+
+.ghost {
+    background: transparent;
+    border-color: transparent;
+    color: @text-dim;
+
+    &:hover:not(:disabled) {
+        background: @bg-2;
+        border-color: transparent;
+        color: @text;
+    }
+}
+
+.danger {
+    background: @danger;
+    border-color: @danger;
+    color: #fff;
+
+    &:hover:not(:disabled) {
+        background: color-mix(in srgb, @danger 85%, #000);
+        border-color: color-mix(in srgb, @danger 85%, #000);
+        color: #fff;
+    }
+}
+
+.dangerGhost {
+    background: transparent;
+    border-color: transparent;
+    color: @danger;
+
+    &:hover:not(:disabled) {
+        background: @danger-bg;
+        border-color: transparent;
+        color: @danger;
+    }
+}
+
+.link {
+    background: transparent;
+    border-color: transparent;
+    color: @accent;
+    padding: 0 4px;
+    height: auto;
+
+    &:hover:not(:disabled) {
+        background: transparent;
+        border-color: transparent;
+        color: @accent-dim;
+        text-decoration: underline;
+    }
+}
+
+.spinIcon {
+    animation: uiBtnSpin 0.9s linear infinite;
+}
+
+@keyframes uiBtnSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}

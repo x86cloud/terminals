@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { App as AntdApp } from 'antd'
+import { toast } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { BarChart2, BookOpen, Link as LinkIcon } from 'lucide-react'
 import ClientIcon from '@/components/ClientIcon'
@@ -31,7 +31,6 @@ export default function DetachedWindowApp({
     onToggleTheme,
 }: DetachedWindowAppProps) {
     const { t } = useTranslation(['common', 'sidebar'])
-    const { message } = AntdApp.useApp()
     const { sessions, addSession, updateSession, openTool } = useSession()
 
     const queryParams = useMemo(() => {
@@ -191,7 +190,7 @@ export default function DetachedWindowApp({
         setConfirm,
         emptyConfirm,
         t,
-        onError: (msg) => message.error(msg),
+        onError: (msg) => toast.error(msg),
     })
 
     const handlePathChange = useCallback((sessionId: string, p: string) => {

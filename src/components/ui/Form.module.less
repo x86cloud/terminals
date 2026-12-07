@@ -1,0 +1,61 @@
+@import (reference) '../../styles/variables.less';
+
+.form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.item {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+
+    &.horizontal {
+        flex-direction: row;
+        align-items: flex-start;
+        gap: 12px;
+
+        .label {
+            width: 110px;
+            padding-top: 6px;
+            text-align: right;
+            flex-shrink: 0;
+        }
+    }
+}
+
+.label {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: @text;
+    line-height: 1.4;
+}
+
+.required {
+    color: @danger;
+    margin-right: 4px;
+}
+
+.controlWrap {
+    flex: 1;
+    min-width: 0;
+
+    > [role="combobox"] {
+        width: 100%;
+    }
+}
+
+.errorText {
+    font-size: 11.5px;
+    color: @danger;
+    margin-top: 3px;
+    line-height: 1.35;
+}
+
+.extraText {
+    font-size: 11.5px;
+    color: @text-dim;
+    margin-top: 3px;
+    line-height: 1.35;
+}
