@@ -27,11 +27,14 @@
 }
 
 .connCard {
-    padding: 10px 12px;
+    min-height: 44px;
+    padding: 6px 12px;
+    box-sizing: border-box;
     background: @stage-bg;
     border-bottom: 1px solid @border;
     display: flex;
     flex-direction: column;
+    justify-content: center;
     gap: 8px;
 }
 
@@ -218,7 +221,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 14px;
+    min-height: 44px;
+    padding: 6px 14px;
+    box-sizing: border-box;
     background: @stage-bg;
     border-bottom: 1px solid @border;
     gap: 10px;

@@ -3,6 +3,7 @@ import { Modal, Form, FormItem, useForm, Input, Select, Button, Inline, toast } 
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
 import { API } from '@/api'
+import { CreateTableModal as DbCreateTableModal } from '@/components/db/CreateTableModal'
 
 export function CreateDbModal({
     open,
@@ -146,55 +147,38 @@ export function CreateTableModal({
     onSuccess: () => void
 }) {
     const { t } = useTranslation(['db', 'common'])
-    const [tableName, setTableName] = useState('')
-    const [defs, setDefs] = useState(`  id SERIAL PRIMARY KEY,\n  name VARCHAR(100) NOT NULL,\n  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP`)
     const [loading, setLoading] = useState(false)
+    const [errorMsg, setErrorMsg] = useState('')
 
-    const handleCreate = async () => {
-        if (!tableName.trim()) {
-            toast.warning(t('postgres.obj.tableNameReq'))
-            return
-        }
+    const handleCreate = async (tableName: string, defs: string) => {
         setLoading(true)
+        setErrorMsg('')
         try {
-            await API.postgresCreateTable(serverId, dbName, schema, tableName.trim(), defs.trim())
-            setTableName('')
+            await API.postgresCreateTable(serverId, dbName, schema, tableName, defs)
             onSuccess()
             onClose()
         } catch (e: any) {
-            toast.error(t('postgres.obj.createTableFail', { error: e.message || e }))
+            const msg = t('postgres.obj.createTableFail', { error: e.message || e })
+            setErrorMsg(msg)
+            toast.error(msg)
         } finally {
             setLoading(false)
         }
     }
 
     return (
-        <Modal
-            title={t('postgres.obj.createTableTitle', { schema })}
+        <DbCreateTableModal
             open={open}
-            width={640}
-            onOpenChange={(v) => !v && onClose()}
-            footer={
-                <Inline justify="flex-end" gap={8}>
-                    <Button onClick={onClose}>{t('postgres.obj.cancel')}</Button>
-                    <Button variant="primary" loading={loading} onClick={handleCreate}>
-                        {t('postgres.obj.create')}
-                    </Button>
-                </Inline>
-            }
-        >
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 12 }}>
-                <div>
-                    <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>{t('postgres.obj.tableName')}</div>
-                    <Input placeholder={t('postgres.obj.tableNamePlaceholder')} value={tableName} onChange={(e) => setTableName(e.target.value)} />
-                </div>
-                <div>
-                    <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>{t('postgres.obj.colDefs')}</div>
-                    <div style={{ border: '1px solid var(--border-color)', borderRadius: 6, overflow: 'hidden' }}>
-                        <CodeEditor value={defs} lang="sql" height="200px" onChange={setDefs} />
-                    </div>
-                </div>
-            </div>
-        </Modal>
+            dialect="postgres"
+            schema={schema}
+            title={t('postgres.obj.createTableTitle', { schema })}
+            busy={loading}
+            errorMsg={errorMsg}
+            onClose={() => {
+                setErrorMsg('')
+                onClose()
+            }}
+            onConfirm={handleCreate}
+        />
     )
 }

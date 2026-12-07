@@ -4,9 +4,24 @@
   "backToMainTip": "Back to Main (Esc)",
   "tabs": {
     "appearance": "Appearance & General",
+    "terminal": "Terminal",
     "aiAgent": "AI Agent",
     "mcp": "MCP Server",
     "about": "About"
+  },
+  "terminal": {
+    "sectionTitle": "Terminal Appearance & Typography",
+    "sectionDesc": "Customize color scheme, font family, and font size for SSH and container terminals (takes effect immediately).",
+    "previewTitle": "Live Preview",
+    "fontSectionTitle": "Font & Size",
+    "fontSizeTitle": "Terminal Font Size (px)",
+    "fontSizeDesc": "Adjust character size in terminals (10 - 24 px)",
+    "fontFamilyTitle": "Terminal Monospace Font",
+    "fontFamilyDesc": "Choose a monospace font family for terminal rendering",
+    "themeSectionTitle": "Terminal Color Scheme",
+    "themeSectionDesc": "Follow application theme or pick a fixed ANSI color palette.",
+    "autoThemeName": "Follow App Theme",
+    "autoThemeDesc": "Switch automatically with light/dark mode"
   },
   "appearance": {
     "sectionTitle": "Appearance & Theme",

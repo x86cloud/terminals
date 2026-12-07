@@ -22,6 +22,7 @@ interface Props {
     disabled?: boolean
     reconnectSeq?: number
     reconnectHost?: string
+    terminalTheme?: string
     fontFamily?: string
     fontSize?: number
     onDimensionsChange?: (cols: number, rows: number) => void
@@ -33,6 +34,7 @@ export default function TerminalView({
     disabled = false,
     reconnectSeq = 0,
     reconnectHost = '',
+    terminalTheme,
     fontFamily,
     fontSize,
     onDimensionsChange,
@@ -128,12 +130,12 @@ export default function TerminalView({
         }
     }, [])
 
-    // 动态跟从主题模式变动设置 xterm 主题
+    // 动态跟从主题模式与终端配色方案变动设置 xterm 主题
     useEffect(() => {
         if (termRef.current) {
-            termRef.current.options.theme = getTerminalTheme(isDark)
+            termRef.current.options.theme = getTerminalTheme(isDark, terminalTheme)
         }
-    }, [isDark])
+    }, [isDark, terminalTheme])
 
     // 动态跟从终端字体与字号设置
     const resolvedFontFamily = fontFamily
@@ -161,7 +163,7 @@ export default function TerminalView({
             scrollback: 20000,
             allowProposedApi: true,
             fontWeight: "normal",
-            theme: getTerminalTheme(isDark),
+            theme: getTerminalTheme(isDark, terminalTheme),
         })
         const fit = new FitAddon()
         const search = new SearchAddon()

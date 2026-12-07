@@ -15,8 +15,10 @@ import '@xterm/xterm/css/xterm.css'
 import { API, subscribe } from '@/api'
 import ContainerFilePanel from '@/components/common/ContainerFilePanel'
 import { base64ToBytes, copyText } from '@/utils'
+import { getCachedSettings } from '@/utils/theme'
 import { useTheme } from '@/contexts/ThemeContext'
 import { getTerminalTheme } from '@/theme'
+import type { AppSettings } from '@/types'
 
 export interface ContainerExecTarget {
     type: 'docker' | 'k8s'
@@ -40,6 +42,54 @@ interface Props {
 export default function ContainerTerminalModal({ open, onClose, target }: Props) {
     const { t } = useTranslation('common')
     const { isDark } = useTheme()
+    const [termSettings, setTermSettings] = useState(() => {
+        const cached = getCachedSettings()
+        return {
+            terminalTheme: cached.terminalTheme || 'auto',
+            fontFamily: cached.fontFamily || 'Consolas',
+            fontSize: Number(cached.fontSize) || 13.5,
+        }
+    })
+
+    useEffect(() => {
+        if (!open) return
+        const cached = getCachedSettings()
+        setTermSettings({
+            terminalTheme: cached.terminalTheme || 'auto',
+            fontFamily: cached.fontFamily || 'Consolas',
+            fontSize: Number(cached.fontSize) || 13.5,
+        })
+    }, [open])
+
+    useEffect(() => {
+        return subscribe('settings:changed', (remote: AppSettings) => {
+            if (!remote) return
+            setTermSettings({
+                terminalTheme: remote.terminalTheme || 'auto',
+                fontFamily: remote.fontFamily || 'Consolas',
+                fontSize: Number(remote.fontSize) || 13.5,
+            })
+        })
+    }, [])
+
+    const resolvedTermTheme = getTerminalTheme(isDark, termSettings.terminalTheme)
+    const resolvedFontFamily = termSettings.fontFamily
+        ? `${termSettings.fontFamily}, Consolas, "Courier New", monospace`
+        : 'Consolas, "Courier New", monospace, "Cascadia Mono", "JetBrains Mono"'
+    const resolvedFontSize = Number.isFinite(termSettings.fontSize) && termSettings.fontSize >= 8 ? termSettings.fontSize : 13.5
+
+    useEffect(() => {
+        const term = termRef.current
+        if (!term) return
+        term.options.theme = resolvedTermTheme
+        term.options.fontFamily = resolvedFontFamily
+        term.options.fontSize = resolvedFontSize
+        try {
+            fitRef.current?.fit()
+        } catch {
+            /* ignore */
+        }
+    }, [resolvedTermTheme, resolvedFontFamily, resolvedFontSize])
     const hostRef = useRef<HTMLDivElement>(null)
     const termRef = useRef<Terminal | null>(null)
     const fitRef = useRef<FitAddon | null>(null)
@@ -185,12 +235,12 @@ export default function ContainerTerminalModal({ open, onClose, target }: Props)
             if (!host) return
 
             const term = new Terminal({
-                fontFamily: 'Consolas, "Courier New", monospace, "Cascadia Mono", "JetBrains Mono"',
-                fontSize: 13,
+                fontFamily: resolvedFontFamily,
+                fontSize: resolvedFontSize,
                 lineHeight: 1.25,
                 cursorBlink: true,
                 scrollback: 10000,
-                theme: getTerminalTheme(isDark),
+                theme: resolvedTermTheme,
             })
             const fit = new FitAddon()
             term.loadAddon(fit)
@@ -400,7 +450,7 @@ export default function ContainerTerminalModal({ open, onClose, target }: Props)
                 body: {
                     padding: 0,
                     height: '75vh',
-                    backgroundColor: isDark ? '#0a0b0e' : '#ffffff',
+                    backgroundColor: resolvedTermTheme.background,
                     overflow: 'hidden',
                 },
             }}

@@ -414,6 +414,7 @@ pub struct AiModelItem {
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
     pub theme_mode: String,
+    pub terminal_theme: String,
     pub font_family: String,
     pub font_size: String,
     pub auto_connect: bool,
@@ -465,6 +466,7 @@ impl Default for AppSettings {
         Self {
             language: "system".to_string(),
             theme_mode: "light".to_string(),
+            terminal_theme: "auto".to_string(),
             font_family: "Consolas".to_string(),
             font_size: "13".to_string(),
             auto_connect: false,

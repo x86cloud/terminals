@@ -6,6 +6,8 @@ import OpsFloatingMenu from '@/pages/ssh/OpsFloatingMenu'
 import DisconnectOverlay, { SshConnectionUiState } from '@/pages/ssh/DisconnectOverlay'
 import { API, subscribe } from '@/api'
 import { useSession } from '@/contexts/SessionContext'
+import { useTheme } from '@/contexts/ThemeContext'
+import { getTerminalTheme } from '@/theme'
 import { SessionInfo, SshDisconnectCode, SshDisconnectedEvent } from '@/types'
 import { errorMessage } from '@/utils'
 import { appStorage, StorageKey } from '@/utils/storage'
@@ -19,6 +21,7 @@ export interface SessionWorkspaceProps {
     session: SessionInfo
     active: boolean
     nativeDrop: boolean
+    terminalTheme?: string
     fontFamily?: string
     fontSize?: number
     onPathChange: (sessionId: string, p: string) => void
@@ -28,11 +31,14 @@ export default function SessionWorkspace({
     session,
     active,
     nativeDrop,
+    terminalTheme,
     fontFamily,
     fontSize,
     onPathChange,
 }: SessionWorkspaceProps) {
     const { t } = useTranslation('ssh')
+    const { isDark } = useTheme()
+    const resolvedTermTheme = getTerminalTheme(isDark, terminalTheme)
     const { updateSession, closeSession } = useSession()
     const rootRef = useRef<HTMLDivElement | null>(null)
     const [panelWidth, setPanelWidth] = useState<number>(() => {
@@ -291,13 +297,17 @@ export default function SessionWorkspace({
     return (
         <div ref={rootRef} className={w.workspace} style={{ display: active ? 'block' : 'none' }}>
             {/* 底层全屏终端视图（100% 宽度，无论侧栏如何开闭均不被挤压变形） */}
-            <div className={w.terminalPane}>
+            <div
+                className={w.terminalPane}
+                style={{ backgroundColor: resolvedTermTheme.background }}
+            >
                 <TerminalView
                     sessionId={session.id}
                     active={active}
                     disabled={connStatus !== 'connected'}
                     reconnectSeq={reconnectSeq}
                     reconnectHost={session.title || `${session.host}:${session.port}`}
+                    terminalTheme={terminalTheme}
                     fontFamily={fontFamily}
                     fontSize={fontSize}
                     onDimensionsChange={handleTermDimensions}

@@ -12,6 +12,7 @@ import StatusPanel from './StatusPanel'
 import UsersPanel from './UsersPanel'
 import ErDiagram from './ErDiagram'
 import ObjModal from './ObjModal'
+import { CreateTableModal } from '@/components/db/CreateTableModal'
 import IoModal from './IoModal'
 import { ConfirmModal } from '@/components/Modal'
 import { useMysqlClientActions } from './useMysqlClientActions'
@@ -262,7 +263,17 @@ export default function MysqlClient({ session, active = true, onClose: _onClose,
                 </footer>
             </main>
 
-            {actions.objModal && (
+            <CreateTableModal
+                open={actions.objModal === 'createtable'}
+                dialect="mysql"
+                title={currentDb ? t('db:objModal.createtableIn', { db: currentDb }) : t('db:objModal.createtable')}
+                busy={actions.objBusy}
+                errorMsg={actions.objMsg}
+                onClose={() => actions.setObjModal(null)}
+                onConfirm={(tableName, defs) => actions.doCreateTable(tableName, defs, openTableTab)}
+            />
+
+            {actions.objModal && actions.objModal !== 'createtable' && (
                 <ObjModal
                     kind={actions.objModal}
                     db={currentDb}

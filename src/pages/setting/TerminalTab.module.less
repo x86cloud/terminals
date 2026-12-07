@@ -1,0 +1,102 @@
+@import (reference) '../../styles/variables.less';
+
+.sectionTitle {
+    font-size: 16px;
+    font-weight: 600;
+    color: @text;
+    margin-bottom: 4px;
+}
+
+.sectionDesc {
+    font-size: 13px;
+    color: @text-dim;
+}
+
+.previewBox {
+    border: 1px solid @border;
+    border-radius: @radius-md;
+    padding: 12px 14px;
+    line-height: 1.45;
+    overflow: hidden;
+    user-select: none;
+    transition: background @transition-fast ease, color @transition-fast ease;
+}
+
+.previewLine {
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.schemeGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+    gap: 10px;
+}
+
+.schemeCard {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid @border;
+    border-radius: @radius-md;
+    background: @bg-1-solid;
+    color: @text;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color @transition-fast ease, box-shadow @transition-fast ease, transform @transition-fast ease;
+
+    &:hover {
+        border-color: color-mix(in srgb, @accent 55%, @border);
+    }
+
+    &.active {
+        border-color: @accent;
+        box-shadow: @focus-ring;
+    }
+}
+
+.schemeSwatch {
+    height: 36px;
+    border-radius: @radius-sm;
+    border: 1px solid color-mix(in srgb, @border 65%, transparent);
+    padding: 6px 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: @font-mono;
+    font-size: 11px;
+}
+
+.paletteDots {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+
+.schemeMeta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.schemeName {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: @text;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.schemeSub {
+    font-size: 11px;
+    color: @text-dim;
+}

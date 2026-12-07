@@ -11,6 +11,7 @@ export interface AiModelItem {
 
 export interface AppSettings {
     themeMode: 'light' | 'dark' | 'system'
+    terminalTheme?: string
     fontFamily: string
     fontSize: string
     autoConnect: boolean

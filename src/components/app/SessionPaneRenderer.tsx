@@ -57,6 +57,7 @@ function SessionPaneRenderer({
                     session={session}
                     active={active}
                     nativeDrop={nativeDrop}
+                    terminalTheme={settings?.terminalTheme}
                     fontFamily={settings?.fontFamily}
                     fontSize={settings?.fontSize ? Number(settings.fontSize) : undefined}
                     onPathChange={onPathChange || (() => {})}

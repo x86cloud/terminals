@@ -4,9 +4,24 @@
   "backToMainTip": "返回主界面 (Esc)",
   "tabs": {
     "appearance": "外观与通用",
+    "terminal": "终端",
     "aiAgent": "AI 智能体",
     "mcp": "MCP 服务",
     "about": "关于应用"
+  },
+  "terminal": {
+    "sectionTitle": "终端外观与字体",
+    "sectionDesc": "自定义 SSH 与容器终端的配色方案、字体与字号（修改后实时生效）。",
+    "previewTitle": "实时预览",
+    "fontSectionTitle": "字体与字号",
+    "fontSizeTitle": "终端字体大小 (px)",
+    "fontSizeDesc": "控制终端字符显示大小（支持 10 ~ 24 px）",
+    "fontFamilyTitle": "终端等宽字体",
+    "fontFamilyDesc": "选择适合终端代码阅读的等宽字体家族",
+    "themeSectionTitle": "终端配色方案",
+    "themeSectionDesc": "选择跟随应用主题或指定固定终端 ANSI 配色方案。",
+    "autoThemeName": "跟随应用主题",
+    "autoThemeDesc": "随系统浅色/暗色模式自动切换"
   },
   "appearance": {
     "sectionTitle": "外观与主题",

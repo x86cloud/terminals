@@ -1,0 +1,161 @@
+@import (reference) '../../../styles/variables.less';
+
+.root {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 4px 0;
+}
+
+.topBar {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.tableNameField {
+    flex: 1;
+    min-width: 240px;
+}
+
+.fieldLabel {
+    font-size: 12px;
+    font-weight: 500;
+    color: @text-dim;
+    margin-bottom: 6px;
+    display: block;
+}
+
+.tableWrap {
+    border: 1px solid color-mix(in srgb, @border 80%, transparent);
+    border-radius: @radius-md;
+    overflow: auto;
+    min-height: 300px;
+    max-height: min(56vh, 520px);
+    background: @bg-1;
+}
+
+.designTable {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+
+    th {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: @bg-2;
+        color: @text-dim;
+        font-weight: 600;
+        font-size: 11px;
+        text-align: left;
+        padding: 7px 8px;
+        border-bottom: 1px solid color-mix(in srgb, @border 80%, transparent);
+        white-space: nowrap;
+    }
+
+    td {
+        padding: 5px 6px;
+        border-bottom: 1px solid color-mix(in srgb, @border 45%, transparent);
+        vertical-align: middle;
+    }
+
+    tbody tr:last-child td {
+        border-bottom: none;
+    }
+
+    tbody tr:hover {
+        background: color-mix(in srgb, @accent 4%, transparent);
+    }
+}
+
+.centerCell {
+    text-align: center !important;
+}
+
+.rowIdx {
+    color: @text-faint;
+    font-family: @font-mono;
+    font-size: 11px;
+}
+
+.actionGroup {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.iconBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: @radius-sm;
+    background: transparent;
+    color: @text-dim;
+    cursor: pointer;
+    padding: 0;
+    transition: background 0.15s, color 0.15s;
+
+    &:hover:not(:disabled) {
+        background: color-mix(in srgb, @text 8%, transparent);
+        color: @text;
+    }
+
+    &:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
+    }
+}
+
+.dangerIconBtn:hover:not(:disabled) {
+    background: color-mix(in srgb, @danger 12%, transparent);
+    color: @danger;
+}
+
+.toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.previewBox {
+    border: 1px solid color-mix(in srgb, @border 75%, transparent);
+    border-radius: @radius-md;
+    overflow: hidden;
+    background: @bg-1;
+}
+
+.previewToggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 10px;
+    border: none;
+    background: @bg-2;
+    color: @text-dim;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: left;
+
+    &:hover {
+        color: @text;
+    }
+}
+
+.previewBody {
+    border-top: 1px solid color-mix(in srgb, @border 60%, transparent);
+}
+
+.rawEditorWrap {
+    border: 1px solid color-mix(in srgb, @border 80%, transparent);
+    border-radius: @radius-md;
+    overflow: hidden;
+}

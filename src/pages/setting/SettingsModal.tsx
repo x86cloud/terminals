@@ -1,10 +1,11 @@
 import { useEffect, useState, useCallback } from 'react'
 import { Button } from '@/components/ui'
-import { ArrowLeft, Palette, Bot, Info } from 'lucide-react'
+import { ArrowLeft, Palette, Terminal as TerminalIcon, Bot, Info } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AppSettings } from '@/types'
 import { applyThemeMode, applyGlobalFont } from '@/utils/theme'
 import AppearanceTab from '@/pages/setting/AppearanceTab'
+import TerminalTab from '@/pages/setting/TerminalTab'
 import AiAgentTab from '@/pages/setting/AiAgentTab'
 import AboutTab from '@/pages/setting/AboutTab'
 import s from '@/pages/setting/SettingsModal.module.less'
@@ -16,7 +17,7 @@ interface Props {
     onSave: (newSettings: AppSettings) => void
 }
 
-type SettingsTab = 'appearance' | 'aiAgent' | 'about'
+type SettingsTab = 'appearance' | 'terminal' | 'aiAgent' | 'about'
 
 export default function SettingsModal({ open, settings, onClose, onSave }: Props) {
     const { t } = useTranslation('settings')
@@ -70,6 +71,18 @@ export default function SettingsModal({ open, settings, onClose, onSave }: Props
         persistSettings({ tabWindowCloseAction: action })
     }
 
+    const handleTerminalThemeChange = (terminalTheme: string) => {
+        persistSettings({ terminalTheme })
+    }
+
+    const handleTerminalFontSizeChange = (size: number) => {
+        persistSettings({ fontSize: String(size) })
+    }
+
+    const handleTerminalFontFamilyChange = (fontFamily: string) => {
+        persistSettings({ fontFamily })
+    }
+
     const handleAiAgentChange = (fields: Partial<AppSettings>) => {
         persistSettings(fields)
     }
@@ -100,6 +113,14 @@ export default function SettingsModal({ open, settings, onClose, onSave }: Props
                         style={{ width: '100%', justifyContent: 'flex-start', textAlign: 'left', height: 36, marginBottom: 4 }}
                     >
                         {t('tabs.appearance')}
+                    </Button>
+                    <Button
+                        variant={activeTab === 'terminal' ? 'primary' : 'ghost'}
+                        icon={<TerminalIcon size={15} />}
+                        onClick={() => setActiveTab('terminal')}
+                        style={{ width: '100%', justifyContent: 'flex-start', textAlign: 'left', height: 36, marginBottom: 4 }}
+                    >
+                        {t('tabs.terminal', '终端')}
                     </Button>
                     <Button
                         variant={activeTab === 'aiAgent' ? 'primary' : 'ghost'}
@@ -134,6 +155,17 @@ export default function SettingsModal({ open, settings, onClose, onSave }: Props
                         onCloseActionChange={handleCloseActionChange}
                         onTabWindowCloseActionChange={handleTabWindowCloseActionChange}
                         onLanguageChange={handleLanguageChange}
+                    />
+                )}
+
+                {activeTab === 'terminal' && (
+                    <TerminalTab
+                        terminalTheme={settings.terminalTheme || 'auto'}
+                        fontSize={Number(settings.fontSize) || 14}
+                        fontFamily={settings.fontFamily || 'Consolas'}
+                        onTerminalThemeChange={handleTerminalThemeChange}
+                        onFontSizeChange={handleTerminalFontSizeChange}
+                        onFontFamilyChange={handleTerminalFontFamilyChange}
                     />
                 )}
 

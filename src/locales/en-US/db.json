@@ -616,6 +616,23 @@
     "uniqueIndex": "Unique Index (UNIQUE)",
     "colDef": "Column Definitions (SQL)"
   },
+  "createTable": {
+    "modeTable": "Table Designer",
+    "modeSql": "Raw SQL",
+    "colAutoInc": "Auto Inc",
+    "addCol": "Add Column",
+    "deleteCol": "Delete Column",
+    "moveUp": "Move Up",
+    "moveDown": "Move Down",
+    "colCount": "{{count}} columns",
+    "sqlPreview": "SQL Preview",
+    "defaultPlaceholder": "Default",
+    "commentPlaceholder": "Comment",
+    "errTableName": "Please enter a table name",
+    "errNoCols": "Please add at least one column",
+    "errColName": "Some columns are missing a column name",
+    "errDupCol": "Duplicate column name: {{name}}"
+  },
   "postgres": {
     "connectFailed": "Failed to connect to PostgreSQL: {{error}}",
     "dbNotFound": "Specified default database not found: {{db}}",

@@ -148,7 +148,7 @@ export function useMysqlClientActions({
                 if (dbs && dbs.includes(defaultDatabase)) {
                     setCurrentDb(defaultDatabase)
                     await loadTables(defaultDatabase)
-                    setExpandedKeys([`db_${defaultDatabase}`, `tbls_${defaultDatabase}`])
+                    setExpandedKeys([`db_${defaultDatabase}`])
                 } else {
                     toast.warning(t('db:mysql.dbNotFound', { db: defaultDatabase, defaultValue: `未找到指定的默认数据库: ${defaultDatabase}` }))
                     setCurrentDb('')
@@ -248,6 +248,24 @@ export function useMysqlClientActions({
             }
         },
         [serverId, t]
+    )
+
+    const doCreateTable = useCallback(
+        async (tableName: string, defs: string, onCreatedTable: (db: string, tbl: string) => void) => {
+            setObjBusy(true)
+            setObjMsg('')
+            try {
+                await API.mysqlCreateTable(serverId, currentDb, tableName, defs)
+                await loadTables(currentDb)
+                onCreatedTable(currentDb, tableName)
+                setObjModal(null)
+            } catch (e: any) {
+                setObjMsg(e.message || String(e))
+            } finally {
+                setObjBusy(false)
+            }
+        },
+        [serverId, currentDb, loadTables]
     )
 
     const doObjAction = useCallback(
@@ -373,6 +391,6 @@ export function useMysqlClientActions({
         schemaMap, setSchemaMap, erBusyMap, setErBusyMap,
         getTableAdapter, getSqlAdapter, loadTables, initConnection,
         handleDropDb, handleDropTable, handleTruncateTable, handleBackupDb,
-        doObjAction, doExport, doImport, loadStatus, loadUsers, viewGrants,
+        doObjAction, doCreateTable, doExport, doImport, loadStatus, loadUsers, viewGrants,
     }
 }

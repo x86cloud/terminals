@@ -1,5 +1,5 @@
-import React, { memo, useCallback, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, ArrowUp, ArrowDown } from 'lucide-react'
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronRight, ArrowUp, ArrowDown } from 'lucide-react'
 import { Checkbox } from './Checkbox'
 import { Pagination } from './Pagination'
 import { Empty, Spin } from './Display'
@@ -107,7 +107,10 @@ const DataTableRow = memo(function DataTableRow<T extends Record<string, any>>({
                                     onToggleExpand(record, rowKeyVal, !isExpanded)
                                 }}
                             >
-                                {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                                <ChevronRight
+                                    size={13}
+                                    className={`${s.expandIcon} ${isExpanded ? s.open : ''}`}
+                                />
                             </button>
                         )}
                     </td>
@@ -140,14 +143,64 @@ const DataTableRow = memo(function DataTableRow<T extends Record<string, any>>({
                     )
                 })}
             </tr>
-            {hasExpandable && isExpanded && expandedRowRender && (
-                <tr className={s.expandRow}>
-                    <td colSpan={colCount}>{expandedRowRender(record)}</td>
-                </tr>
+            {hasExpandable && expandedRowRender && (
+                <ExpandableRowBody
+                    expanded={isExpanded}
+                    colCount={colCount}
+                    renderContent={() => expandedRowRender(record)}
+                />
             )}
         </>
     )
 }) as <T extends Record<string, any>>(props: RowProps<T>) => React.ReactElement
+
+function ExpandableRowBody({
+    expanded,
+    colCount,
+    renderContent,
+}: {
+    expanded: boolean
+    colCount: number
+    renderContent: () => React.ReactNode
+}) {
+    const [mounted, setMounted] = useState(expanded)
+    const [openClass, setOpenClass] = useState(expanded)
+
+    useEffect(() => {
+        if (expanded) {
+            setMounted(true)
+            let raf2 = 0
+            const raf1 = requestAnimationFrame(() => {
+                raf2 = requestAnimationFrame(() => {
+                    setOpenClass(true)
+                })
+            })
+            return () => {
+                cancelAnimationFrame(raf1)
+                cancelAnimationFrame(raf2)
+            }
+        }
+        setOpenClass(false)
+        const timer = window.setTimeout(() => {
+            setMounted(false)
+        }, 230)
+        return () => window.clearTimeout(timer)
+    }, [expanded])
+
+    if (!mounted) return null
+
+    return (
+        <tr className={`${s.expandRow} ${openClass ? s.expanded : ''}`}>
+            <td colSpan={colCount}>
+                <div className={`${s.expandCollapse} ${openClass ? s.open : ''}`}>
+                    <div className={s.expandCollapseInner}>
+                        <div className={s.expandContent}>{renderContent()}</div>
+                    </div>
+                </div>
+            </td>
+        </tr>
+    )
+}
 
 export function DataTable<T extends Record<string, any> = any>({
     columns,

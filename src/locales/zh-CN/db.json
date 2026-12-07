@@ -616,6 +616,23 @@
     "uniqueIndex": "唯一索引 (UNIQUE)",
     "colDef": "列定义（SQL）"
   },
+  "createTable": {
+    "modeTable": "表格设计",
+    "modeSql": "手写 SQL",
+    "colAutoInc": "自增",
+    "addCol": "新增列",
+    "deleteCol": "删除列",
+    "moveUp": "上移",
+    "moveDown": "下移",
+    "colCount": "共 {{count}} 列",
+    "sqlPreview": "SQL 预览",
+    "defaultPlaceholder": "默认值",
+    "commentPlaceholder": "列注释",
+    "errTableName": "请输入表名",
+    "errNoCols": "请至少配置一列",
+    "errColName": "存在未填写列名的行",
+    "errDupCol": "列名 {{name}} 重复"
+  },
   "postgres": {
     "connectFailed": "连接 PostgreSQL 失败: {{error}}",
     "dbNotFound": "未找到指定的默认数据库: {{db}}",

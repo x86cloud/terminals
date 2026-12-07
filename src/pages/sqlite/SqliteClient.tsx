@@ -14,7 +14,7 @@ import { API } from '@/api'
 import { errorMessage, copyText } from '@/utils'
 import { SqliteSessionInfo, SqliteTableInfo } from '@/types'
 import { ConfirmModal, ConfirmState } from '@/components/Modal'
-import ObjModal from '@/pages/mysql/ObjModal'
+import { CreateTableModal } from '@/components/db/CreateTableModal'
 import sq from './SqliteClient.module.less'
 
 interface Props {
@@ -214,21 +214,19 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
         setCreateModalOpen(true)
     }
 
-    const handleConfirmCreateTable = async () => {
-        const tName = createTableName.trim()
-        const cols = createColDefs.trim()
-        if (!tName || !cols) {
+    const handleConfirmCreateTable = async (tName: string, cols: string) => {
+        if (!tName.trim() || !cols.trim()) {
             setCreateMsg(t('sqlite.createReq'))
             return
         }
         setCreateBusy(true)
         setCreateMsg('')
         try {
-            const sql = `CREATE TABLE ${quoteIdent(tName)} (${cols})`
+            const sql = `CREATE TABLE ${quoteIdent(tName.trim())} (${cols.trim()})`
             await API.sqliteRun(id, sql)
-            setCreateMsg(t('sqlite.createSuccess', { name: tName }))
+            setCreateMsg(t('sqlite.createSuccess', { name: tName.trim() }))
             await loadTables()
-            openTableTab(tName)
+            openTableTab(tName.trim())
             if (createTimerRef.current) clearTimeout(createTimerRef.current)
             createTimerRef.current = setTimeout(() => {
                 setCreateModalOpen(false)
@@ -344,20 +342,14 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
         <div className={sq.sqlitePane}>
             <ConfirmModal state={confirmState} onCancel={() => setConfirmState(emptyConfirm)} />
 
-            {createModalOpen && (
-                <ObjModal
-                    kind="createtable"
-                    busy={createBusy}
-                    msg={createMsg}
-                    name={createTableName}
-                    extra={createColDefs}
-                    placeholder='"id" INTEGER PRIMARY KEY AUTOINCREMENT, "name" TEXT'
-                    onName={setCreateTableName}
-                    onExtra={setCreateColDefs}
-                    onClose={() => !createBusy && setCreateModalOpen(false)}
-                    onConfirm={handleConfirmCreateTable}
-                />
-            )}
+            <CreateTableModal
+                open={createModalOpen}
+                dialect="sqlite"
+                busy={createBusy}
+                errorMsg={createMsg}
+                onClose={() => !createBusy && setCreateModalOpen(false)}
+                onConfirm={handleConfirmCreateTable}
+            />
 
             <aside className={sq.sqliteSide}>
                 <div className={sq.sqliteHead}>

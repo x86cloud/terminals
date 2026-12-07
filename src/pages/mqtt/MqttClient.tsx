@@ -8,6 +8,7 @@ import {
     Tag,
     Tooltip,
     Segmented,
+    Popover,
 } from '@/components/ui'
 import {
     Radio,
@@ -19,12 +20,16 @@ import {
     Copy,
     Check,
     ChevronDown,
+    ChevronRight,
     ChevronUp,
+    ChevronsDownUp,
+    ChevronsUpDown,
     Sparkles,
     Minimize2,
     Inbox,
     Filter,
     Layers,
+    Info,
 } from 'lucide-react'
 import { Trans, useTranslation } from 'react-i18next'
 import { API, subscribe } from '@/api'
@@ -43,6 +48,30 @@ function fmtTime(ts: number) {
     const d = new Date(ts)
     const p = (n: number) => String(n).padStart(2, '0')
     return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${String(d.getMilliseconds()).padStart(3, '0')}`
+}
+
+/**
+ * Matches a concrete MQTT topic against a subscription filter supporting `+` and `#` wildcards
+ * according to MQTT spec (including `$`-prefixed system topic isolation).
+ */
+function matchMqttTopic(filter: string, topic: string): boolean {
+    if (filter === topic) return true
+    if (!filter || !topic) return false
+    if (topic.startsWith('$') && (filter.startsWith('+') || filter.startsWith('#'))) {
+        return false
+    }
+    const fParts = filter.split('/')
+    const tParts = topic.split('/')
+    for (let i = 0; i < fParts.length; i++) {
+        const fp = fParts[i]
+        if (fp === '#') {
+            return i === fParts.length - 1
+        }
+        if (i >= tParts.length) return false
+        if (fp === '+') continue
+        if (fp !== tParts[i]) return false
+    }
+    return tParts.length === fParts.length
 }
 
 const TOPIC_PALETTE = [
@@ -85,6 +114,17 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
     const [pubQos, setPubQos] = useState<number>(0)
     const [pubRetained, setPubRetained] = useState(false)
     const [publishDockExpanded, setPublishDockExpanded] = useState(true)
+    const [defaultCollapsed, setDefaultCollapsed] = useState(false)
+    const [toggledFoldIds, setToggledFoldIds] = useState<Set<string>>(() => new Set())
+
+    const toggleMsgCollapse = useCallback((msgId: string) => {
+        setToggledFoldIds((prev) => {
+            const next = new Set(prev)
+            if (next.has(msgId)) next.delete(msgId)
+            else next.add(msgId)
+            return next
+        })
+    }, [])
 
     // Message Filtering
     const [dirFilter, setDirFilter] = useState<'all' | 'in' | 'out'>('all')
@@ -169,28 +209,39 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
         }
     }, [active, flushMessages])
 
-    // Stats & topic message counts (single pass)
+    // Stats & subscription message counts (supports + / # wildcards)
     const { totalIn, totalOut, topicCounts } = useMemo(() => {
         let inCount = 0
         let outCount = 0
         const counts: Record<string, number> = {}
+        for (let j = 0; j < subs.length; j++) {
+            counts[subs[j].topic] = 0
+        }
         for (let i = 0; i < messages.length; i++) {
             const msgItem = messages[i]
             if (msgItem.dir === 'in') inCount++
             else if (msgItem.dir === 'out') outCount++
-            counts[msgItem.topic] = (counts[msgItem.topic] || 0) + 1
+            for (let j = 0; j < subs.length; j++) {
+                const subTopic = subs[j].topic
+                if (matchMqttTopic(subTopic, msgItem.topic)) {
+                    counts[subTopic] = (counts[subTopic] || 0) + 1
+                }
+            }
         }
         return { totalIn: inCount, totalOut: outCount, topicCounts: counts }
-    }, [messages])
+    }, [messages, subs])
 
     // Filtered messages
     const filteredMessages = useMemo(() => {
-        const kw = searchKeyword.trim().toLowerCase()
+        const rawKw = searchKeyword.trim()
+        const kw = rawKw.toLowerCase()
+        const hasWildcard = rawKw.includes('+') || rawKw.includes('#')
         if (dirFilter === 'all' && !filterTopic && !kw) return messages
         return messages.filter((msg) => {
             if (dirFilter !== 'all' && msg.dir !== dirFilter) return false
-            if (filterTopic && msg.topic !== filterTopic) return false
+            if (filterTopic && !matchMqttTopic(filterTopic, msg.topic)) return false
             if (kw) {
+                if (hasWildcard && matchMqttTopic(rawKw, msg.topic)) return true
                 const matchTopic = msg.topic.toLowerCase().includes(kw)
                 const matchPayload = msg.payload.toLowerCase().includes(kw)
                 if (!matchTopic && !matchPayload) return false
@@ -330,17 +381,45 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                             <Radio size={14} color="var(--accent)" />
                             <span>{session.host}:{session.port}</span>
                         </div>
-                        <span className={`${m.statusPill} ${status.connected ? m.connected : m.disconnected}`}>
-                            <span className={`${m.statusDot} ${status.connected ? m.pulsing : ''}`} />
-                            {status.connected ? t('mqtt.client.connected') : t('mqtt.client.disconnected')}
-                        </span>
-                    </div>
-
-                    <div className={m.connMeta}>
-                        <Tag tone="purple" style={{ margin: 0, fontSize: 11, fontFamily: 'var(--font-mono)' }} title="Client ID">
-                            @{session.clientId || 'auto'}
-                        </Tag>
-                        <span style={{ fontSize: 11 }}>QoS 0/1/2</span>
+                        <Popover
+                            trigger="click"
+                            placement="bottom-start"
+                            title={t('mqtt.client.connInfo', '连接信息')}
+                            content={
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12, minWidth: 220 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                                        <span style={{ color: 'var(--text-dim)' }}>{t('common:status', '状态')}</span>
+                                        <span className={`${m.statusPill} ${status.connected ? m.connected : m.disconnected}`}>
+                                            <span className={`${m.statusDot} ${status.connected ? m.pulsing : ''}`} />
+                                            {status.connected ? t('mqtt.client.connected') : t('mqtt.client.disconnected')}
+                                        </span>
+                                    </div>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                                        <span style={{ color: 'var(--text-dim)' }}>Broker</span>
+                                        <span style={{ fontFamily: 'var(--font-mono)' }}>{session.host}:{session.port}</span>
+                                    </div>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                                        <span style={{ color: 'var(--text-dim)', flexShrink: 0 }}>Client ID</span>
+                                        <span style={{ fontFamily: 'var(--font-mono)', wordBreak: 'break-all', textAlign: 'right' }}>
+                                            {session.clientId || 'auto'}
+                                        </span>
+                                    </div>
+                                    {session.username && (
+                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                                            <span style={{ color: 'var(--text-dim)' }}>{t('common:username', '用户名')}</span>
+                                            <span style={{ fontFamily: 'var(--font-mono)' }}>{session.username}</span>
+                                        </div>
+                                    )}
+                                </div>
+                            }
+                        >
+                            <Button
+                                size="sm"
+                                variant="ghost"
+                                icon={<Info size={14} />}
+                                aria-label={t('mqtt.client.connInfo', '连接信息')}
+                            />
+                        </Popover>
                     </div>
                 </div>
 
@@ -524,6 +603,18 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                         >
                             {t('mqtt.client.autoScroll')}
                         </Checkbox>
+                        <Tooltip content={defaultCollapsed ? t('mqtt.client.expandAll', '全部展开') : t('mqtt.client.collapseAll', '全部折叠')}>
+                            <Button
+                                size="sm"
+                                variant="ghost"
+                                icon={defaultCollapsed ? <ChevronsUpDown size={13} /> : <ChevronsDownUp size={13} />}
+                                disabled={messages.length === 0}
+                                onClick={() => {
+                                    setDefaultCollapsed((v) => !v)
+                                    setToggledFoldIds(new Set())
+                                }}
+                            />
+                        </Tooltip>
                         <Button
                             size="sm"
                             onClick={() => {
@@ -579,13 +670,21 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                         const topicColor = getTopicColor(msg.topic)
                         const msgId = msg.id || `${msg.ts}-${msg.topic}`
                         const isCopied = copiedId === msgId
+                        const isCollapsed = defaultCollapsed ? !toggledFoldIds.has(msgId) : toggledFoldIds.has(msgId)
                         return (
                             <div
                                 key={msgId}
                                 className={`${m.msgCard} ${isIncoming ? m.msgIn : m.msgOut}`}
                             >
-                                <div className={m.msgCardHeader}>
+                                <div
+                                    className={m.msgCardHeader}
+                                    style={{ cursor: 'pointer', borderBottom: isCollapsed ? 'none' : undefined }}
+                                    onClick={() => toggleMsgCollapse(msgId)}
+                                >
                                     <div className={m.msgCardMetaLeft}>
+                                        <span style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--text-dim)', flexShrink: 0 }}>
+                                            {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                                        </span>
                                         <Tag
                                             tone={isIncoming ? 'success' : 'info'}
                                             style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}
@@ -610,7 +709,7 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                                     </div>
 
                                     <div className={m.msgCardMetaRight}>
-                                        <div className={m.cardHoverActions}>
+                                        <div className={m.cardHoverActions} onClick={(e) => e.stopPropagation()}>
                                             <Tooltip content={isCopied ? t('mqtt.client.copied') : t('mqtt.client.copyPayload')}>
                                                 <Button
                                                     size="sm"
@@ -640,7 +739,7 @@ export default function MqttClient({ session, onClose, active = true }: Props) {
                                     </div>
                                 </div>
 
-                                <pre className={m.msgCardPayload}>{msg.payload}</pre>
+                                {!isCollapsed && <pre className={m.msgCardPayload}>{msg.payload}</pre>}
                             </div>
                         )
                     })}
