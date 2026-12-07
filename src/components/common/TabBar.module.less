@@ -38,6 +38,12 @@
     }
 }
 
+.tabTrigger {
+    height: 100%;
+    align-items: stretch;
+    flex-shrink: 0;
+}
+
 .tabItem {
     display: inline-flex;
     align-items: center;
@@ -74,6 +80,117 @@
 
     &.dragging {
         opacity: 0.45;
+    }
+}
+
+/* ---- Chrome / Arc 融合页签风格（顶层 SessionTabs 专用） ---- */
+.chrome {
+    height: 42px;
+    padding-left: 8px;
+    transition: padding-left 0.28s cubic-bezier(0.2, 0, 0, 1);
+
+    &.insetLeft {
+        padding-left: 16px;
+    }
+
+    .scrollArea {
+        align-items: flex-end;
+    }
+
+    .tabTrigger {
+        position: relative;
+        align-items: flex-end;
+
+        &:not(.activeTrigger):not(:hover) + .tabTrigger:not(.activeTrigger):not(:hover)::before {
+            content: '';
+            position: absolute;
+            left: -1px;
+            bottom: 13px;
+            width: 1px;
+            height: 14px;
+            background: color-mix(in srgb, @border 85%, transparent);
+            pointer-events: none;
+        }
+    }
+
+    .tabItem {
+        position: relative;
+        height: 32px;
+        margin: 0 2px 5px;
+        padding: 0 12px 0 14px;
+        gap: 7px;
+        border-radius: 8px;
+        font-size: 13.5px;
+        font-weight: 500;
+        color: @text-dim;
+        background: transparent;
+        border: 1px solid transparent;
+        box-shadow: none;
+        transition: background 0.14s ease, color 0.14s ease;
+
+        .tabCloseBtn {
+            width: 18px !important;
+            height: 18px !important;
+            min-width: 18px !important;
+            opacity: 0;
+            pointer-events: none;
+            border-radius: 4px !important;
+        }
+
+        .dot {
+            width: 7px;
+            height: 7px;
+        }
+
+        &:hover:not(.active) {
+            color: @text;
+            background: color-mix(in srgb, @text 7%, transparent);
+
+            .tabCloseBtn {
+                opacity: 0.7;
+                pointer-events: auto;
+            }
+        }
+
+        &.active {
+            height: 38px;
+            margin: 4px 2px 0;
+            padding: 0 13px 1px 15px;
+            border-radius: 10px 10px 0 0;
+            background: @stage-bg;
+            color: @text;
+            font-weight: 600;
+            border-top: 1px solid @border;
+            border-left: 1px solid @border;
+            border-right: 1px solid @border;
+            border-bottom: none;
+            box-shadow: none;
+
+            &::after {
+                content: '';
+                position: absolute;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                height: 2px;
+                background: @stage-bg;
+                pointer-events: none;
+            }
+
+            .tabCloseBtn {
+                opacity: 0.65;
+                pointer-events: auto;
+
+                &:hover {
+                    opacity: 1;
+                }
+            }
+        }
+    }
+
+    .actionArea {
+        padding-right: 8px;
+        padding-bottom: 2px;
     }
 }
 

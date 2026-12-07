@@ -14,6 +14,7 @@ export default function SessionTabs() {
         tools,
         activeTarget,
         detachedKeys,
+        sidebarOpen,
         activateTab,
         closeSession,
         closeTool,
@@ -36,8 +37,7 @@ export default function SessionTabs() {
             list.push({
                 key: 'agent',
                 label: t('tools.agent', 'AI 智能体'),
-                icon: <Bot size={13} />,
-                dotOn: tools.agent.awaitingApproval,
+                icon: <Bot size={15} />,
                 dotStatus: tools.agent.awaitingApproval ? 'reconnecting' : undefined,
                 closable: false,
                 detachable: false,
@@ -51,7 +51,7 @@ export default function SessionTabs() {
             list.push({
                 key: `ssh:${s.id}`,
                 label: s.title,
-                icon: <ClientIcon kind="ssh" size={14} />,
+                icon: <ClientIcon kind="ssh" size={16} />,
                 dotOn: s.connected,
                 dotStatus,
                 closable: true,
@@ -66,7 +66,7 @@ export default function SessionTabs() {
             list.push({
                 key: `docker:${s.id}`,
                 label: s.title,
-                icon: <ClientIcon kind="docker" size={14} />,
+                icon: <ClientIcon kind="docker" size={16} />,
                 dotOn: s.connected,
                 dotStatus,
                 closable: true,
@@ -79,7 +79,7 @@ export default function SessionTabs() {
             list.push({
                 key: `k8s:${s.id}`,
                 label: s.title,
-                icon: <ClientIcon kind="k8s" size={14} />,
+                icon: <ClientIcon kind="k8s" size={16} />,
                 dotOn: s.connected,
                 closable: true,
                 detachable: true,
@@ -93,7 +93,7 @@ export default function SessionTabs() {
             list.push({
                 key: `redis:${s.id}`,
                 label: `${s.title} · DB${s.db}`,
-                icon: <ClientIcon kind="redis" size={14} />,
+                icon: <ClientIcon kind="redis" size={16} />,
                 dotOn: s.connected,
                 dotStatus,
                 closable: true,
@@ -108,7 +108,7 @@ export default function SessionTabs() {
             list.push({
                 key: `mysql:${s.id}`,
                 label: s.database ? `${s.title} · ${s.database}` : s.title,
-                icon: <ClientIcon kind="mysql" size={14} />,
+                icon: <ClientIcon kind="mysql" size={16} />,
                 dotOn: s.connected,
                 dotStatus,
                 closable: true,
@@ -123,7 +123,7 @@ export default function SessionTabs() {
             list.push({
                 key: `postgres:${s.id}`,
                 label: s.database ? `${s.title} · ${s.database}` : s.title,
-                icon: <ClientIcon kind="postgres" size={14} />,
+                icon: <ClientIcon kind="postgres" size={16} />,
                 dotOn: s.connected,
                 dotStatus,
                 closable: true,
@@ -138,7 +138,7 @@ export default function SessionTabs() {
             list.push({
                 key: `mqtt:${s.id}`,
                 label: s.title || `${s.host}:${s.port}`,
-                icon: <ClientIcon kind="mqtt" size={14} />,
+                icon: <ClientIcon kind="mqtt" size={16} />,
                 dotOn: s.connected,
                 dotStatus,
                 closable: true,
@@ -153,7 +153,7 @@ export default function SessionTabs() {
             list.push({
                 key: `mongo:${s.id}`,
                 label: s.database ? `${s.title} · ${s.database}` : s.title,
-                icon: <ClientIcon kind="mongo" size={14} />,
+                icon: <ClientIcon kind="mongo" size={16} />,
                 dotOn: s.connected,
                 dotStatus,
                 closable: true,
@@ -166,7 +166,7 @@ export default function SessionTabs() {
             list.push({
                 key: `sqlite:${s.id}`,
                 label: s.title,
-                icon: <ClientIcon kind="sqlite" size={14} />,
+                icon: <ClientIcon kind="sqlite" size={16} />,
                 dotOn: true,
                 closable: true,
                 detachable: true,
@@ -177,7 +177,7 @@ export default function SessionTabs() {
             list.push({
                 key: 'devtools',
                 label: t('tools.devTools', '开发工具'),
-                icon: <BarChart2 size={13} />,
+                icon: <BarChart2 size={15} />,
                 closable: true,
                 detachable: true,
             })
@@ -187,7 +187,7 @@ export default function SessionTabs() {
             list.push({
                 key: 'api',
                 label: t('tools.apiDebug', 'API 调试'),
-                icon: <LinkIcon size={13} />,
+                icon: <LinkIcon size={15} />,
                 closable: true,
                 detachable: true,
             })
@@ -197,7 +197,7 @@ export default function SessionTabs() {
             list.push({
                 key: 'wiki',
                 label: t('tools.wiki', '知识库'),
-                icon: <BookOpen size={13} />,
+                icon: <BookOpen size={15} />,
                 closable: true,
                 detachable: true,
             })
@@ -284,6 +284,8 @@ export default function SessionTabs() {
                 onClose={handleClose}
                 onDetach={handleDetach}
                 size="middle"
+                variant="chrome"
+                insetLeft={sidebarOpen}
             />
         </div>
     )

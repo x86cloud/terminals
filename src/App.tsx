@@ -485,9 +485,9 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
                 />
 
                 <main className={a.main}>
-                    <div className={`${a.mainCard} ${!sidebarOpen ? a.standalone : ''}`}>
-                        <SessionTabs />
+                    <SessionTabs />
 
+                    <div className={`${a.mainCard} ${!sidebarOpen ? a.standalone : ''}`}>
                         <Stage
                             nativeDrop={nativeDrop}
                             settings={settings}

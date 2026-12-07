@@ -311,7 +311,7 @@ export default function SessionWorkspace({
                         position: 'fixed',
                         inset: 0,
                         zIndex: 99999,
-                        cursor: 'col-resize',
+                        cursor: 'pointer',
                         userSelect: 'none',
                     }}
                 />

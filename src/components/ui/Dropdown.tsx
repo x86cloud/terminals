@@ -18,6 +18,7 @@ export interface DropdownProps {
     placement?: FloatingPlacement
     trigger?: 'click' | 'contextMenu'
     disabled?: boolean
+    triggerClassName?: string
     onSelect?: (key: string) => void
     children: React.ReactNode
 }
@@ -108,6 +109,7 @@ export function Dropdown({
     placement = 'bottom-start',
     trigger = 'click',
     disabled = false,
+    triggerClassName,
     onSelect,
     children,
 }: DropdownProps) {
@@ -120,7 +122,7 @@ export function Dropdown({
         <>
             <span
                 ref={triggerRef}
-                className={s.trigger}
+                className={triggerClassName ? `${s.trigger} ${triggerClassName}` : s.trigger}
                 onClick={
                     trigger === 'click'
                         ? (e) => {

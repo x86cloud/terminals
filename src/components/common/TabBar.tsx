@@ -29,6 +29,8 @@ export interface TabBarProps {
     className?: string
     style?: React.CSSProperties
     size?: 'small' | 'middle'
+    variant?: 'line' | 'chrome'
+    insetLeft?: boolean
 }
 
 export default function TabBar({
@@ -44,6 +46,8 @@ export default function TabBar({
     className = '',
     style,
     size = 'middle',
+    variant = 'line',
+    insetLeft = false,
 }: TabBarProps) {
     const { t } = useTranslation('common')
     const scrollRef = useRef<HTMLDivElement>(null)
@@ -327,8 +331,18 @@ export default function TabBar({
         })
     }, [items, activeKey])
 
+    const rootClasses = [
+        s.container,
+        s[size],
+        variant === 'chrome' ? s.chrome : '',
+        insetLeft ? s.insetLeft : '',
+        className,
+    ]
+        .filter(Boolean)
+        .join(' ')
+
     return (
-        <div className={`${s.container} ${s[size]} ${className}`} style={style}>
+        <div className={rootClasses} style={style}>
             {/* 可滚动 Tab 区域 */}
             <div className={s.scrollArea} ref={scrollRef} onWheel={handleWheel} role="tablist">
                 {items.map((item, index) => {
@@ -340,6 +354,7 @@ export default function TabBar({
                             key={item.key}
                             items={getContextMenuItems(item, index)}
                             trigger="contextMenu"
+                            triggerClassName={`${s.tabTrigger}${isActive ? ' ' + s.activeTrigger : ''}`}
                         >
                             <div
                                 ref={(el) => { tabRefs.current[item.key] = el }}
