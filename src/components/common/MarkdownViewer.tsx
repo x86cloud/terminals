@@ -3,7 +3,6 @@ import MarkdownIt from 'markdown-it'
 import hljs from 'highlight.js'
 import 'highlight.js/styles/atom-one-dark.css'
 import i18n from '@/i18n'
-import { copyText as writeClipboardText } from '@/utils'
 import s from './MarkdownViewer.module.less'
 
 interface MarkdownViewerProps {
@@ -71,15 +70,12 @@ function renderCodeCard(content: string, rawLang: string): string {
     const langDisplay = validLang || (rawLang ? rawLang.toLowerCase() : 'code')
     const safeLang = md.utils.escapeHtml(langDisplay)
     const safeClassLang = validLang ? `language-${md.utils.escapeHtml(validLang)}` : ''
-    const rawCodeAttr = encodeURIComponent(cleanContent)
-    const copyTitle = md.utils.escapeHtml(i18n.t('common:copyCode', '复制代码'))
-    const copyLabel = md.utils.escapeHtml(i18n.t('common:copy', '复制'))
     const expandText = md.utils.escapeHtml(
         i18n.t('common:expandAllCode', '展开全部代码 ({{count}} 行)', { count: lineCount })
     )
 
     // 注意：整个 HTML 必须保持单行紧凑无多余模板换行与制表符缩进，避免在 pre/code 内被解析为实际空行
-    const html = `<div class="${s.codeBlockContainer} ${isLongCode ? s.collapsibleCode : ''}"><div class="${s.codeHeader}"><span class="${s.langTag}">${safeLang}</span><button type="button" class="${s.copyCodeBtn}" data-raw-code="${rawCodeAttr}" title="${copyTitle}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><span>${copyLabel}</span></button></div><div class="${s.codeContentWrap}"><pre class="${s.codePre}"><code class="hljs ${s.wrapCode} ${safeClassLang}">${highlighted}</code></pre>${isLongCode ? `<div class="${s.codeExpandOverlay}"><button type="button" class="${s.expandCodeBtn}">${expandText}</button></div>` : ''}</div></div>\n`
+    const html = `<div class="${s.codeBlockContainer} ${isLongCode ? s.collapsibleCode : ''}"><div class="${s.codeHeader}"><span class="${s.langTag}">${safeLang}</span></div><div class="${s.codeContentWrap}"><pre class="${s.codePre}"><code class="hljs ${s.wrapCode} ${safeClassLang}">${highlighted}</code></pre>${isLongCode ? `<div class="${s.codeExpandOverlay}"><button type="button" class="${s.expandCodeBtn}">${expandText}</button></div>` : ''}</div></div>\n`
     if (codeCardCache.size >= MAX_CODE_CARD_CACHE) {
         const oldestKey = codeCardCache.keys().next().value
         if (oldestKey !== undefined) {
@@ -180,16 +176,12 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = React.memo(({
     const [stableBlocks, setStableBlocks] = useState<string[]>([])
     const rafIdRef = useRef<number | null>(null)
     const latestContentRef = useRef<string>(content)
-    const copyTimersRef = useRef<Set<number>>(new Set())
     const enableWikiLinks = Boolean(onWikiLinkClick)
 
     latestContentRef.current = content
 
     useEffect(() => {
-        const timers = copyTimersRef.current
         return () => {
-            timers.forEach((id) => window.clearTimeout(id))
-            timers.clear()
             if (rafIdRef.current !== null) {
                 cancelAnimationFrame(rafIdRef.current)
                 rafIdRef.current = null
@@ -224,7 +216,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = React.memo(({
         }
     }, [content, streaming, enableWikiLinks])
 
-    // 事件委托：处理复制代码按钮、展开超长代码块与 Wiki 双向链接点击
+    // 事件委托：处理展开超长代码块与 Wiki 双向链接点击
     const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
         const target = e.target as HTMLElement
         const wikiAnchor = target.closest('a[href^="#wiki-link:"]') as HTMLAnchorElement | null
@@ -235,35 +227,6 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = React.memo(({
             const encoded = href.slice('#wiki-link:'.length)
             if (encoded) {
                 onWikiLinkClick(decodeURIComponent(encoded))
-            }
-            return
-        }
-        const copyBtn = target.closest(`.${s.copyCodeBtn}`) as HTMLButtonElement | null
-        if (copyBtn) {
-            e.stopPropagation()
-            e.preventDefault()
-            const encoded = copyBtn.getAttribute('data-raw-code')
-            if (encoded) {
-                const code = decodeURIComponent(encoded)
-                void writeClipboardText(code).then((ok) => {
-                    if (!ok || !copyBtn.isConnected) return
-                    const span = copyBtn.querySelector('span')
-                    if (span) {
-                        const originalText = span.textContent
-                        span.textContent = i18n.t('common:copied', '已复制')
-                        copyBtn.classList.add(s.copied)
-                        const timerId = window.setTimeout(() => {
-                            copyTimersRef.current.delete(timerId)
-                            if (span.isConnected) {
-                                span.textContent = originalText
-                            }
-                            if (copyBtn.isConnected) {
-                                copyBtn.classList.remove(s.copied)
-                            }
-                        }, 2000)
-                        copyTimersRef.current.add(timerId)
-                    }
-                })
             }
             return
         }

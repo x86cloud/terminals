@@ -129,7 +129,6 @@
     flex-direction: column;
     align-items: center;
     text-align: center;
-    margin-top: -36px;
 }
 
 .heroIcon {
@@ -846,10 +845,27 @@
 }
 
 /* ---- Composer (Antigravity floating bottom input card) ---- */
+@property --neon-angle {
+    syntax: '<angle>';
+    initial-value: 0deg;
+    inherits: false;
+}
+
+@keyframes neonSpin {
+    from {
+        --neon-angle: 0deg;
+    }
+    to {
+        --neon-angle: 360deg;
+    }
+}
+
 .composerOuter {
     padding: 8px 16px 14px;
     background: @stage-bg;
     flex-shrink: 0;
+    position: relative;
+    z-index: 1;
 }
 
 .composerOuterHero {
@@ -861,28 +877,99 @@
 .composerBox {
     max-width: 760px;
     margin: 0 auto;
-    border: 1px solid @border;
+    border: none;
     border-radius: 16px;
-    background: @bg-1;
+    background: @bg-1-solid;
     padding: 10px 12px 8px;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
     position: relative;
-    transition: border-color @transition-fast, box-shadow @transition-fast;
+    transition: box-shadow @transition-fast;
+
+    &::before {
+        content: '';
+        position: absolute;
+        inset: -2px;
+        border-radius: 18px;
+        padding: 2px;
+        background: conic-gradient(
+            from var(--neon-angle),
+            #00f5d4,
+            #3b82f6,
+            #a855f7,
+            #ec4899,
+            #00f5d4
+        );
+        -webkit-mask:
+            linear-gradient(#fff 0 0) content-box,
+            linear-gradient(#fff 0 0);
+        -webkit-mask-composite: xor;
+        mask:
+            linear-gradient(#fff 0 0) content-box,
+            linear-gradient(#fff 0 0);
+        mask-composite: exclude;
+        pointer-events: none;
+        opacity: 0.72;
+        animation: neonSpin 5s linear infinite;
+        transition: opacity @transition-fast;
+    }
+
+    &::after {
+        content: '';
+        position: absolute;
+        inset: -4px;
+        border-radius: 20px;
+        background: conic-gradient(
+            from var(--neon-angle),
+            rgba(0, 245, 212, 0.35),
+            rgba(59, 130, 246, 0.35),
+            rgba(168, 85, 247, 0.35),
+            rgba(236, 72, 153, 0.35),
+            rgba(0, 245, 212, 0.35)
+        );
+        filter: blur(12px);
+        z-index: -1;
+        pointer-events: none;
+        opacity: 0.42;
+        animation: neonSpin 5s linear infinite;
+        transition: opacity @transition-fast;
+    }
 
     &:focus-within {
-        border-color: @accent;
-        box-shadow: 0 4px 18px color-mix(in srgb, @accent 14%, transparent);
+        &::before {
+            opacity: 1;
+        }
+        &::after {
+            opacity: 0.78;
+        }
     }
 }
 
 .composerBoxHero {
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.08);
-    background: @bg-1;
-    padding: 12px 14px 10px;
+    background: @bg-1-solid;
+    padding: 14px 16px 12px;
+
+    &::before {
+        opacity: 0.85;
+    }
+
+    &::after {
+        opacity: 0.55;
+        filter: blur(14px);
+    }
 
     &:focus-within {
-        border-color: @accent;
-        box-shadow: 0 8px 30px color-mix(in srgb, @accent 18%, transparent);
+        &::before {
+            opacity: 1;
+        }
+        &::after {
+            opacity: 0.85;
+        }
+    }
+
+    .composerTextarea {
+        min-height: 110px;
+        max-height: 260px;
     }
 }
 
@@ -896,8 +983,8 @@
     font-family: @font-family;
     font-size: 13.5px;
     line-height: 1.55;
-    min-height: 24px;
-    max-height: 180px;
+    min-height: 48px;
+    max-height: 200px;
     padding: 2px 4px;
 
     &::placeholder {

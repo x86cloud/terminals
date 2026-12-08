@@ -349,6 +349,37 @@ fn decode_utf8_stream_chunk(raw_buf: &mut Vec<u8>, out: &mut String) {
 }
 
 /// Streams a single ReAct turn from an OpenAI-compatible Chat Completions endpoint.
+/// 根据 Base URL 与模型名自动注入对应提供商的思考/推理参数
+fn apply_thinking_params(body: &mut Value, profile: &ModelProfile) {
+    let url = profile.base_url.to_lowercase();
+    let model = profile.model.to_lowercase();
+
+    let uses_thinking_object = url.contains("deepseek.com")
+        || url.contains("volces.com")
+        || url.contains("bigmodel.cn")
+        || model.contains("deepseek")
+        || model.contains("doubao")
+        || model.contains("glm-");
+
+    let uses_enable_thinking_bool = url.contains("dashscope.aliyuncs.com")
+        || url.contains("siliconflow.")
+        || model.contains("qwen")
+        || model.contains("qwq");
+
+    if uses_thinking_object {
+        body["thinking"] = json!({
+            "type": if profile.enable_thinking { "enabled" } else { "disabled" }
+        });
+    } else if uses_enable_thinking_bool {
+        body["enable_thinking"] = json!(profile.enable_thinking);
+    } else if profile.enable_thinking {
+        let effort = profile.reasoning_effort.trim();
+        if !effort.is_empty() && effort != "none" {
+            body["reasoning_effort"] = json!(effort);
+        }
+    }
+}
+
 pub async fn stream_chat_turn<FChunk, FReasoning>(
     profile: &ModelProfile,
     messages: &[ChatMessage],
@@ -383,12 +414,7 @@ where
         body["tools"] = serde_json::to_value(tools).unwrap_or_else(|_| json!([]));
     }
 
-    if profile.enable_thinking {
-        let effort = profile.reasoning_effort.trim();
-        if !effort.is_empty() && effort != "none" {
-            body["reasoning_effort"] = json!(effort);
-        }
-    }
+    apply_thinking_params(&mut body, profile);
 
     let client = shared_llm_client()?;
 
@@ -606,5 +632,49 @@ where
         reasoning_content: turn_reasoning,
         tool_calls: collected_tool_calls,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_profile(base_url: &str, model: &str, enable_thinking: bool, effort: &str) -> ModelProfile {
+        ModelProfile {
+            id: "test".to_string(),
+            name: model.to_string(),
+            base_url: base_url.to_string(),
+            api_key: String::new(),
+            model: model.to_string(),
+            temperature: 0.7,
+            context_tokens: 65536,
+            enable_multimodal: false,
+            enable_thinking,
+            reasoning_effort: effort.to_string(),
+        }
+    }
+
+    #[test]
+    fn thinking_params_adapt_per_provider() {
+        let mut ds_on = json!({});
+        apply_thinking_params(&mut ds_on, &make_profile("https://api.deepseek.com", "deepseek-chat", true, "medium"));
+        assert_eq!(ds_on["thinking"]["type"], "enabled");
+        assert!(ds_on.get("reasoning_effort").is_none());
+
+        let mut ds_off = json!({});
+        apply_thinking_params(&mut ds_off, &make_profile("https://proxy.example.com/v1", "DeepSeek-V4.1-Flash", false, "medium"));
+        assert_eq!(ds_off["thinking"]["type"], "disabled");
+
+        let mut qwen_on = json!({});
+        apply_thinking_params(&mut qwen_on, &make_profile("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen3-max", true, "high"));
+        assert_eq!(qwen_on["enable_thinking"], true);
+
+        let mut oai_on = json!({});
+        apply_thinking_params(&mut oai_on, &make_profile("https://api.openai.com/v1", "o3-mini", true, "high"));
+        assert_eq!(oai_on["reasoning_effort"], "high");
+
+        let mut oai_off = json!({});
+        apply_thinking_params(&mut oai_off, &make_profile("https://api.openai.com/v1", "o3-mini", false, "high"));
+        assert!(oai_off.get("reasoning_effort").is_none());
+    }
 }
 

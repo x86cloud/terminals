@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Button, Tooltip, toast } from '@/components/ui'
-import { Bot, PanelRightOpen, Plus } from 'lucide-react'
+import { PanelRightOpen, Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AppSettings } from '@/types'
 import { API } from '@/api'
@@ -97,8 +97,6 @@ export default function AgentPage({
     }, [streaming, updateWorkspaceDir])
 
     const isEmpty = turns.length === 0
-    const startersRaw = t('empty.starters', { returnObjects: true })
-    const starters = Array.isArray(startersRaw) ? (startersRaw as string[]) : []
 
     return (
         <div className={s.page}>
@@ -151,11 +149,6 @@ export default function AgentPage({
                     {isEmpty ? (
                         <div className={s.heroContainer}>
                             <div className={s.heroContent}>
-                                <div className={s.heroIcon}>
-                                    <Bot size={26} />
-                                </div>
-                                <h1 className={s.heroTitle}>{t('empty.title')}</h1>
-                                <p className={s.heroSub}>{t('empty.subtitle')}</p>
                                 <div className={s.heroComposerWrap}>
                                     <Composer
                                         isHero={true}
@@ -175,18 +168,6 @@ export default function AgentPage({
                                         externalDraft={draft}
                                         onExternalDraftConsumed={() => setDraft(null)}
                                     />
-                                </div>
-                                <div className={s.heroStarterGrid}>
-                                    {starters.map((prompt) => (
-                                        <button
-                                            key={prompt}
-                                            type="button"
-                                            className={s.heroStarterChip}
-                                            onClick={() => handleSelectStarter(prompt)}
-                                        >
-                                            {prompt}
-                                        </button>
-                                    ))}
                                 </div>
                             </div>
                         </div>

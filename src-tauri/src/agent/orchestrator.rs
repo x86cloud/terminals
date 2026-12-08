@@ -232,10 +232,10 @@ pub async fn start_chat_run(
                             None,
                             wd_update.clone(),
                         );
-                        let resolved_wd = wd_update
-                            .map(|s| s.trim().to_string())
-                            .filter(|s| !s.is_empty())
-                            .unwrap_or(existing.workspace_dir);
+                        let resolved_wd = match wd_update {
+                            Some(s) => s.trim().to_string(),
+                            None => existing.workspace_dir,
+                        };
                         (existing_id.to_string(), resolved_wd)
                     } else {
                         let created = store.create_session(
@@ -278,11 +278,7 @@ pub async fn start_chat_run(
         .await
         .map_err(|e| format!("会话初始化失败: {}", e))??;
 
-    let effective_workspace_dir = if session_workspace_dir.trim().is_empty() {
-        settings.ai_workspace_dir.trim().to_string()
-    } else {
-        session_workspace_dir
-    };
+    let effective_workspace_dir = session_workspace_dir.trim().to_string();
 
     let mut raw_history: Vec<ChatMessage> = Vec::with_capacity(recent_msgs.len());
     for (role, content, msg_images) in recent_msgs {

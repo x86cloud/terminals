@@ -100,9 +100,11 @@ export default function Composer({
     useEffect(() => {
         const el = textareaRef.current
         if (!el) return
+        const minH = isHero ? 110 : 48
+        const maxH = isHero ? 260 : 200
         el.style.height = 'auto'
-        el.style.height = `${Math.min(180, Math.max(24, el.scrollHeight))}px`
-    }, [text])
+        el.style.height = `${Math.min(maxH, Math.max(minH, el.scrollHeight))}px`
+    }, [text, isHero])
 
     const updateMentionDetection = (val: string, caret: number | null) => {
         if (caret === null) {

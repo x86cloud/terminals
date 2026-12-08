@@ -148,8 +148,9 @@
     margin: 8px 0;
     border-radius: 6px;
     overflow: hidden;
-    background: #181a1f;
-    border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+    background: #f6f8fa;
+    color: #383a42;
+    border: 1px solid var(--border, #e2e8f0);
     position: relative;
 
     .codeHeader {
@@ -157,13 +158,13 @@
         justify-content: space-between;
         align-items: center;
         padding: 3px 8px;
-        background: rgba(255, 255, 255, 0.04);
-        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+        background: #eff2f5;
+        border-bottom: 1px solid rgba(0, 0, 0, 0.06);
 
         .langTag {
             font-size: 10.5px;
             font-family: 'JetBrains Mono', Consolas, monospace;
-            color: var(--text-dim, #8b949e);
+            color: var(--text-dim, #667085);
             text-transform: lowercase;
             user-select: none;
         }
@@ -171,7 +172,7 @@
         .copyCodeBtn {
             background: transparent;
             border: none;
-            color: var(--text-dim, #8b949e);
+            color: var(--text-dim, #667085);
             font-size: 11px;
             cursor: pointer;
             display: inline-flex;
@@ -182,8 +183,8 @@
             transition: all 0.2s ease;
 
             &:hover {
-                color: var(--text, #fff);
-                background: rgba(255, 255, 255, 0.08);
+                color: var(--text, #1f2733);
+                background: rgba(0, 0, 0, 0.06);
             }
 
             &.copied {
@@ -235,16 +236,16 @@
             left: 0;
             right: 0;
             height: 60px;
-            background: linear-gradient(to bottom, transparent 0%, #181a1f 90%);
+            background: linear-gradient(to bottom, transparent 0%, #f6f8fa 90%);
             display: flex;
             align-items: flex-end;
             justify-content: center;
             padding-bottom: 8px;
 
             .expandCodeBtn {
-                background: var(--bg-2, #23272e);
-                border: 1px solid var(--border, rgba(255, 255, 255, 0.15));
-                color: var(--text, #e1e4e8);
+                background: #ffffff;
+                border: 1px solid var(--border, #d0d7de);
+                color: var(--text, #1f2733);
                 font-size: 11px;
                 padding: 3px 12px;
                 border-radius: 12px;
@@ -268,11 +269,114 @@
             .codeExpandOverlay {
                 position: relative;
                 height: auto;
-                background: rgba(255, 255, 255, 0.02);
-                border-top: 1px solid rgba(255, 255, 255, 0.05);
+                background: rgba(0, 0, 0, 0.02);
+                border-top: 1px solid rgba(0, 0, 0, 0.06);
                 padding: 4px 0;
             }
         }
+    }
+}
+
+:global([data-theme='dark']) .codeBlockContainer {
+    background: #181a1f;
+    color: #abb2bf;
+    border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+
+    .codeHeader {
+        background: rgba(255, 255, 255, 0.04);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+
+        .langTag {
+            color: var(--text-dim, #8b949e);
+        }
+
+        .copyCodeBtn {
+            color: var(--text-dim, #8b949e);
+
+            &:hover {
+                color: var(--text, #fff);
+                background: rgba(255, 255, 255, 0.08);
+            }
+        }
+    }
+
+    &.collapsibleCode {
+        .codeExpandOverlay {
+            background: linear-gradient(to bottom, transparent 0%, #181a1f 90%);
+
+            .expandCodeBtn {
+                background: var(--bg-2, #23272e);
+                border: 1px solid var(--border, rgba(255, 255, 255, 0.15));
+                color: var(--text, #e1e4e8);
+            }
+        }
+
+        &.expanded .codeExpandOverlay {
+            background: rgba(255, 255, 255, 0.02);
+            border-top: 1px solid rgba(255, 255, 255, 0.05);
+        }
+    }
+}
+
+:global([data-theme='light']) .codeBlockContainer :global {
+    .hljs {
+        color: #383a42;
+    }
+    .hljs-comment,
+    .hljs-quote {
+        color: #a0a1a7;
+        font-style: italic;
+    }
+    .hljs-doctag,
+    .hljs-keyword,
+    .hljs-formula {
+        color: #a626a4;
+    }
+    .hljs-section,
+    .hljs-name,
+    .hljs-selector-tag,
+    .hljs-deletion,
+    .hljs-subst {
+        color: #e45649;
+    }
+    .hljs-literal {
+        color: #0184bb;
+    }
+    .hljs-string,
+    .hljs-regexp,
+    .hljs-addition,
+    .hljs-attribute,
+    .hljs-meta .hljs-string {
+        color: #50a14f;
+    }
+    .hljs-attr,
+    .hljs-variable,
+    .hljs-template-variable,
+    .hljs-type,
+    .hljs-selector-class,
+    .hljs-selector-attr,
+    .hljs-selector-pseudo,
+    .hljs-number {
+        color: #986801;
+    }
+    .hljs-symbol,
+    .hljs-bullet,
+    .hljs-link,
+    .hljs-meta,
+    .hljs-selector-id,
+    .hljs-title {
+        color: #4078f2;
+    }
+    .hljs-built_in,
+    .hljs-title.class_,
+    .hljs-class .hljs-title {
+        color: #c18401;
+    }
+    .hljs-emphasis {
+        font-style: italic;
+    }
+    .hljs-strong {
+        font-weight: bold;
     }
 }
 
@@ -354,29 +458,21 @@
     }
 
     .codeBlockContainer {
-        border: none;
+        border: 1px solid rgba(0, 0, 0, 0.06);
         margin: 6px 0;
 
         .codeHeader {
-            position: absolute;
-            top: 6px;
-            right: 8px;
-            z-index: 2;
-            padding: 1px 4px;
-            gap: 6px;
-            background: rgba(24, 26, 31, 0.92);
-            border-bottom: none;
-            border-radius: 4px;
-            opacity: 0.45;
-            transition: opacity 0.15s ease;
-        }
-
-        &:hover .codeHeader {
-            opacity: 1;
+            display: none;
         }
 
         .codeContentWrap pre.codePre {
             padding: 10px 12px !important;
         }
+    }
+}
+
+:global([data-theme='dark']) .markdownWrapper.minimal {
+    .codeBlockContainer {
+        border: none;
     }
 }
