@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { changeAppLanguage } from '@/i18n'
 import { ThemeContext } from '@/contexts/ThemeContext'
@@ -18,13 +18,14 @@ import {
 import Sidebar from '@/components/Sidebar'
 import { ToastContainer, toast } from '@/components/ui'
 import TitleBar from '@/components/TitleBar'
-import ServerDialog from '@/components/ServerDialog'
-import SettingsModal from '@/pages/setting/SettingsModal'
 import { ConfirmModal, ConfirmState } from '@/components/Modal'
-import CloseConfirmModal from '@/components/CloseConfirmModal'
 import SessionTabs from '@/components/app/SessionTabs'
 import Stage from '@/components/app/Stage'
-import DetachedWindowApp from '@/components/app/DetachedWindowApp'
+
+const ServerDialog = lazy(() => import('@/components/ServerDialog'))
+const SettingsModal = lazy(() => import('@/pages/setting/SettingsModal'))
+const CloseConfirmModal = lazy(() => import('@/components/CloseConfirmModal'))
+const DetachedWindowApp = lazy(() => import('@/components/app/DetachedWindowApp'))
 import { API, subscribe } from '@/api'
 import {
     ServerConfig,
@@ -500,34 +501,46 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
                 </main>
             </div>
 
-            <ServerDialog
-                open={dialog.open}
-                initial={dialog.initial}
-                groups={groups}
-                onClose={() => setDialog({ open: false, initial: null })}
-                onSaved={reloadServers}
-                onSaveAndConnect={async (cfg: ServerConfig) => {
-                    await reloadServers()
-                    void handleConnect(cfg)
-                }}
-            />
+            {dialog.open && (
+                <Suspense fallback={null}>
+                    <ServerDialog
+                        open={dialog.open}
+                        initial={dialog.initial}
+                        groups={groups}
+                        onClose={() => setDialog({ open: false, initial: null })}
+                        onSaved={reloadServers}
+                        onSaveAndConnect={async (cfg: ServerConfig) => {
+                            await reloadServers()
+                            void handleConnect(cfg)
+                        }}
+                    />
+                </Suspense>
+            )}
 
-            <SettingsModal
-                open={settingsOpen}
-                settings={settings}
-                onClose={() => setSettingsOpen(false)}
-                onSave={onUpdateSettings}
-            />
+            {settingsOpen && (
+                <Suspense fallback={null}>
+                    <SettingsModal
+                        open={settingsOpen}
+                        settings={settings}
+                        onClose={() => setSettingsOpen(false)}
+                        onSave={onUpdateSettings}
+                    />
+                </Suspense>
+            )}
 
-            <CloseConfirmModal
-                open={closeModalOpen}
-                onConfirm={handleConfirmClose}
-                onCancel={() => {
-                    pendingCloseActionRef.current = null
-                    setCloseModalOpen(false)
-                }}
-                afterClose={handleCloseModalAfterClose}
-            />
+            {closeModalOpen && (
+                <Suspense fallback={null}>
+                    <CloseConfirmModal
+                        open={closeModalOpen}
+                        onConfirm={handleConfirmClose}
+                        onCancel={() => {
+                            pendingCloseActionRef.current = null
+                            setCloseModalOpen(false)
+                        }}
+                        afterClose={handleCloseModalAfterClose}
+                    />
+                </Suspense>
+            )}
 
             <ConfirmModal state={confirm} onCancel={() => setConfirm(emptyConfirm)} />
         </div>
@@ -621,11 +634,13 @@ export default function App() {
             <SessionProvider>
                 <DragDropProvider>
                     {IS_DETACHED_WINDOW ? (
-                        <DetachedWindowApp
-                            settings={settings}
-                            onUpdateSettings={handleUpdateSettings}
-                            onToggleTheme={handleToggleTheme}
-                        />
+                        <Suspense fallback={null}>
+                            <DetachedWindowApp
+                                settings={settings}
+                                onUpdateSettings={handleUpdateSettings}
+                                onToggleTheme={handleToggleTheme}
+                            />
+                        </Suspense>
                     ) : (
                         <AppContent
                             settings={settings}

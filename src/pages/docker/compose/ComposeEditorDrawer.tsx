@@ -13,7 +13,7 @@ import {
     toast,
 } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
-import { API } from '@/api'
+import { API, subscribe } from '@/api'
 import { copyText } from '@/utils'
 import CodeEditor from '@/components/CodeEditor'
 import type { DockerComposeRecord } from '@/types'
@@ -55,6 +55,8 @@ export default function ComposeEditorDrawer({
     const [envVars, setEnvVars] = useState<Record<string, string>>({})
     const [forcePull, setForcePull] = useState(false)
     const [recreate, setRecreate] = useState(false)
+    const [removeOrphans, setRemoveOrphans] = useState(true)
+    const [deployProgress, setDeployProgress] = useState('')
     const [updating, setUpdating] = useState(false)
     const [savingDraft, setSavingDraft] = useState(false)
     const [aiPanelOpen, setAiPanelOpen] = useState(false)
@@ -96,6 +98,8 @@ export default function ComposeEditorDrawer({
         }
         setForcePull(false)
         setRecreate(false)
+        setRemoveOrphans(true)
+        setDeployProgress('')
         setAiPanelOpen(false)
         setAiGenerating(false)
         setPreAiSnapshot(null)
@@ -206,12 +210,31 @@ export default function ComposeEditorDrawer({
         if (!record) return
 
         setUpdating(true)
+        setDeployProgress(
+            t('compose.upLoading', { defaultValue: '正在执行 Compose 智能更新部署 (docker compose up)...' })
+        )
         const hideLoading = toast.loading(
             t('compose.upLoading', { defaultValue: '正在执行 Compose 智能更新部署 (docker compose up)...' }),
             0
         )
+        let warnings: string[] = []
+        const offProgress = subscribe('docker:compose-progress', (ev: {
+            serverId?: string
+            projectName?: string
+            stage?: string
+            message?: string
+            warnings?: string[]
+        }) => {
+            if (!ev || ev.serverId !== serverId || ev.projectName !== record.projectName) return
+            if (ev.message) {
+                setDeployProgress(ev.message)
+            }
+            if (Array.isArray(ev.warnings) && ev.warnings.length > 0) {
+                warnings = ev.warnings
+            }
+        })
         try {
-            await API.dockerUpComposeStack(serverId, record, forcePull, recreate)
+            await API.dockerUpComposeStack(serverId, record, forcePull, recreate, removeOrphans)
             hideLoading()
             toast.success(
                 t('compose.upSuccess', {
@@ -219,6 +242,9 @@ export default function ComposeEditorDrawer({
                     name: record.projectName,
                 })
             )
+            if (warnings.length > 0) {
+                toast.warning(warnings.join('；'), 6000)
+            }
             onClose()
             onSaved()
         } catch (err: any) {
@@ -228,6 +254,8 @@ export default function ComposeEditorDrawer({
                 error: err.message || String(err),
             })
         } finally {
+            offProgress()
+            setDeployProgress('')
             setUpdating(false)
         }
     }
@@ -460,7 +488,27 @@ export default function ComposeEditorDrawer({
                             {t('compose.forceRecreate', { defaultValue: '强制全量重建容器 (Force Recreate)' })}
                         </span>
                     </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Switch checked={removeOrphans} onCheckedChange={setRemoveOrphans} size="sm" />
+                        <span style={{ fontSize: 12 }}>
+                            {t('compose.removeOrphans', { defaultValue: '清理已移除服务的孤儿容器 (Remove Orphans)' })}
+                        </span>
+                    </div>
                 </div>
+                {updating && deployProgress && (
+                    <div
+                        style={{
+                            padding: '8px 12px',
+                            borderRadius: 6,
+                            background: 'var(--accent-soft)',
+                            color: 'var(--accent)',
+                            fontSize: 12,
+                            border: '1px solid color-mix(in srgb, var(--accent) 35%, transparent)',
+                        }}
+                    >
+                        {deployProgress}
+                    </div>
+                )}
             </Stack>
         </Drawer>
 

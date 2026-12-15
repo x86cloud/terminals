@@ -21,7 +21,8 @@ import {
     Inline,
     Tag,
     Drawer,
-    Popconfirm,
+    Modal,
+    Switch,
     RadioGroup,
     Select,
     Tooltip,
@@ -38,16 +39,19 @@ import s from './DockerClient.module.less'
 
 interface Props {
     serverId: string
+    isActive?: boolean
     refreshSignal?: number
     onMutate?: () => void
 }
 
-export default function ComposeTab({ serverId, refreshSignal = 0, onMutate }: Props) {
+export default function ComposeTab({ serverId, isActive = true, refreshSignal = 0, onMutate }: Props) {
     const { t } = useTranslation(['docker', 'common'])
     const {
         items,
         filtered,
         loading,
+        autoRefreshMs,
+        setAutoRefreshMs,
         busyProjects,
         busyContainers,
         filterState,
@@ -67,10 +71,12 @@ export default function ComposeTab({ serverId, refreshSignal = 0, onMutate }: Pr
         stackLogDrawer,
         fetchStackLogs,
         closeStackLogs,
-    } = useComposeStacks({ serverId, refreshSignal, onMutate })
+    } = useComposeStacks({ serverId, isActive, refreshSignal, onMutate })
 
     const [editorOpen, setEditorOpen] = useState(false)
     const [editingItem, setEditingItem] = useState<MergedComposeItem | null>(null)
+    const [deleteTarget, setDeleteTarget] = useState<MergedComposeItem | null>(null)
+    const [deleteWithVolumes, setDeleteWithVolumes] = useState(false)
     const [containerLogDrawer, setContainerLogDrawer] = useState<{
         open: boolean
         containerId: string
@@ -305,25 +311,19 @@ export default function ComposeTab({ serverId, refreshSignal = 0, onMutate }: Pr
                             </>
                         )}
 
-                        <Popconfirm
-                            title={t('compose.deleteConfirm', { defaultValue: '确定清理删除此项目？' })}
-                            description={t('compose.deleteConfirmDesc', { defaultValue: '将联动停止并删除关联的远程容器。' })}
-                            onConfirm={() => void handleDelete(record)}
-                            confirmText={t('common:confirm', { defaultValue: '确认' })}
-                            cancelText={t('common:cancel', { defaultValue: '取消' })}
-                            danger
-                            disabled={!!projBusy}
-                        >
-                            <Tooltip content={t('compose.deleteTooltip', { defaultValue: '强力联动删除 (Down & Clean)' })}>
-                                <Button
-                                    size="sm"
-                                    variant="danger-ghost"
-                                    loading={projBusy === 'delete'}
-                                    disabled={!!projBusy && projBusy !== 'delete'}
-                                    icon={<Trash2 size={13} />}
-                                />
-                            </Tooltip>
-                        </Popconfirm>
+                        <Tooltip content={t('compose.deleteTooltip', { defaultValue: '停止并移除项目 (Down & Clean)' })}>
+                            <Button
+                                size="sm"
+                                variant="danger-ghost"
+                                loading={projBusy === 'delete'}
+                                disabled={!!projBusy && projBusy !== 'delete'}
+                                icon={<Trash2 size={13} />}
+                                onClick={() => {
+                                    setDeleteWithVolumes(false)
+                                    setDeleteTarget(record)
+                                }}
+                            />
+                        </Tooltip>
                     </Inline>
                 )
             },
@@ -374,13 +374,24 @@ export default function ComposeTab({ serverId, refreshSignal = 0, onMutate }: Pr
                 </div>
 
                 <div className={s.toolbarRight}>
+                    <Select
+                        size="sm"
+                        value={autoRefreshMs}
+                        onValueChange={setAutoRefreshMs}
+                        style={{ width: 122 }}
+                        options={[
+                            { label: t('containers.autoRefreshOff', { defaultValue: '自动刷新: 关' }), value: 0 },
+                            { label: t('containers.autoRefresh5s', { defaultValue: '自动刷新: 5s' }), value: 5000 },
+                            { label: t('containers.autoRefresh10s', { defaultValue: '自动刷新: 10s' }), value: 10000 },
+                        ]}
+                    />
                     <Button variant="primary" icon={<Plus size={14} />} size="sm" onClick={openCreateDrawer}>
                         {t('compose.newBtn', { defaultValue: '新建' })}
                     </Button>
                     <Button
                         icon={<RefreshCw size={13} className={loading ? 'animate-spin' : ''} />}
                         size="sm"
-                        onClick={() => void fetchData()}
+                        onClick={() => void fetchData(false)}
                     >
                         {t('common:refresh', { defaultValue: '刷新' })}
                     </Button>
@@ -490,6 +501,68 @@ export default function ComposeTab({ serverId, refreshSignal = 0, onMutate }: Pr
                 onClose={() => setExecTarget(null)}
                 target={execTarget}
             />
+
+            <Modal
+                title={t('compose.deleteConfirm', { defaultValue: '确定清理删除此项目？' })}
+                open={!!deleteTarget}
+                onOpenChange={(v) => {
+                    if (!v) setDeleteTarget(null)
+                }}
+                width={460}
+                centered
+                footer={
+                    <Inline gap={8} justify="end">
+                        <Button onClick={() => setDeleteTarget(null)}>
+                            {t('common:cancel', { defaultValue: '取消' })}
+                        </Button>
+                        <Button
+                            variant="danger"
+                            onClick={() => {
+                                const target = deleteTarget
+                                const withVols = deleteWithVolumes
+                                setDeleteTarget(null)
+                                if (target) {
+                                    void handleDelete(target, withVols)
+                                }
+                            }}
+                        >
+                            {t('common:confirm', { defaultValue: '确认' })}
+                        </Button>
+                    </Inline>
+                }
+            >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 6 }}>
+                    <div style={{ fontSize: 13, color: 'var(--text)' }}>
+                        {deleteTarget?.isLocal
+                            ? t('compose.deleteLocalDesc', {
+                                  defaultValue: '将停止并删除项目 [{{name}}] 关联的远程容器与网络，并移除本地记录。',
+                                  name: deleteTarget?.name || '',
+                              })
+                            : t('compose.deleteExternalDesc', {
+                                  defaultValue: '将停止并移除外部项目 [{{name}}] 关联的远程容器与网络。',
+                                  name: deleteTarget?.name || '',
+                              })}
+                    </div>
+                    <div
+                        style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '8px 12px',
+                            borderRadius: 6,
+                            background: 'var(--bg-2)',
+                            border: '1px solid var(--border)',
+                        }}
+                    >
+                        <Switch checked={deleteWithVolumes} onCheckedChange={setDeleteWithVolumes} size="sm" />
+                        <span style={{ fontSize: 12, color: deleteWithVolumes ? 'var(--danger)' : 'var(--text-dim)' }}>
+                            {t('compose.deleteVolumesOption', {
+                                defaultValue: '同时删除项目关联的 Docker 数据卷 (不可恢复)',
+                            })}
+                        </span>
+                    </div>
+                </div>
+            </Modal>
         </div>
     )
 }

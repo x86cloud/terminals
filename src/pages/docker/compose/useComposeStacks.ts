@@ -8,15 +8,22 @@ import type { MergedComposeItem } from './composeEnvUtils'
 
 interface UseComposeStacksOptions {
     serverId: string
+    isActive?: boolean
     refreshSignal: number
     onMutate?: () => void
 }
 
-export function useComposeStacks({ serverId, refreshSignal, onMutate }: UseComposeStacksOptions) {
+export function useComposeStacks({
+    serverId,
+    isActive = true,
+    refreshSignal,
+    onMutate,
+}: UseComposeStacksOptions) {
     const { t } = useTranslation(['docker', 'common'])
 
     const [items, setItems] = useState<MergedComposeItem[]>([])
     const [loading, setLoading] = useState(false)
+    const [autoRefreshMs, setAutoRefreshMs] = useState<number>(0)
     const [busyProjects, setBusyProjects] = useState<Record<string, string>>({})
     const [busyContainers, setBusyContainers] = useState<Record<string, string>>({})
     const [filterState, setFilterState] = useState<'all' | 'running' | 'stopped' | 'not_deployed'>('all')
@@ -43,11 +50,15 @@ export function useComposeStacks({ serverId, refreshSignal, onMutate }: UseCompo
 
     const reqSeqRef = useRef(0)
     const stackLogSeqRef = useRef(0)
+    const busyProjectsRef = useRef(busyProjects)
+    const busyContainersRef = useRef(busyContainers)
+    busyProjectsRef.current = busyProjects
+    busyContainersRef.current = busyContainers
 
-    const fetchData = useCallback(async () => {
+    const fetchData = useCallback(async (silent = false) => {
         if (!serverId) return
         const seq = ++reqSeqRef.current
-        setLoading(true)
+        if (!silent) setLoading(true)
         try {
             const [recordsRes, stacksRes] = await Promise.allSettled([
                 API.dockerListComposeRecords(serverId),
@@ -151,23 +162,36 @@ export function useComposeStacks({ serverId, refreshSignal, onMutate }: UseCompo
 
             setItems(merged)
         } finally {
-            if (seq === reqSeqRef.current) {
+            if (seq === reqSeqRef.current && !silent) {
                 setLoading(false)
             }
         }
     }, [serverId, t])
 
     useEffect(() => {
-        void fetchData()
+        void fetchData(false)
     }, [fetchData])
 
     useEffect(() => {
         if (refreshSignal > 0) {
-            void fetchData()
+            void fetchData(false)
         }
     }, [refreshSignal, fetchData])
 
-    const handleDelete = async (item: MergedComposeItem) => {
+    useEffect(() => {
+        if (!autoRefreshMs || !isActive) return
+        const timer = window.setInterval(() => {
+            if (
+                Object.keys(busyProjectsRef.current).length === 0 &&
+                Object.keys(busyContainersRef.current).length === 0
+            ) {
+                void fetchData(true)
+            }
+        }, autoRefreshMs)
+        return () => window.clearInterval(timer)
+    }, [autoRefreshMs, isActive, fetchData])
+
+    const handleDelete = async (item: MergedComposeItem, removeVolumes = false) => {
         if (busyProjects[item.name]) return
         setBusyProjects((prev) => ({ ...prev, [item.name]: 'delete' }))
         const hide = toast.loading(
@@ -179,15 +203,20 @@ export function useComposeStacks({ serverId, refreshSignal, onMutate }: UseCompo
         )
         try {
             if (item.isLocal && item.id) {
-                await API.dockerDeleteComposeRecord(serverId, item.id)
+                await API.dockerDeleteComposeRecord(serverId, item.id, removeVolumes)
             } else {
-                await API.dockerControlComposeStack(serverId, item.name, 'down')
+                await API.dockerControlComposeStack(serverId, item.name, 'down', removeVolumes)
             }
             toast.success(
-                t('compose.deleteSuccess', {
-                    defaultValue: '项目 [{{name}}] 已彻底清理并移除',
-                    name: item.name,
-                })
+                removeVolumes
+                    ? t('compose.deleteWithVolSuccess', {
+                          defaultValue: '项目 [{{name}}] 容器、网络及关联数据卷已清理移除',
+                          name: item.name,
+                      })
+                    : t('compose.deleteSuccess', {
+                          defaultValue: '项目 [{{name}}] 已清理移除（数据卷已保留）',
+                          name: item.name,
+                      })
             )
             void fetchData()
             onMutate?.()
@@ -344,6 +373,8 @@ export function useComposeStacks({ serverId, refreshSignal, onMutate }: UseCompo
         items,
         filtered,
         loading,
+        autoRefreshMs,
+        setAutoRefreshMs,
         busyProjects,
         busyContainers,
         filterState,

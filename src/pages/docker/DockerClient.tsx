@@ -241,6 +241,7 @@ export default function DockerClient({ session, onClose, active = true }: Props)
                     <div style={{ display: activeTab === 'compose' ? 'block' : 'none' }}>
                         <ComposeTab
                             serverId={session.serverId}
+                            isActive={isActive && activeTab === 'compose'}
                             refreshSignal={refreshCounters.compose}
                             onMutate={() => fetchOverview(true)}
                         />

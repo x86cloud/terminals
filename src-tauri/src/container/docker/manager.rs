@@ -380,6 +380,7 @@ pub struct DockerManager {
     pub(crate) configs: RwLock<HashMap<String, ServerConfig>>,
     pub(crate) exec_sessions: Arc<RwLock<HashMap<String, Arc<crate::container::docker::exec::DockerExecSession>>>>,
     pub(crate) log_streams: Arc<RwLock<HashMap<String, (String, tokio::task::AbortHandle)>>>,
+    pub(crate) compose_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 impl Default for DockerManager {
@@ -395,7 +396,17 @@ impl DockerManager {
             configs: RwLock::new(HashMap::new()),
             exec_sessions: Arc::new(RwLock::new(HashMap::new())),
             log_streams: Arc::new(RwLock::new(HashMap::new())),
+            compose_locks: Mutex::new(HashMap::new()),
         }
+    }
+
+    pub async fn acquire_compose_lock(&self, server_id: &str, project_key: &str) -> Arc<Mutex<()>> {
+        let key = format!("{}::{}", server_id, project_key.trim().to_lowercase());
+        let mut guard = self.compose_locks.lock().await;
+        guard
+            .entry(key)
+            .or_insert_with(|| Arc::new(Mutex::new(())))
+            .clone()
     }
 
     pub async fn connect(&self, cfg: ServerConfig) -> Result<DockerClient, String> {

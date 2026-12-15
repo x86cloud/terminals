@@ -1,22 +1,30 @@
-import { memo } from 'react'
+import { lazy, memo, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import ErrorBoundary from '@/components/ErrorBoundary'
 import ConnectionGuard from '@/components/common/ConnectionGuard'
-import SessionWorkspace from '@/pages/ssh/SessionWorkspace'
-import RedisClient from '@/pages/redis/RedisClient'
-import MysqlClient from '@/pages/mysql/MysqlClient'
-import PostgresClient from '@/pages/postgres/PostgresClient'
-import MqttClient from '@/pages/mqtt/MqttClient'
-import MongoClient from '@/pages/mongo/MongoClient'
-import SqliteClient from '@/pages/sqlite/SqliteClient'
-import DockerClient from '@/pages/docker/DockerClient'
-import K8sClient from '@/pages/k8s/K8sClient'
-import ApiClient from '@/pages/api/ApiClient'
-import DevTools from '@/components/DevTools'
-import AgentPage from '@/pages/agent/AgentPage'
-import WikiPage from '@/pages/wiki/WikiPage'
+import { Spin } from '@/components/ui'
 import type { TabKind } from '@/contexts/SessionContext'
 import type { AppSettings } from '@/types'
+
+const SessionWorkspace = lazy(() => import('@/pages/ssh/SessionWorkspace'))
+const RedisClient = lazy(() => import('@/pages/redis/RedisClient'))
+const MysqlClient = lazy(() => import('@/pages/mysql/MysqlClient'))
+const PostgresClient = lazy(() => import('@/pages/postgres/PostgresClient'))
+const MqttClient = lazy(() => import('@/pages/mqtt/MqttClient'))
+const MongoClient = lazy(() => import('@/pages/mongo/MongoClient'))
+const SqliteClient = lazy(() => import('@/pages/sqlite/SqliteClient'))
+const DockerClient = lazy(() => import('@/pages/docker/DockerClient'))
+const K8sClient = lazy(() => import('@/pages/k8s/K8sClient'))
+const ApiClient = lazy(() => import('@/pages/api/ApiClient'))
+const DevTools = lazy(() => import('@/components/DevTools'))
+const AgentPage = lazy(() => import('@/pages/agent/AgentPage'))
+const WikiPage = lazy(() => import('@/pages/wiki/WikiPage'))
+
+const paneFallback = (
+    <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <Spin />
+    </div>
+)
 
 export interface SessionPaneRendererProps {
     kind: TabKind
@@ -49,7 +57,8 @@ function SessionPaneRenderer({
 }: SessionPaneRendererProps) {
     const { t } = useTranslation(['common'])
 
-    switch (kind) {
+    const renderPane = () => {
+        switch (kind) {
         case 'ssh':
             if (!session) return null
             return (
@@ -215,7 +224,10 @@ function SessionPaneRenderer({
             )
         default:
             return null
+        }
     }
+
+    return <Suspense fallback={paneFallback}>{renderPane()}</Suspense>
 }
 
 export default memo(SessionPaneRenderer, (prev, next) => {

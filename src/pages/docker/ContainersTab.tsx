@@ -92,15 +92,14 @@ export default function ContainersTab({
                 const isExited = state === 'exited' || state === 'dead'
                 return (
                     <div
-                        className={`${s.statusBadge} ${
-                            isRunning
-                                ? s.statusRunning
-                                : isPaused
-                                    ? s.statusPaused
-                                    : isExited
-                                        ? s.statusDead
-                                        : s.statusStopped
-                        }`}
+                        className={`${s.statusBadge} ${isRunning
+                            ? s.statusRunning
+                            : isPaused
+                                ? s.statusPaused
+                                : isExited
+                                    ? s.statusDead
+                                    : s.statusStopped
+                            }`}
                         title={record.status}
                     >
                         {isRunning && <span className={s.pulseDot} />}

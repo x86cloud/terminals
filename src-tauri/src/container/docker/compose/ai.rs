@@ -1,7 +1,6 @@
 use crate::agent::model::{stream_chat_turn, ChatMessage};
 use crate::container::docker::manager::DockerClient;
-use crate::container::docker::types::ComposeFileSpec;
-use crate::container::docker::utils::{interpolate_env, sanitize_project_name};
+use crate::container::docker::utils::{parse_compose_yaml_with_env, sanitize_project_name};
 use crate::AppState;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -291,9 +290,7 @@ fn parse_ai_compose_output(raw: &str, streaming: bool) -> (Option<String>, Strin
 }
 
 fn derive_fallback_project_name(yaml: &str, current: &str) -> String {
-    if let Ok(spec) =
-        serde_yaml::from_str::<ComposeFileSpec>(&interpolate_env(yaml, &HashMap::new()))
-    {
+    if let Ok(spec) = parse_compose_yaml_with_env(yaml, &HashMap::new(), false) {
         if let Some((svc_name, _)) = spec.services.iter().next() {
             let clean = sanitize_project_name(svc_name);
             if !clean.is_empty() {
@@ -427,8 +424,7 @@ pub async fn docker_ai_generate_compose(
         return Err("AI 未返回有效的 Compose YAML 内容".to_string());
     }
 
-    let interpolated = interpolate_env(&yaml, &HashMap::new());
-    let spec: ComposeFileSpec = serde_yaml::from_str(&interpolated)
+    let spec = parse_compose_yaml_with_env(&yaml, &HashMap::new(), false)
         .map_err(|e| format!("AI 生成的 YAML 解析失败（仍已保留在编辑器中以便微调）: {}", e))?;
     if spec.services.is_empty() {
         return Err("AI 生成的 YAML 中未包含任何 services 定义".to_string());

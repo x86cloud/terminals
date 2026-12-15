@@ -118,9 +118,10 @@ export const dockerApi = {
     dockerControlComposeStack: (
         id: string,
         projectName: string,
-        action: string
+        action: string,
+        removeVolumes = false
     ): Promise<void> =>
-        invoke<void>('docker_control_compose_stack', { id, projectName, action }),
+        invoke<void>('docker_control_compose_stack', { id, projectName, action, removeVolumes }),
     dockerGetComposeStackLogs: (
         id: string,
         projectName: string,
@@ -135,19 +136,25 @@ export const dockerApi = {
         invoke<DockerComposeRecord | null>('docker_get_compose_record', { id }),
     dockerSaveComposeRecord: (record: DockerComposeRecord): Promise<DockerComposeRecord | null> =>
         invoke<DockerComposeRecord | null>('docker_save_compose_record', { record }),
-    dockerDeleteComposeRecord: (serverId: string, id: string): Promise<void> =>
-        invoke<void>('docker_delete_compose_record', { serverId, id }),
+    dockerDeleteComposeRecord: (
+        serverId: string,
+        id: string,
+        removeVolumes = false
+    ): Promise<void> =>
+        invoke<void>('docker_delete_compose_record', { serverId, id, removeVolumes }),
     dockerUpComposeStack: (
         serverId: string,
         record: DockerComposeRecord,
         forcePull = false,
-        recreate = false
+        recreate = false,
+        removeOrphans = true
     ): Promise<DockerComposeRecord | null> =>
         invoke<DockerComposeRecord | null>('docker_up_compose_stack', {
             serverId,
             record,
             forcePull,
             recreate,
+            removeOrphans,
         }),
     dockerAiGenerateCompose: (
         req: DockerAiGenerateComposeReq

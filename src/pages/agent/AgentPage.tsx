@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Button, Tooltip, toast } from '@/components/ui'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { Button, Spin, Tooltip, toast } from '@/components/ui'
 import { PanelRightOpen, Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { AppSettings } from '@/types'
@@ -7,10 +7,11 @@ import { API } from '@/api'
 import { useSession } from '@/contexts/SessionContext'
 import Composer from './components/Composer'
 import HistoryDropdown from './components/HistoryDropdown'
-import MessageList from './components/MessageList'
 import SubAgentPanel from './components/SubAgentPanel'
 import { useAgentStream } from './useAgentStream'
 import s from './AgentPage.module.less'
+
+const MessageList = lazy(() => import('./components/MessageList'))
 
 interface Props {
     settings: AppSettings
@@ -99,7 +100,21 @@ export default function AgentPage({
     const isEmpty = turns.length === 0
 
     return (
-        <div className={s.page}>
+        <div
+            className={s.page}
+            onContextMenu={(e) => {
+                const target = e.target as HTMLElement | null
+                if (
+                    target &&
+                    (target.tagName === 'TEXTAREA' ||
+                        target.tagName === 'INPUT' ||
+                        target.isContentEditable)
+                ) {
+                    return
+                }
+                e.preventDefault()
+            }}
+        >
             <div className={s.body}>
                 <div className={s.chatColumn}>
                     <div className={s.floatingToolbar}>
@@ -173,15 +188,23 @@ export default function AgentPage({
                         </div>
                     ) : (
                         <>
-                            <MessageList
-                                turns={turns}
-                                streaming={streaming}
-                                active={active}
-                                onSelectStarter={handleSelectStarter}
-                                onRespondApproval={respondApproval}
-                                onRespondAskUser={respondAskUser}
-                                onRetryTurn={retryFromTurn}
-                            />
+                            <Suspense
+                                fallback={
+                                    <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                        <Spin />
+                                    </div>
+                                }
+                            >
+                                <MessageList
+                                    turns={turns}
+                                    streaming={streaming}
+                                    active={active}
+                                    onSelectStarter={handleSelectStarter}
+                                    onRespondApproval={respondApproval}
+                                    onRespondAskUser={respondAskUser}
+                                    onRetryTurn={retryFromTurn}
+                                />
+                            </Suspense>
 
                             <Composer
                                 streaming={streaming}

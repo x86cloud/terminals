@@ -17,6 +17,7 @@ export interface DockerComposeDeployReq {
     envVars: { [_ in string]?: string } | null
     forcePull: boolean
     recreate: boolean
+    removeOrphans?: boolean
 }
 
 export interface DockerComposeServiceInfo {

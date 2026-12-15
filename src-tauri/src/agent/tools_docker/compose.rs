@@ -217,6 +217,7 @@ impl AgentTool for DockerComposeTool {
                     env_vars: env_map.clone(),
                     force_pull: false,
                     recreate: true,
+                    remove_orphans: true,
                 };
 
                 if let Err(up_err) = cli.up_compose_stack(req).await {
