@@ -32,7 +32,7 @@ fn map_session_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AgentSessionReco
         id: row.get(0)?,
         title: row.get(1)?,
         model_id: row.get(2)?,
-        mode: row.get::<_, String>(3).unwrap_or_else(|_| "fast".to_string()),
+        mode: row.get::<_, String>(3).unwrap_or_else(|_| "default".to_string()),
         web_search: row.get::<_, i64>(4)? != 0,
         use_knowledge: row.get::<_, i64>(5)? != 0,
         workspace_dir: row.get::<_, String>(6).unwrap_or_default(),
@@ -90,7 +90,7 @@ impl AgentBrainStore {
         let model = model_id.unwrap_or_default();
         let clean_mode = match mode.as_deref() {
             Some("planning") => "planning".to_string(),
-            _ => "fast".to_string(),
+            _ => "default".to_string(),
         };
         let ws = web_search.unwrap_or(true);
         let uk = use_knowledge.unwrap_or(true);
@@ -166,7 +166,7 @@ impl AgentBrainStore {
             .map_err(|e| format!("更新会话模型失败: {}", e))?;
         }
         if let Some(md) = mode {
-            let clean_mode = if md == "planning" { "planning" } else { "fast" };
+            let clean_mode = if md == "planning" { "planning" } else { "default" };
             conn.execute(
                 "UPDATE agent_sessions SET mode = ?1 WHERE id = ?2",
                 params![clean_mode, session_id],

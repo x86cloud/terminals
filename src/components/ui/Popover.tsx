@@ -1,7 +1,9 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { computeFloatingPosition, type FloatingPlacement } from './floating'
 import s from './Popover.module.less'
+
+const PopoverNestingContext = createContext<((el: HTMLElement) => () => void) | null>(null)
 
 export interface PopoverProps {
     open?: boolean
@@ -34,7 +36,27 @@ function PopoverPortal({
     onHoverOpen: () => void
 }) {
     const panelRef = useRef<HTMLDivElement | null>(null)
+    const childPanelsRef = useRef<Set<HTMLElement>>(new Set())
+    const registerWithParent = useContext(PopoverNestingContext)
     const [coords, setCoords] = useState({ top: -9999, left: -9999 })
+
+    const registerChild = useCallback(
+        (el: HTMLElement) => {
+            childPanelsRef.current.add(el)
+            const unregisterParent = registerWithParent?.(el)
+            return () => {
+                childPanelsRef.current.delete(el)
+                unregisterParent?.()
+            }
+        },
+        [registerWithParent]
+    )
+
+    useEffect(() => {
+        const el = panelRef.current
+        if (!el || !registerWithParent) return
+        return registerWithParent(el)
+    }, [registerWithParent])
 
     useLayoutEffect(() => {
         if (!triggerRef.current || !panelRef.current) return
@@ -50,7 +72,8 @@ function PopoverPortal({
     useEffect(() => {
         const onDocDown = (e: MouseEvent) => {
             const target = e.target as Node
-            if (triggerRef.current?.contains(target) || panelRef.current?.contains(target)) {
+            const inChild = Array.from(childPanelsRef.current).some((el) => el.contains(target))
+            if (triggerRef.current?.contains(target) || panelRef.current?.contains(target) || inChild) {
                 return
             }
             onClose()
@@ -69,16 +92,18 @@ function PopoverPortal({
     if (typeof document === 'undefined') return null
 
     return createPortal(
-        <div
-            ref={panelRef}
-            className={`${s.popover} ${className || ''}`}
-            style={{ top: coords.top, left: coords.left }}
-            onMouseEnter={trigger === 'hover' ? onHoverOpen : undefined}
-            onMouseLeave={trigger === 'hover' ? onClose : undefined}
-        >
-            {title && <div className={s.title}>{title}</div>}
-            {content}
-        </div>,
+        <PopoverNestingContext.Provider value={registerChild}>
+            <div
+                ref={panelRef}
+                className={`${s.popover} ${className || ''}`}
+                style={{ top: coords.top, left: coords.left }}
+                onMouseEnter={trigger === 'hover' ? onHoverOpen : undefined}
+                onMouseLeave={trigger === 'hover' ? onClose : undefined}
+            >
+                {title && <div className={s.title}>{title}</div>}
+                {content}
+            </div>
+        </PopoverNestingContext.Provider>,
         document.body,
     )
 }

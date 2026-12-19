@@ -6,7 +6,6 @@ import type { AppSettings } from '@/types'
 import { API } from '@/api'
 import { useSession } from '@/contexts/SessionContext'
 import Composer from './components/Composer'
-import HistoryDropdown from './components/HistoryDropdown'
 import SubAgentPanel from './components/SubAgentPanel'
 import { useAgentStream } from './useAgentStream'
 import s from './AgentPage.module.less'
@@ -118,14 +117,6 @@ export default function AgentPage({
             <div className={s.body}>
                 <div className={s.chatColumn}>
                     <div className={s.floatingToolbar}>
-                        <HistoryDropdown
-                            conversations={conversations}
-                            activeId={conversationId}
-                            onRefresh={refreshConversations}
-                            onSelect={loadConversation}
-                            onRename={renameConversation}
-                            onDelete={deleteConversation}
-                        />
                         <Tooltip content={t('newChatTip', '新建对话')}>
                             <Button
                                 size="sm"
@@ -232,6 +223,13 @@ export default function AgentPage({
                         subagents={subagents}
                         onToggle={toggleSubagent}
                         onCollapse={() => setPanelOpen(false)}
+                        conversations={conversations}
+                        activeConvId={conversationId}
+                        onRefreshConversations={refreshConversations}
+                        onSelectConversation={loadConversation}
+                        onRenameConversation={renameConversation}
+                        onDeleteConversation={deleteConversation}
+                        onNewConversation={newConversation}
                     />
                 )}
             </div>

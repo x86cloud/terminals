@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Select, Tooltip } from '@/components/ui'
-import { ArrowUp, Compass, Folder, Square, X, Zap } from 'lucide-react'
+import { Select, Tooltip, toast } from '@/components/ui'
+import { ArrowUp, Check, Compass, Folder, Square, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import ClientIcon from '@/components/ClientIcon'
 import type { AgentMode, AiModelItem, SubAgentInfo } from '@/types'
@@ -38,14 +38,21 @@ interface MentionMatch {
     query: string
 }
 
-function findMentionAtCaret(val: string, caret: number): MentionMatch | null {
+interface SlashCommand {
+    id: 'plan'
+    cmd: string
+    mode: AgentMode
+    title: string
+}
+
+function findTokenAtCaret(val: string, caret: number, trigger: '@' | '/'): MentionMatch | null {
     const before = val.slice(0, caret)
-    const atIdx = before.lastIndexOf('@')
-    if (atIdx < 0) return null
-    if (atIdx > 0 && !/\s/.test(before[atIdx - 1])) return null
-    const query = before.slice(atIdx + 1)
+    const idx = before.lastIndexOf(trigger)
+    if (idx < 0) return null
+    if (idx > 0 && !/\s/.test(before[idx - 1])) return null
+    const query = before.slice(idx + 1)
     if (/\s/.test(query)) return null
-    return { start: atIdx, end: caret, query }
+    return { start: idx, end: caret, query }
 }
 
 export default function Composer({
@@ -70,7 +77,28 @@ export default function Composer({
     const [text, setText] = useState('')
     const [mentionMatch, setMentionMatch] = useState<MentionMatch | null>(null)
     const [mentionIdx, setMentionIdx] = useState(0)
+    const [slashMatch, setSlashMatch] = useState<MentionMatch | null>(null)
+    const [slashIdx, setSlashIdx] = useState(0)
     const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+    const slashCommands: SlashCommand[] = useMemo(
+        () => [
+            {
+                id: 'plan',
+                cmd: '/plan',
+                mode: 'planning',
+                title: t('composer.planningTitle'),
+            },
+        ],
+        [t]
+    )
+
+    const filteredSlashCmds = useMemo(() => {
+        if (!slashMatch) return []
+        const q = slashMatch.query.toLowerCase()
+        if (!q) return slashCommands
+        return slashCommands.filter((c) => c.id.includes(q) || c.cmd.slice(1).includes(q))
+    }, [slashCommands, slashMatch])
 
     const enabledAgents = useMemo(
         () => subagents.filter((a) => a.enabled),
@@ -109,11 +137,32 @@ export default function Composer({
     const updateMentionDetection = (val: string, caret: number | null) => {
         if (caret === null) {
             setMentionMatch(null)
+            setSlashMatch(null)
             return
         }
-        const m = findMentionAtCaret(val, caret)
+        const m = findTokenAtCaret(val, caret, '@')
+        const sl = m ? null : findTokenAtCaret(val, caret, '/')
         setMentionMatch(m)
         setMentionIdx(0)
+        setSlashMatch(sl)
+        setSlashIdx(0)
+    }
+
+    const selectSlashCommand = (item: SlashCommand) => {
+        if (!slashMatch) return
+        onModeChange(item.mode)
+        toast.info(item.mode === 'planning' ? '已切换至 Planning 模式' : '已切换至 Fast 模式')
+        const nextText = text.slice(0, slashMatch.start) + text.slice(slashMatch.end)
+        const nextCaret = slashMatch.start
+        setText(nextText)
+        setSlashMatch(null)
+        requestAnimationFrame(() => {
+            const el = textareaRef.current
+            if (el) {
+                el.focus()
+                el.setSelectionRange(nextCaret, nextCaret)
+            }
+        })
     }
 
     const insertMention = (agent: SubAgentInfo) => {
@@ -144,10 +193,38 @@ export default function Composer({
         }
         setText('')
         setMentionMatch(null)
+        setSlashMatch(null)
         onSend(clean, mentions)
     }
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (slashMatch && filteredSlashCmds.length > 0) {
+            if (e.key === 'ArrowDown') {
+                e.preventDefault()
+                setSlashIdx((i) => (i + 1) % filteredSlashCmds.length)
+                return
+            }
+            if (e.key === 'ArrowUp') {
+                e.preventDefault()
+                setSlashIdx((i) => (i - 1 + filteredSlashCmds.length) % filteredSlashCmds.length)
+                return
+            }
+            if ((e.key === 'Enter' || e.key === 'Tab') && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                selectSlashCommand(filteredSlashCmds[slashIdx] || filteredSlashCmds[0])
+                return
+            }
+            if (e.key === 'Escape') {
+                e.preventDefault()
+                setSlashMatch(null)
+                return
+            }
+        } else if (slashMatch && e.key === 'Escape') {
+            e.preventDefault()
+            setSlashMatch(null)
+            return
+        }
+
         if (mentionMatch && filteredAgents.length > 0) {
             if (e.key === 'ArrowDown') {
                 e.preventDefault()
@@ -184,6 +261,35 @@ export default function Composer({
     return (
         <div className={`${s.composerOuter}${isHero ? ' ' + s.composerOuterHero : ''}`}>
             <div className={`${s.composerBox}${isHero ? ' ' + s.composerBoxHero : ''}`}>
+                {slashMatch && filteredSlashCmds.length > 0 && (
+                    <div className={s.mentionMenu}>
+                        <div className={s.mentionHead}>
+                            {t('composer.slashHeader', '切换对话模式')}
+                        </div>
+                        {filteredSlashCmds.map((item, idx) => {
+                            const isCurrent = mode === item.mode
+                            return (
+                                <button
+                                    key={item.id}
+                                    type="button"
+                                    className={`${s.mentionOption}${idx === slashIdx ? ' ' + s.selected : ''}`}
+                                    onMouseDown={(e) => {
+                                        e.preventDefault()
+                                        selectSlashCommand(item)
+                                    }}
+                                >
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                        <Compass size={13} color="var(--accent)" />
+                                        <strong>{item.cmd}</strong>
+                                        <span className={s.subItemHost}>{item.title}</span>
+                                    </span>
+                                    {isCurrent && <Check size={13} color="var(--ok)" />}
+                                </button>
+                            )
+                        })}
+                    </div>
+                )}
+
                 {mentionMatch && (
                     <div className={s.mentionMenu}>
                         <div className={s.mentionHead}>
@@ -239,26 +345,20 @@ export default function Composer({
 
                 <div className={s.composerBar}>
                     <div className={s.composerLeft}>
-                        <button
-                            type="button"
-                            className={`${s.modeBtn}${mode === 'planning' ? ' ' + s.planning : ''}`}
-                            onClick={() =>
-                                onModeChange(mode === 'planning' ? 'fast' : 'planning')
-                            }
-                            title={
-                                mode === 'planning'
-                                    ? t('composer.planningTitle')
-                                    : t('composer.fastTitle')
-                            }
-                        >
-                            {mode === 'planning' ? (
+                        {mode === 'planning' && (
+                            <span className={s.planPill} title={t('composer.planningTitle')}>
                                 <Compass size={12} />
-                            ) : (
-                                <Zap size={12} />
-                            )}
-                            <span>{mode === 'planning' ? 'Planning' : 'Fast'}</span>
-                        </button>
-
+                                <span>Plan</span>
+                                <button
+                                    type="button"
+                                    className={s.planPillClose}
+                                    onClick={() => onModeChange('default')}
+                                    title={t('common:close', '关闭')}
+                                >
+                                    <X size={11} />
+                                </button>
+                            </span>
+                        )}
                         {workspaceDir ? (
                             <div className={s.workspaceWrap}>
                                 <Tooltip content={workspaceDir}>
@@ -298,6 +398,9 @@ export default function Composer({
                             </Tooltip>
                         )}
 
+                    </div>
+
+                    <div className={s.composerRight}>
                         {models.length > 0 && (
                             <Select
                                 size="sm"
@@ -310,10 +413,6 @@ export default function Composer({
                                 }))}
                             />
                         )}
-                    </div>
-
-                    <div className={s.composerRight}>
-                        <span className={s.composerHint}>{t('composer.hint')}</span>
                         {streaming ? (
                             <button
                                 type="button"

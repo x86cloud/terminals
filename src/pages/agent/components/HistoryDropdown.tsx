@@ -134,7 +134,7 @@ export default function HistoryDropdown({
                                                 confirmText={t('agent:history.deleteOk')}
                                                 cancelText={t('common:cancel')}
                                                 danger
-                                                onConfirm={() => void onDelete(c.id)}
+                                                onConfirm={() => onDelete(c.id)}
                                             >
                                                 <Button
                                                     size="sm"

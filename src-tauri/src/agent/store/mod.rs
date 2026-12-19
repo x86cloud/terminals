@@ -79,7 +79,7 @@ impl AgentBrainStore {
         .map_err(|e| format!("初始化 Agent 数据表失败: {}", e))?;
 
         let _ = conn.execute(
-            "ALTER TABLE agent_sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'fast'",
+            "ALTER TABLE agent_sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'default'",
             [],
         );
         let _ = conn.execute(

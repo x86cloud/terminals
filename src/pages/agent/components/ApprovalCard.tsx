@@ -71,6 +71,16 @@ export default function ApprovalCard({
         return t('approval.resolvedUserDeny')
     })()
 
+    if (!isWaiting) {
+        return (
+            <div className={s.approvalResolvedLine} title={command}>
+                <ShieldCheck size={12} style={{ color: decision === 'deny' ? 'var(--danger)' : 'var(--ok)', flexShrink: 0 }} />
+                <span className={s.approvalResolvedLabel}>{resolvedLabel}</span>
+                {command && <code className={s.approvalResolvedCmd}>{command}</code>}
+            </div>
+        )
+    }
+
     return (
         <div
             className={`${s.approvalCard}${isDanger ? ' ' + s.danger : ''}${!isWaiting ? ' ' + s.resolved : ''}`}

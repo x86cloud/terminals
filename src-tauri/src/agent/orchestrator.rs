@@ -129,8 +129,8 @@ fn build_main_system_prompt(
         1. 面对复杂或多步骤任务时，先调用 `update_plan` 制定清晰的分步清单，并在推进或完成时更新状态。\n\
         2. 需求不明确、存在多种方案或缺少关键目标信息时，优先调用 `ask_user` 向用户确认。"
     } else {
-        "【当前运行模式：Fast（高效直达）】\n\
-        1. 对简单明确的任务可直接回答或调用合适工具快速处理；若任务包含 3 个以上步骤，也可调用 `update_plan` 以便跟踪进度。"
+        "【当前运行模式：标准模式】\n\
+        1. 对简单明确的任务可直接回答或调用合适工具处理；若任务包含 3 个以上步骤，可调用 `update_plan` 以便跟踪进度。"
     };
 
     let workspace_block = match workspace_dir.map(str::trim).filter(|s| !s.is_empty()) {
@@ -194,7 +194,7 @@ pub async fn start_chat_run(
 
     let mode = match req.mode.as_deref() {
         Some("planning") => "planning".to_string(),
-        _ => "fast".to_string(),
+        _ => "default".to_string(),
     };
 
     let settings = runtime.get_settings();

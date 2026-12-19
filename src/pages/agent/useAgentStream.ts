@@ -36,7 +36,7 @@ export function useAgentStream(
     const [conversationId, setConversationId] = useState<string | null>(null)
     const [turns, setTurns] = useState<ChatTurn[]>([])
     const [streaming, setStreaming] = useState(false)
-    const [mode, setMode] = useState<AgentMode>('fast')
+    const [mode, setMode] = useState<AgentMode>('default')
     const [modelId, setModelId] = useState<string>(settings.activeModelId || '')
     const [workspaceDir, setWorkspaceDir] = useState<string>('')
     const [conversations, setConversations] = useState<AgentSessionRecord[]>([])
@@ -314,9 +314,7 @@ export function useAgentStream(
             subRunToStepRef.current.clear()
             thoughtStartsRef.current.clear()
             setConversationId(detail.session.id)
-            if (detail.session.mode === 'planning' || detail.session.mode === 'fast') {
-                setMode(detail.session.mode as AgentMode)
-            }
+            setMode(detail.session.mode === 'planning' ? 'planning' : 'default')
             if (detail.session.modelId) {
                 setModelId(detail.session.modelId)
             }

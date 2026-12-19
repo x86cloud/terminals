@@ -132,7 +132,7 @@ export interface AgentStatusInfo {
     hasApiKey: boolean
 }
 
-export type AgentMode = 'planning' | 'fast'
+export type AgentMode = 'planning' | 'default'
 export type ApprovalDecision = 'allow' | 'deny' | 'always'
 
 export interface StepNode {
