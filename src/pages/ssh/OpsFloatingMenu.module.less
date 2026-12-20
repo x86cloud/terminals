@@ -37,21 +37,23 @@
     height: 38px;
     border-radius: 50%;
     border: 1px solid @border;
-    background: @bg-elev-solid;
+    background: color-mix(in srgb, @bg-1-solid 84%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     color: @text-dim;
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+    box-shadow: @shadow-pop;
     transition: transform 0.15s ease, color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
     padding: 0;
 
     &:hover {
-        transform: scale(1.08);
+        transform: scale(1.07);
         color: @accent;
-        border-color: color-mix(in srgb, @accent 55%, @border);
-        background: @bg-2-solid;
+        border-color: @border-strong;
+        background: @bg-1-solid;
     }
 }
 
@@ -59,23 +61,25 @@
     width: 44px;
     height: 44px;
     border-radius: 50%;
-    border: 1px solid color-mix(in srgb, @accent 45%, @border);
-    background: color-mix(in srgb, @bg-elev-solid 92%, @accent 8%);
+    border: 1px solid color-mix(in srgb, @accent 35%, @border);
+    background: color-mix(in srgb, @bg-1-solid 88%, @accent 10%);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     color: @accent;
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: grab;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
+    box-shadow: @shadow-pop;
     user-select: none;
     -webkit-user-select: none;
-    transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+    transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease, border-color 0.16s ease;
     padding: 0;
 
     &:hover {
-        transform: scale(1.06);
-        box-shadow: 0 8px 24px color-mix(in srgb, @accent 28%, rgba(0, 0, 0, 0.3));
-        background: @bg-2-solid;
+        transform: scale(1.05);
+        border-color: color-mix(in srgb, @accent 55%, @border);
+        background: color-mix(in srgb, @bg-1-solid 85%, @accent 14%);
     }
 
     &:active {

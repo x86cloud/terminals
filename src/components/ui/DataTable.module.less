@@ -70,7 +70,7 @@
     position: sticky;
     top: 0;
     z-index: 2;
-    background: @bg-2-solid;
+    background: @table-head-bg;
     color: @text-dim;
     font-weight: 600;
     font-size: 12px;
@@ -89,7 +89,7 @@
 
         &:hover {
             color: @text;
-            background: @bg-3;
+            background: @bg-2-solid;
         }
     }
 }
@@ -118,7 +118,7 @@
     contain-intrinsic-size: auto 34px;
 
     &:hover > .td {
-        background: @bg-2;
+        background: color-mix(in srgb, @text 3.2%, transparent);
     }
 
     &.selected > .td {
@@ -130,6 +130,7 @@
     padding: 8px 10px;
     border-bottom: 1px solid color-mix(in srgb, @border 65%, transparent);
     vertical-align: middle;
+    font-variant-numeric: tabular-nums;
 
     .sm & {
         padding: 6px 8px;

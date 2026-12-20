@@ -12,6 +12,7 @@
 }
 
 .welcomePane {
+    position: relative;
     flex: 1;
     display: flex;
     align-items: center;
@@ -20,18 +21,44 @@
     height: 100%;
     padding: 32px;
     user-select: none;
+    overflow: hidden;
+
+    &::before {
+        content: '';
+        position: absolute;
+        top: -140px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 640px;
+        height: 340px;
+        border-radius: 50%;
+        background: radial-gradient(
+            ellipse at center,
+            color-mix(in srgb, @accent 9%, transparent) 0%,
+            transparent 70%
+        );
+        pointer-events: none;
+    }
 }
 
 .welcomeCard {
+    position: relative;
+    z-index: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
     text-align: center;
-    max-width: 440px;
+    max-width: 520px;
 }
 
 .welcomeLogo {
-    margin-bottom: 16px;
+    width: 72px;
+    height: 72px;
+    margin-bottom: 18px;
+    border-radius: @radius-xl;
+    background: color-mix(in srgb, @sub-bg 80%, @stage-bg);
+    border: 1px solid @border;
+    box-shadow: @shadow-sm;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -41,14 +68,14 @@
     margin: 0 0 8px;
     font-size: 24px;
     font-weight: 700;
-    letter-spacing: -0.02em;
-    color: var(--text);
+    letter-spacing: -0.025em;
+    color: @text;
 }
 
 .welcomeSubtitle {
     margin: 0 0 24px;
     font-size: 13.5px;
-    color: var(--text-dim);
+    color: @text-dim;
     line-height: 1.6;
 }
 
@@ -56,6 +83,6 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 10px;
+    gap: 8px;
     flex-wrap: wrap;
 }

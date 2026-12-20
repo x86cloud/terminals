@@ -14,7 +14,7 @@
     min-width: 260px;
     max-width: 520px;
     border-right: 1px solid @border;
-    background: @stage-bg;
+    background: @sub-bg;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -22,13 +22,13 @@
 }
 
 .sideHead {
-    height: 36px;
+    height: 38px;
     padding: 0 10px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     border-bottom: 1px solid @border;
-    background: @stage-bg;
+    background: @sub-bg;
     flex-shrink: 0;
     box-sizing: border-box;
 }
@@ -68,8 +68,8 @@
 }
 
 .tabBar {
-    height: 36px;
-    min-height: 36px;
+    height: 38px;
+    min-height: 38px;
     background: @stage-bg;
     border-bottom: 1px solid @border;
     display: flex;
@@ -100,14 +100,14 @@
     border-radius: 0;
     cursor: pointer;
     user-select: none;
-    transition: all 0.15s ease;
+    transition: background @transition-fast ease, color @transition-fast ease;
     white-space: nowrap;
     height: 100%;
     box-sizing: border-box;
 
     &:hover {
         color: @text;
-        background: color-mix(in srgb, @accent 6%, transparent);
+        background: color-mix(in srgb, @text 4.5%, transparent);
     }
 
     &.active {

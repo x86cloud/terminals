@@ -14,6 +14,7 @@
   "deleteGroupTitle": "删除分组",
   "deleteGroupConfirm": "删除分组「{{name}}」？分组下的服务器不会被删除，仅移出分组。",
   "newInGroup": "在此分组下新建连接",
+  "emptyGroupAdd": "暂无连接，点击新建",
   "moveToGroup": "移动到分组…",
   "moveToGroupTitle": "移动到分组",
   "noGroupRoot": "无分组 (根目录)",

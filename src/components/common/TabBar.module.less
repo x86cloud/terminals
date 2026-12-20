@@ -115,12 +115,12 @@
 
     .tabItem {
         position: relative;
-        height: 32px;
-        margin: 0 2px 5px;
-        padding: 0 12px 0 14px;
+        height: 30px;
+        margin: 0 2px 6px;
+        padding: 0 11px 0 13px;
         gap: 7px;
-        border-radius: 8px;
-        font-size: 13.5px;
+        border-radius: @radius;
+        font-size: 13px;
         font-weight: 500;
         color: @text-dim;
         background: transparent;
@@ -134,7 +134,7 @@
             min-width: 18px !important;
             opacity: 0;
             pointer-events: none;
-            border-radius: 4px !important;
+            border-radius: @radius-xs !important;
         }
 
         .dot {
@@ -144,7 +144,7 @@
 
         &:hover:not(.active) {
             color: @text;
-            background: color-mix(in srgb, @text 7%, transparent);
+            background: color-mix(in srgb, @text 5.5%, transparent);
 
             .tabCloseBtn {
                 opacity: 0.7;
@@ -153,10 +153,10 @@
         }
 
         &.active {
-            height: 38px;
-            margin: 4px 2px 0;
-            padding: 0 13px 1px 15px;
-            border-radius: 10px 10px 0 0;
+            height: 37px;
+            margin: 5px 2px 0;
+            padding: 0 12px 1px 14px;
+            border-radius: 9px 9px 0 0;
             background: @stage-bg;
             color: @text;
             font-weight: 600;

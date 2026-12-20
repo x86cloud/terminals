@@ -6,6 +6,7 @@ import {
     Search,
     Plus,
     Folder,
+    FolderOpen,
     ChevronRight,
     Edit,
     Trash2,
@@ -224,10 +225,11 @@ export default function Sidebar({
         const isMysql = kind === 'mysql'
         const isPostgres = kind === 'postgres'
         const activeId = activeIdOf(server)
+        const isFocusedServer = Boolean(activeId && active.some((sess) => sess.id === activeId))
         return (
             <div key={server.id} className={s.serverGroup}>
                 <div
-                    className={`${s.serverItem}${connectingId === server.id ? ' ' + s.connecting : ''}${dragId === server.id ? ' ' + s.dragging : ''}`}
+                    className={`${s.serverItem}${isFocusedServer ? ' ' + s.activeServer : ''}${connectingId === server.id ? ' ' + s.connecting : ''}${dragId === server.id ? ' ' + s.dragging : ''}`}
                     draggable
                     onDragStart={(e) => {
                         dragIdRef.current = server.id
@@ -480,10 +482,14 @@ export default function Sidebar({
                         const members = serversOfGroup(grp.id)
                         const isOpen = isSearching ? members.length > 0 : !!userExpanded[grp.id]
                         const isEditing = editingGroup?.id === grp.id
+                        const hasActiveMember = members.some((m) => {
+                            const aid = activeIdOf(m)
+                            return Boolean(aid && sessionsOf(m).some((sess) => sess.id === aid))
+                        })
                         return (
                             <div
                                 key={grp.id}
-                                className={`${s.groupBlock}${dropGroup === grp.id ? ' ' + s.dropActive : ''}`}
+                                className={`${s.groupBlock}${isOpen ? ' ' + s.open : ''}${hasActiveMember ? ' ' + s.hasActive : ''}${dropGroup === grp.id ? ' ' + s.dropActive : ''}`}
                                 onDragOver={(e) => {
                                     if (!dragIdRef.current) return
                                     e.preventDefault()
@@ -514,7 +520,10 @@ export default function Sidebar({
                                 }}
                             >
                                 <div
-                                    className={s.groupHeader}
+                                    className={`${s.groupHeader}${isOpen ? ' ' + s.open : ''}`}
+                                    onClick={() => {
+                                        if (!isEditing) toggleGroup(grp.id)
+                                    }}
                                     onContextMenu={(e) => {
                                         e.preventDefault()
                                         e.stopPropagation()
@@ -543,19 +552,19 @@ export default function Sidebar({
                                         setMenu({ open: true, x: e.clientX, y: e.clientY, items })
                                     }}
                                 >
-                                    <Tooltip content={isOpen ? t('sidebar:collapse') : t('sidebar:expand')}>
-                                        <Button
-                                            size="sm"
-                                            variant="ghost"
-                                            icon={<ChevronRight size={14} className={`${s.groupChevron}${isOpen ? ' ' + s.open : ''}`} />}
-                                            onClick={() => toggleGroup(grp.id)}
-                                        />
-                                    </Tooltip>
+                                    <span className={`${s.groupChevron}${isOpen ? ' ' + s.open : ''}`}>
+                                        <ChevronRight size={13} />
+                                    </span>
+                                    <span className={`${s.groupFolderIcon}${isOpen ? ' ' + s.open : ''}`}>
+                                        {isOpen ? <FolderOpen size={14} /> : <Folder size={14} />}
+                                    </span>
                                     {isEditing ? (
                                         <Input
                                             size="sm"
                                             autoFocus
+                                            className={s.groupEditInput}
                                             value={editingGroup?.name ?? ''}
+                                            onClick={(e) => e.stopPropagation()}
                                             onChange={(e) => setEditingGroup({ id: grp.id, name: e.target.value })}
                                             onBlur={commitRename}
                                             onKeyDown={(e) => {
@@ -564,40 +573,60 @@ export default function Sidebar({
                                             }}
                                         />
                                     ) : (
-                                        <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            block
-                                            className={s.groupTitleBtn}
-                                            onClick={() => toggleGroup(grp.id)}
-                                        >
+                                        <>
                                             <span className={s.groupName}>{grp.name}</span>
-                                            <span className={s.groupCount}>{members.length}</span>
-                                        </Button>
+                                            <span className={s.groupTail}>
+                                                <span className={s.groupCount}>{members.length}</span>
+                                                <span
+                                                    className={s.groupActions}
+                                                    onClick={(e) => e.stopPropagation()}
+                                                >
+                                                    <Tooltip content={t('sidebar:renameGroup')}>
+                                                        <Button
+                                                            size="sm"
+                                                            variant="ghost"
+                                                            className={s.groupActionBtn}
+                                                            icon={<Edit size={12} />}
+                                                            onClick={(e) => {
+                                                                e.stopPropagation()
+                                                                setEditingGroup({ id: grp.id, name: grp.name })
+                                                            }}
+                                                        />
+                                                    </Tooltip>
+                                                    <Tooltip content={t('sidebar:deleteGroup')}>
+                                                        <Button
+                                                            size="sm"
+                                                            variant="danger-ghost"
+                                                            className={s.groupActionBtn}
+                                                            icon={<Trash2 size={12} />}
+                                                            onClick={(e) => {
+                                                                e.stopPropagation()
+                                                                onDeleteGroup(grp.id)
+                                                            }}
+                                                        />
+                                                    </Tooltip>
+                                                </span>
+                                            </span>
+                                        </>
                                     )}
-                                    <span className={s.groupActions}>
-                                        <Tooltip content={t('sidebar:renameGroup')}>
-                                            <Button
-                                                size="sm"
-                                                variant="ghost"
-                                                icon={<Edit size={12} />}
-                                                onClick={() => setEditingGroup({ id: grp.id, name: grp.name })}
-                                            />
-                                        </Tooltip>
-                                        <Tooltip content={t('sidebar:deleteGroup')}>
-                                            <Button
-                                                size="sm"
-                                                variant="danger-ghost"
-                                                icon={<Trash2 size={12} />}
-                                                onClick={() => onDeleteGroup(grp.id)}
-                                            />
-                                        </Tooltip>
-                                    </span>
                                 </div>
 
                                 <div className={`${s.groupBody}${isOpen ? ' ' + s.open : ''}`}>
                                     <div className={s.groupInner}>
-                                        {members.map((server) => renderServer(server))}
+                                        <div className={s.groupList}>
+                                            {members.length > 0 ? (
+                                                members.map((server) => renderServer(server))
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    className={s.groupEmptyHint}
+                                                    onClick={() => onNew(grp.id)}
+                                                >
+                                                    <Plus size={12} />
+                                                    <span>{t('sidebar:emptyGroupAdd', '暂无连接，点击新建')}</span>
+                                                </button>
+                                            )}
+                                        </div>
                                     </div>
                                 </div>
                             </div>

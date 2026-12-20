@@ -31,11 +31,11 @@ export const LIGHT_TERM_THEME: ITheme = {
 }
 
 export const DARK_TERM_THEME: ITheme = {
-    background: '#0a0b0e',
-    foreground: '#e1e4ea',
-    cursor: '#29b6f6',
+    background: '#101217',
+    foreground: '#e5e8ef',
+    cursor: '#4c88ff',
     selectionBackground: '#304d6d',
-    black: '#0a0b0e',
+    black: '#101217',
     red: '#ef5350',
     green: '#66bb6a',
     yellow: '#ffa726',

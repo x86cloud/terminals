@@ -1,42 +1,47 @@
 // ============================================================
 // 设计变量（Design Tokens）
-// 统一管理主题色、间距、字体、圆角、层级等设计规范
+// 统一管理主题色、间距、字体、圆角、层级与自适应阴影规范
 // ============================================================
 
 // ---- 主题色 ----
-@bg: var(--bg, linear-gradient(135deg, #eef1f5 0%, #e6e9ee 50%, #dde2e8 100%));                 // 页面最底层背景（渐变）
-@bj: var(--bj, @bg);                      // 背景别名
-@bg-solid: var(--bg-solid, #e6e9ee);      // 页面纯色实体背景（不含渐变透明）
-@bg-1: var(--bg-1, #ffffff);              // 卡片 / 浮层 / 侧栏背景
-@bg-1-solid: var(--bg-1-solid, #ffffff);  // 卡片 / 浮层纯色实体背景（不透明）
-@bg-2: var(--bg-2, #e4e8ee);              // 次级背景（悬浮、表头等）
-@bg-2-solid: var(--bg-2-solid, #e4e8ee);  // 表头纯色实体背景（用于 sticky 表头防透底）
-@bg-3: var(--bg-3, #d8dde5);              // 按钮 / 边框底纹 / 凹陷背景
-@border: var(--border, #dcdfe4);            // 主边框色
-@text: var(--text, #1f2733);              // 主文字
-@text-dim: var(--text-dim, #667085);          // 次要文字
-@text-faint: var(--text-faint, #98a2b3);        // 极淡文字（行号、占位）
-@accent: var(--accent, #3370ff);            // 主题强调色
-@accent-dim: var(--accent-dim, #255cd8);        // 强调色（按下 / 选中）
-@accent-dim-2: rgba(51, 112, 255, 0.12);
-@accent-soft: var(--accent-soft, rgba(51, 112, 255, 0.10)); // 强调色浅底（选中项背景）
-@danger: var(--danger, #d6453f);            // 危险 / 错误
-@ok: var(--ok, #2f9e44);                // 成功
-@warn: var(--warn, #c97a1a);              // 警告
-@bg-elev: var(--bg-elev, #ebedf2);           // 抬升背景（输入框 / 列表项）
-@bg-elev-solid: var(--bg-elev-solid, #ebedf2); // 抬升纯色实体背景（不透明）
-@stage-bg: var(--stage-bg, #ffffff);          // 主工作区统一纯色（浅色 #ffffff / 深色 #0a0b0e）
-@term-bg: var(--term-bg, #ffffff);            // 终端纯色背景（与舞台底色一致）
+@bg: var(--bg, linear-gradient(155deg, #f4f6fa 0%, #edf0f5 52%, #e6eaf1 100%));
+@bj: var(--bj, @bg);
+@bg-solid: var(--bg-solid, #edf0f5);
+@bg-1: var(--bg-1, #ffffff);
+@bg-1-solid: var(--bg-1-solid, #ffffff);
+@bg-2: var(--bg-2, #eef1f6);
+@bg-2-solid: var(--bg-2-solid, #eef1f6);
+@bg-3: var(--bg-3, #e1e5ee);
+@sub-bg: var(--sub-bg, #f8f9fc);                 // 次级子侧栏 / 面板副区背景
+@table-head-bg: var(--table-head-bg, #f6f8fb);   // 吸顶表头纯色背景
+@border: var(--border, #e3e6ec);                 // 发丝主边框色
+@border-strong: var(--border-strong, #cfd5df);   // 悬停/强调边框色
+@text: var(--text, #18202c);                     // 主文字
+@text-dim: var(--text-dim, #5d6778);             // 次要文字
+@text-faint: var(--text-faint, #919bab);         // 极淡文字（行号、占位）
+@accent: var(--accent, #3370ff);                 // 主题强调色
+@accent-dim: var(--accent-dim, #2458d6);         // 强调色（按下 / 选中）
+@accent-dim-2: var(--accent-dim-2, rgba(51, 112, 255, 0.13));
+@accent-soft: var(--accent-soft, rgba(51, 112, 255, 0.10));
+@danger: var(--danger, #dc3f3a);                 // 危险 / 错误
+@ok: var(--ok, #1ea850);                         // 成功
+@warn: var(--warn, #d48216);                     // 警告
+@bg-elev: var(--bg-elev, #f2f4f8);               // 抬升背景（输入框 / 列表项）
+@bg-elev-solid: var(--bg-elev-solid, #f2f4f8);   // 抬升纯色实体背景
+@btn-bg: var(--btn-bg, #ffffff);                 // 次级按钮底色（亮白 / 暗抬升）
+@btn-bg-hover: var(--btn-bg-hover, #f3f5f9);     // 次级按钮悬停底色
+@stage-bg: var(--stage-bg, #ffffff);             // 主工作区统一纯色
+@term-bg: var(--term-bg, #ffffff);               // 终端纯色背景
 
 // ---- 透明度辅助色 ----
-@danger-bg: var(--danger-bg, rgba(214, 69, 63, 0.10));
-@danger-text: var(--danger-text, #a82420);
-@ok-bg: var(--ok-bg, rgba(47, 158, 68, 0.12));
-@ok-text: var(--ok-text, #1b662d);
-@warn-bg: var(--warn-bg, rgba(201, 122, 26, 0.12));
-@warn-text: var(--warn-text, #8c4c06);
-@select-bg: rgba(51, 112, 255, 0.14);
-@drop-bg: rgba(76, 194, 255, 0.1);
+@danger-bg: var(--danger-bg, rgba(220, 63, 58, 0.10));
+@danger-text: var(--danger-text, #b42823);
+@ok-bg: var(--ok-bg, rgba(30, 168, 80, 0.11));
+@ok-text: var(--ok-text, #147838);
+@warn-bg: var(--warn-bg, rgba(212, 130, 22, 0.11));
+@warn-text: var(--warn-text, #945605);
+@select-bg: color-mix(in srgb, @accent 14%, transparent);
+@drop-bg: color-mix(in srgb, @accent 10%, transparent);
 
 // ---- 间距 ----
 @space-xs: 4px;
@@ -74,17 +79,18 @@
 @z-toast: 1400;
 
 // ---- 遮罩与控件尺寸 ----
-@backdrop-bg: rgba(0, 0, 0, 0.52);
+@backdrop-bg: var(--backdrop-bg, rgba(15, 23, 42, 0.36));
 @control-h-sm: 26px;
 @control-h-md: 32px;
 @control-h-lg: 38px;
-@focus-ring: 0 0 0 2px color-mix(in srgb, @accent 26%, transparent);
+@focus-ring: 0 0 0 2px color-mix(in srgb, @accent 22%, transparent);
 
-// ---- 主题阴影 ----
-@shadow-modal: 0 20px 60px rgba(0, 0, 0, 0.55);
-@shadow-menu: 0 12px 32px rgba(0, 0, 0, 0.45);
-@shadow-toast: 0 8px 24px rgba(0, 0, 0, 0.4);
-@shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.45);
+// ---- 亮/暗自适应阴影 ----
+@shadow-sm: var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.05));
+@shadow-modal: var(--shadow-modal, 0 24px 56px -12px rgba(15, 23, 42, 0.18));
+@shadow-menu: var(--shadow-menu, 0 12px 32px -6px rgba(15, 23, 42, 0.13));
+@shadow-toast: var(--shadow-toast, 0 10px 28px -4px rgba(15, 23, 42, 0.14));
+@shadow-pop: var(--shadow-pop, 0 12px 32px -6px rgba(15, 23, 42, 0.13));
 
 // ---- 过渡 ----
 @transition-fast: .15s;

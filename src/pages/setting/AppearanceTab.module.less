@@ -1,64 +1,323 @@
 @import (reference) '../../styles/variables.less';
 @import (reference) '../../styles/mixins.less';
 
+.root {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    width: 100%;
+}
+
+.sectionHeader {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
 .sectionTitle {
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 600;
     color: @text;
-    margin-bottom: 6px;
+    letter-spacing: -0.01em;
 }
 
 .sectionDesc {
-    font-size: 12px;
+    font-size: 12.5px;
     color: @text-dim;
-    margin-bottom: 16px;
+    line-height: 1.5;
 }
 
 .card {
-    background: @bg-2;
+    background: @bg-1-solid;
     border: 1px solid @border;
-    border-radius: @radius-md;
-    padding: 16px;
-    margin-bottom: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
+    border-radius: @radius-lg;
+    box-shadow: @shadow-sm;
+    overflow: hidden;
 }
 
-.formRow {
+.settingRow {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 20px;
+    padding: 15px 18px;
 
-    .labelInfo {
-        display: flex;
+    & + .settingRow {
+        border-top: 1px solid color-mix(in srgb, @border 68%, transparent);
+    }
+
+    &.vertical {
         flex-direction: column;
-        gap: 2px;
+        align-items: stretch;
+        gap: 12px;
+    }
+}
 
-        .rowTitle {
-            font-size: 13px;
-            font-weight: 500;
-            color: @text;
+.labelInfo {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    flex: 1;
+}
+
+.rowTitle {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: @text;
+}
+
+.rowSub {
+    font-size: 12px;
+    color: @text-dim;
+    line-height: 1.45;
+}
+
+.controlSelect {
+    width: 220px;
+    flex-shrink: 0;
+}
+
+/* ---- 主题模式可视化卡片 ---- */
+.themeGrid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.themeCard {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 9px;
+    border: 1px solid @border;
+    border-radius: @radius-md;
+    background: @sub-bg;
+    color: @text;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color @transition-fast ease, background @transition-fast ease, box-shadow @transition-fast ease;
+
+    &:hover {
+        border-color: @border-strong;
+        background: @bg-1-solid;
+    }
+
+    &.active {
+        border-color: @accent;
+        background: @bg-1-solid;
+        box-shadow: @focus-ring;
+    }
+}
+
+.themePreview {
+    position: relative;
+    height: 62px;
+    border-radius: @radius-sm;
+    border: 1px solid color-mix(in srgb, @border 80%, transparent);
+    overflow: hidden;
+    display: flex;
+    background: #eef1f6;
+
+    &.darkPreview {
+        background: #0c0e13;
+    }
+
+    &.systemPreview {
+        .previewHalfLight,
+        .previewHalfDark {
+            flex: 1;
+            display: flex;
+            padding: 7px 6px;
+            gap: 4px;
         }
 
-        .rowSub {
-            font-size: 11.5px;
-            color: @text-dim;
+        .previewHalfLight {
+            background: #eef1f6;
+        }
+
+        .previewHalfDark {
+            background: #0c0e13;
+        }
+    }
+}
+
+.miniSidebar {
+    width: 26%;
+    height: 100%;
+    padding: 7px 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    .miniBar {
+        height: 4px;
+        border-radius: 2px;
+        background: rgba(15, 23, 42, 0.14);
+
+        &.short {
+            width: 68%;
         }
     }
 
-    input[type='text'], select {
-        width: 200px;
-        background: @bg-1;
-        border: 1px solid @border;
-        border-radius: 4px;
-        padding: 5px 8px;
-        color: @text;
-        font-size: 12.5px;
-        outline: none;
-
-        &:focus {
-            border-color: @accent;
-        }
+    .darkPreview & .miniBar {
+        background: rgba(255, 255, 255, 0.16);
     }
+}
+
+.miniCanvas {
+    flex: 1;
+    margin: 7px 0 0 0;
+    border-top-left-radius: 6px;
+    border-top: 1px solid rgba(15, 23, 42, 0.08);
+    border-left: 1px solid rgba(15, 23, 42, 0.08);
+    background: #ffffff;
+    padding: 7px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+
+    .darkPreview & {
+        background: #14171f;
+        border-color: rgba(255, 255, 255, 0.08);
+    }
+}
+
+.miniLine {
+    height: 5px;
+    border-radius: 3px;
+    background: rgba(15, 23, 42, 0.10);
+    width: 78%;
+
+    &.accent {
+        width: 44%;
+        background: @accent;
+    }
+
+    .darkPreview & {
+        background: rgba(255, 255, 255, 0.14);
+    }
+
+    .darkPreview &.accent {
+        background: @accent;
+    }
+}
+
+.sysCardBlock {
+    flex: 1;
+    border-radius: 4px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    &.lightBlock {
+        background: #ffffff;
+        border: 1px solid rgba(15, 23, 42, 0.08);
+    }
+
+    &.darkBlock {
+        background: #14171f;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+}
+
+.sysLine {
+    height: 4px;
+    border-radius: 2px;
+    width: 75%;
+    background: rgba(15, 23, 42, 0.12);
+
+    &.dark {
+        background: rgba(255, 255, 255, 0.15);
+    }
+
+    &.accent {
+        width: 45%;
+        background: @accent;
+    }
+}
+
+.themeMeta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 2px;
+}
+
+.themeName {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: @text;
+}
+
+.themeSub {
+    font-size: 11px;
+    color: @text-dim;
+}
+
+.themeCheck {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: @accent;
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+/* ---- 强调色选择器 ---- */
+.accentGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 8px;
+}
+
+.accentChip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border: 1px solid @border;
+    border-radius: @radius;
+    background: @sub-bg;
+    color: @text;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color @transition-fast ease, background @transition-fast ease, box-shadow @transition-fast ease;
+
+    &:hover {
+        border-color: @border-strong;
+        background: @bg-1-solid;
+    }
+
+    &.active {
+        border-color: @accent;
+        background: @bg-1-solid;
+        box-shadow: @focus-ring;
+        font-weight: 600;
+    }
+}
+
+.accentSwatch {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+
+.accentLabel {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }

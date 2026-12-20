@@ -5,6 +5,8 @@
     inset: 0;
     z-index: @z-modal;
     background: @backdrop-bg;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
     display: flex;
     justify-content: center;
     align-items: flex-start;
@@ -39,7 +41,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 12px 16px;
+    padding: 13px 18px;
+    border-bottom: 1px solid color-mix(in srgb, @border 72%, transparent);
     flex: none;
 }
 
@@ -81,7 +84,7 @@
 .body {
     flex: 1;
     min-height: 0;
-    padding: 14px 16px;
+    padding: 16px 18px;
     overflow-y: auto;
 }
 
@@ -90,7 +93,9 @@
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
-    padding: 10px 16px;
+    padding: 12px 18px;
+    border-top: 1px solid color-mix(in srgb, @border 72%, transparent);
+    background: color-mix(in srgb, @sub-bg 72%, @bg-1-solid);
     flex: none;
 }
 

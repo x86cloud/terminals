@@ -44,7 +44,7 @@
     }
 
     th {
-        background: @stage-bg;
+        background: @table-head-bg;
         color: @text-dim;
         font-weight: 600;
         font-size: 12px;
@@ -57,7 +57,7 @@
         border-bottom: none;
 
         &.thResizing {
-            background: color-mix(in srgb, @accent 8%, @stage-bg);
+            background: color-mix(in srgb, @accent 8%, @table-head-bg);
             color: @accent;
         }
     }
@@ -84,11 +84,11 @@
     }
 
     tbody tr:nth-child(even) {
-        background: @stage-bg;
+        background: color-mix(in srgb, @sub-bg 45%, @stage-bg);
     }
 
     tbody tr:hover {
-        background: color-mix(in srgb, @accent 6%, @stage-bg);
+        background: color-mix(in srgb, @accent 5%, @stage-bg);
     }
 }
 

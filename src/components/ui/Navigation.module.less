@@ -4,9 +4,9 @@
 .segmented {
     display: inline-flex;
     align-items: center;
-    padding: 2px;
-    border-radius: @radius-md;
-    background: @bg-2;
+    padding: 3px;
+    border-radius: @radius;
+    background: @bg-2-solid;
     border: 1px solid @border;
     gap: 2px;
 
@@ -28,9 +28,10 @@
     padding: 4px 10px;
     font-family: inherit;
     font-size: 12px;
+    font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
-    transition: background @transition-fast ease, color @transition-fast ease;
+    transition: background @transition-fast ease, color @transition-fast ease, box-shadow @transition-fast ease;
 
     &:hover:not(:disabled) {
         color: @text;
@@ -38,9 +39,9 @@
 
     &.active {
         background: @bg-1-solid;
-        color: @accent;
+        color: @text;
         font-weight: 600;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+        box-shadow: @shadow-sm;
     }
 
     &.sm {
@@ -178,10 +179,11 @@
     font-family: inherit;
     font-size: 12px;
     cursor: pointer;
+    transition: background @transition-fast ease, border-color @transition-fast ease, color @transition-fast ease;
 
     &:hover:not(:disabled) {
-        border-color: @accent;
-        color: @accent;
+        border-color: @border-strong;
+        background: @bg-2;
     }
 
     &.active {

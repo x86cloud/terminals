@@ -79,7 +79,7 @@
     overflow: auto;
     padding: 18px 20px;
     min-height: 0;
-    background: @bg-1;
+    background: @sub-bg;
 }
 
 /* 概览面板 */
@@ -91,19 +91,19 @@
 }
 
 .statCard {
-    background: @bg-1;
+    background: @bg-1-solid;
     border: 1px solid @border;
     border-radius: @radius-lg;
     padding: 16px 18px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-    transition: all @transition-fast ease;
+    box-shadow: @shadow-sm;
+    transition: border-color @transition-fast ease, box-shadow @transition-fast ease, transform @transition-fast ease;
 
     &:hover {
-        border-color: @accent;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+        border-color: @border-strong;
+        box-shadow: @shadow-pop;
     }
 
     &.clickable {
@@ -141,12 +141,12 @@
 }
 
 .infoSection {
-    background: @bg-1;
+    background: @bg-1-solid;
     border: 1px solid @border;
     border-radius: @radius-lg;
     padding: 16px;
     margin-bottom: 16px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    box-shadow: @shadow-sm;
 }
 
 .sectionTitle {

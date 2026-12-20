@@ -30,6 +30,24 @@
     "languageDesc": "Choose interface display language (supports System Default, Simplified Chinese, and English)",
     "themeTitle": "Theme Mode",
     "themeDesc": "Select light or dark visual theme according to your preference (takes effect immediately)",
+    "accentTitle": "Accent Color",
+    "accentDesc": "Customize primary accent color for buttons, active states, and focus rings",
+    "accents": {
+      "blue": "Classic Blue",
+      "indigo": "Linear Indigo",
+      "violet": "Aurora Violet",
+      "teal": "Teal Mist",
+      "emerald": "Emerald Green",
+      "amber": "Amber Gold"
+    },
+    "themeCards": {
+      "light": "Light",
+      "lightSub": "Crisp & Bright",
+      "dark": "Dark",
+      "darkSub": "Focused & Calm",
+      "system": "System",
+      "systemSub": "Auto Match"
+    },
     "fontTitle": "Global Interface Font",
     "fontDesc": "Font style applied across the entire interface (sidebar, tables, dialogs)",
     "windowSectionTitle": "System & Window Behavior",

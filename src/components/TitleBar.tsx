@@ -209,8 +209,9 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                         <Tooltip content={isSidebarOpen ? t('collapseSidebar') : t('expandSidebar')} placement="bottom">
                             <Button
                                 size="sm"
-                                variant={isSidebarOpen ? 'primary' : 'ghost'}
-                                icon={<PanelLeft size={13} strokeWidth={1.8} />}
+                                variant="ghost"
+                                className={isSidebarOpen ? s.quickActionActive : undefined}
+                                icon={<PanelLeft size={14} strokeWidth={1.8} />}
                                 onClick={handleToggleSidebar}
                             />
                         </Tooltip>
@@ -246,8 +247,9 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                     <Tooltip content={isAlwaysOnTop ? t('unpinWindow') : t('pinWindow')} placement="bottom">
                         <Button
                             size="sm"
-                            variant={isAlwaysOnTop ? 'primary' : 'ghost'}
-                            icon={<Pin size={13} strokeWidth={1.8} />}
+                            variant="ghost"
+                            className={isAlwaysOnTop ? s.quickActionActive : undefined}
+                            icon={<Pin size={14} strokeWidth={1.8} />}
                             onClick={handleToggleAlwaysOnTop}
                         />
                     </Tooltip>

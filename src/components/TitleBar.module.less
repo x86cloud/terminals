@@ -78,10 +78,31 @@
 .quickActions {
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding-right: 8px;
-    border-right: 1px solid @border;
+    gap: 3px;
+    padding-right: 10px;
     margin-right: 4px;
+    position: relative;
+
+    &::after {
+        content: '';
+        position: absolute;
+        right: 0;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 1px;
+        height: 14px;
+        background: @border;
+    }
+}
+
+.quickActionActive {
+    background: @accent-soft !important;
+    color: @accent !important;
+
+    &:hover:not(:disabled) {
+        background: @accent-dim-2 !important;
+        color: @accent !important;
+    }
 }
 
 .controls {
@@ -108,12 +129,12 @@
     transition: background @transition-fast, color @transition-fast;
 
     &:hover {
-        background: rgba(255, 255, 255, 0.08);
+        background: color-mix(in srgb, @text 8%, transparent);
         color: @text;
     }
 
     &:active {
-        background: rgba(255, 255, 255, 0.14);
+        background: color-mix(in srgb, @text 14%, transparent);
     }
 
     &.close:hover {
@@ -124,30 +145,5 @@
     &.close:active {
         background: #f1707a !important;
         color: #ffffff !important;
-    }
-}
-
-:global([data-theme='light']) {
-    .controlBtn {
-        color: rgba(0, 0, 0, 0.7);
-
-        &:hover {
-            background: rgba(0, 0, 0, 0.06);
-            color: #000000;
-        }
-
-        &:active {
-            background: rgba(0, 0, 0, 0.12);
-        }
-
-        &.close:hover {
-            background: #e81123 !important;
-            color: #ffffff !important;
-        }
-
-        &.close:active {
-            background: #f1707a !important;
-            color: #ffffff !important;
-        }
     }
 }

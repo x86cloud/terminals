@@ -8,18 +8,20 @@
     width: auto;
     min-width: 72px;
     min-height: @control-h-md;
-    padding: 2px 8px;
+    padding: 2px 9px;
     background: @bg-1-solid;
     border: 1px solid @border;
-    border-radius: @radius-sm;
+    border-radius: @radius;
     color: @text;
     font-size: @font-size;
     cursor: pointer;
     user-select: none;
-    transition: border-color @transition-fast ease, box-shadow @transition-fast ease;
+    box-shadow: @shadow-sm;
+    transition: border-color @transition-fast ease, box-shadow @transition-fast ease, background @transition-fast ease;
 
-    &:hover:not(.disabled) {
-        border-color: color-mix(in srgb, @accent 55%, @border);
+    &:hover:not(.disabled):not(.open) {
+        border-color: @border-strong;
+        background: color-mix(in srgb, @bg-2 45%, @bg-1-solid);
     }
 
     &.open {
@@ -29,13 +31,15 @@
 
     &.sm {
         min-height: @control-h-sm;
-        padding: 1px 6px;
+        padding: 1px 7px;
+        border-radius: @radius-sm;
         font-size: 12px;
     }
 
     &.lg {
         min-height: @control-h-lg;
-        padding: 4px 10px;
+        padding: 4px 11px;
+        border-radius: @radius;
         font-size: 14px;
     }
 
@@ -43,6 +47,7 @@
         opacity: 0.55;
         cursor: not-allowed;
         background: @bg-2;
+        box-shadow: none;
     }
 
     &.error {
@@ -128,7 +133,7 @@
     border: 1px solid @border;
     border-radius: @radius-md;
     box-shadow: @shadow-pop;
-    padding: 4px;
+    padding: 5px;
     display: flex;
     flex-direction: column;
     max-height: 280px;

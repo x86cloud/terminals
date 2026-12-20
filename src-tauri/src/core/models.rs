@@ -449,6 +449,7 @@ pub struct AppSettings {
     pub close_action: String,
     pub tab_window_close_action: String,
     pub language: String,
+    pub accent_color: String,
 }
 
 impl Default for AppSettings {
@@ -500,6 +501,7 @@ impl Default for AppSettings {
             mcp_server_host: "127.0.0.1".to_string(),
             close_action: "ask".to_string(),
             tab_window_close_action: "restore".to_string(),
+            accent_color: "blue".to_string(),
         }
     }
 }

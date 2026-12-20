@@ -6,12 +6,16 @@
     gap: 6px;
     width: 100%;
     height: @control-h-md;
-    padding: 0 9px;
+    padding: 0 10px;
     background: @bg-1-solid;
     border: 1px solid @border;
-    border-radius: @radius-sm;
+    border-radius: @radius;
     color: @text;
     transition: border-color @transition-fast ease, box-shadow @transition-fast ease, background @transition-fast ease;
+
+    &:hover:not(.disabled):not(:focus-within) {
+        border-color: @border-strong;
+    }
 
     &:focus-within:not(.disabled) {
         border-color: @accent;
@@ -35,13 +39,15 @@
 
 .sm {
     height: @control-h-sm;
-    padding: 0 7px;
+    padding: 0 8px;
+    border-radius: @radius-sm;
     font-size: 12px;
 }
 
 .lg {
     height: @control-h-lg;
     padding: 0 12px;
+    border-radius: @radius;
     font-size: 14px;
 }
 
@@ -93,10 +99,10 @@
 
 .textarea {
     width: 100%;
-    padding: 6px 9px;
+    padding: 7px 10px;
     background: @bg-1-solid;
     border: 1px solid @border;
-    border-radius: @radius-sm;
+    border-radius: @radius;
     color: @text;
     font-family: inherit;
     font-size: @font-size;
@@ -107,6 +113,10 @@
 
     &::placeholder {
         color: @text-faint;
+    }
+
+    &:hover:not(:disabled):not(:focus) {
+        border-color: @border-strong;
     }
 
     &:focus:not(:disabled) {

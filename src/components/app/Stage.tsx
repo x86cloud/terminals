@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui'
-import { Plus, Link as LinkIcon, BarChart2, Bot } from 'lucide-react'
+import { Plus, Link as LinkIcon, BarChart2, Bot, BookOpen } from 'lucide-react'
 import AppLogo from '@/components/AppLogo'
 import SessionPaneRenderer from '@/components/app/SessionPaneRenderer'
 import a from '@/components/app/Stage.module.less'
@@ -78,7 +78,7 @@ export default function Stage({
                 <div className={a.welcomePane}>
                     <div className={a.welcomeCard}>
                         <div className={a.welcomeLogo}>
-                            <AppLogo size={56} />
+                            <AppLogo size={48} />
                         </div>
                         <h1 className={a.welcomeTitle}>xTerminal</h1>
                         <p className={a.welcomeSubtitle}>
@@ -93,22 +93,28 @@ export default function Stage({
                                 {t('sidebar:newConnection', '新建连接')}
                             </Button>
                             <Button
+                                icon={<Bot size={15} />}
+                                onClick={() => openTool('agent')}
+                            >
+                                {t('sidebar:tools.agent', 'AI 智能体')}
+                            </Button>
+                            <Button
                                 icon={<LinkIcon size={15} />}
                                 onClick={() => openTool('api')}
                             >
                                 {t('sidebar:tools.apiDebug', 'API 调试')}
                             </Button>
                             <Button
+                                icon={<BookOpen size={15} />}
+                                onClick={() => openTool('wiki')}
+                            >
+                                {t('sidebar:tools.wiki', '知识库')}
+                            </Button>
+                            <Button
                                 icon={<BarChart2 size={15} />}
                                 onClick={() => openTool('devtools')}
                             >
                                 {t('sidebar:tools.devTools', '开发工具')}
-                            </Button>
-                            <Button
-                                icon={<Bot size={15} />}
-                                onClick={() => openTool('agent')}
-                            >
-                                {t('sidebar:tools.agent', 'AI 智能体')}
                             </Button>
                         </div>
                     </div>

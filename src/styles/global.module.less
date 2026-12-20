@@ -13,30 +13,34 @@
     justify-content: center;
     gap: 6px;
     padding: 5px 12px;
-    background: @bg-3;
+    background: @bg-1-solid;
     border: 1px solid @border;
     border-radius: @radius;
     color: @text;
     line-height: 1.4;
     vertical-align: middle;
+    cursor: pointer;
+    transition: background @transition-fast ease, border-color @transition-fast ease, color @transition-fast ease;
 
     svg {
         flex: none;
     }
 
     &:hover {
-        border-color: @accent;
-        background: @bg-3;
+        border-color: @border-strong;
+        background: @bg-2;
         color: @text;
     }
 
     &.primary {
-        background: @accent-dim;
-        border-color: @accent-dim;
+        background: @accent;
+        border-color: @accent;
         color: #fff;
 
         &:hover {
-            background: #1e4dbf;
+            background: @accent-dim;
+            border-color: @accent-dim;
+            color: #fff;
         }
     }
 
@@ -305,13 +309,15 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(0, 0, 0, .5);
+    background: @backdrop-bg;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
 }
 
 .modal {
     background: @bg-1-solid;
     border: 1px solid @border;
-    border-radius: @radius-xl;
+    border-radius: @radius-lg;
     box-shadow: @shadow-modal;
     overflow: hidden;
 }
@@ -389,16 +395,28 @@
 .contextMenu {
     position: fixed;
     z-index: 10000;
-    min-width: 148px;
-    padding: 4px;
+    min-width: 156px;
+    padding: 5px;
     background: @bg-1-solid;
-    border: 1px solid color-mix(in srgb, @border 80%, transparent);
+    border: 1px solid @border;
     border-radius: @radius-md;
     box-shadow: @shadow-menu;
     user-select: none;
     display: flex;
     flex-direction: column;
     gap: 1px;
+    animation: globalMenuIn 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes globalMenuIn {
+    from {
+        opacity: 0;
+        transform: scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
 }
 
 .menuItem {
@@ -406,7 +424,7 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    padding: 5px 9px;
+    padding: 6px 10px;
     background: transparent;
     border: none;
     border-radius: @radius-sm;
@@ -415,14 +433,14 @@
     cursor: pointer;
     font-size: 12.5px;
     line-height: 1.4;
-    transition: background 0.12s ease, color 0.12s ease;
+    transition: background @transition-fast ease, color @transition-fast ease;
 
     &:hover:not(:disabled) {
-        background: @accent;
-        color: #fff;
+        background: @bg-2;
+        color: @text;
 
         .menuIcon {
-            color: #fff;
+            color: @text;
         }
     }
 
@@ -439,11 +457,11 @@
         }
 
         &:hover:not(:disabled) {
-            background: @danger;
-            color: #fff;
+            background: @danger-bg;
+            color: @danger;
 
             .menuIcon {
-                color: #fff;
+                color: @danger;
             }
         }
     }

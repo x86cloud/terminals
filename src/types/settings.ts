@@ -46,6 +46,7 @@ export interface AppSettings {
     closeAction?: 'ask' | 'minimize' | 'quit'
     tabWindowCloseAction?: 'restore' | 'close'
     language?: 'system' | 'zh-CN' | 'en-US'
+    accentColor?: string
 }
 
 export interface McpServerStatus {

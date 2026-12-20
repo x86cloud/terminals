@@ -20,10 +20,10 @@
 }
 
 .navSidebar {
-    width: 230px;
+    width: 224px;
     background: transparent;
     border-right: none;
-    padding: 8px 12px 12px 4px;
+    padding: 10px 12px 12px 4px;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -34,45 +34,51 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 10px;
-    border-radius: @radius-md;
+    width: 100%;
+    padding: 8px 11px;
+    border-radius: @radius;
     border: 1px solid @border;
-    background: @bg-1-solid;
+    background: color-mix(in srgb, @bg-1-solid 82%, transparent);
     color: @text;
+    font-family: inherit;
     font-size: 13px;
     font-weight: 500;
     cursor: pointer;
-    transition: all 0.15s ease;
-    margin-bottom: 2px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    box-shadow: @shadow-sm;
+    transition: background @transition-fast ease, border-color @transition-fast ease, color @transition-fast ease;
+    margin-bottom: 4px;
 
     svg {
         flex: none;
-        color: @accent;
+        color: @text-dim;
+        transition: color @transition-fast ease, transform @transition-fast ease;
     }
 
     &:hover {
-        background: @bg-2;
-        border-color: @accent;
-        color: @accent;
+        background: @bg-1-solid;
+        border-color: @border-strong;
+
+        svg {
+            color: @text;
+            transform: translateX(-1px);
+        }
     }
 
     &:active {
-        transform: scale(0.98);
-        background: @bg-3;
+        background: @bg-2;
     }
 }
 
 .sidebarHeader {
-    padding: 4px 8px 0;
+    padding: 6px 10px 2px;
 }
 
 .sidebarTitle {
     font-size: 11px;
     font-weight: 600;
-    color: @text-dim;
+    color: @text-faint;
     text-transform: uppercase;
-    letter-spacing: 0.6px;
+    letter-spacing: 0.06em;
 }
 
 .navList {
@@ -85,26 +91,27 @@
     display: flex;
     align-items: center;
     gap: 9px;
-    padding: 8px 12px;
-    border-radius: @radius-md;
+    padding: 8px 11px;
+    border-radius: @radius;
     border: 1px solid transparent;
     background: transparent;
     color: @text-dim;
+    font-family: inherit;
     font-size: 13px;
     font-weight: 500;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: background @transition-fast ease, color @transition-fast ease, border-color @transition-fast ease, box-shadow @transition-fast ease;
     text-align: left;
     width: 100%;
 
     svg {
         flex: none;
         color: @text-dim;
-        transition: color 0.15s ease;
+        transition: color @transition-fast ease;
     }
 
     &:hover {
-        background: @bg-2;
+        background: color-mix(in srgb, @text 5.5%, transparent);
         color: @text;
 
         svg {
@@ -115,9 +122,9 @@
     &.active {
         background: @bg-1-solid;
         border-color: @border;
-        color: @accent;
+        color: @text;
         font-weight: 600;
-        box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
+        box-shadow: @shadow-sm;
 
         svg {
             color: @accent;
@@ -129,7 +136,7 @@
 .contentPanel {
     flex: 1;
     min-width: 0;
-    background: @bg-1-solid;
+    background: @stage-bg;
     border-top: 1px solid @border;
     border-left: 1px solid @border;
     border-right: none;
@@ -138,8 +145,8 @@
     border-top-right-radius: 0;
     border-bottom-right-radius: 0;
     border-bottom-left-radius: 0;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.04);
-    padding: 24px 36px;
+    box-shadow: -1px -1px 8px color-mix(in srgb, #000000 3%, transparent);
+    padding: 28px 36px 40px;
     overflow-y: auto;
     user-select: none;
     -webkit-user-select: none;
@@ -149,6 +156,12 @@
         user-select: text;
         -webkit-user-select: text;
     }
+}
+
+.contentInner {
+    max-width: 820px;
+    margin: 0 auto;
+    width: 100%;
 }
 
 @keyframes fadeIn {

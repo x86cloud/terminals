@@ -87,20 +87,21 @@
     border: 1px solid @border;
     border-radius: @radius-md;
     overflow: hidden;
+    box-shadow: @shadow-sm;
 }
 
 .cardHeader {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 14px;
-    border-bottom: 1px solid @border;
+    padding: 11px 16px;
+    border-bottom: 1px solid color-mix(in srgb, @border 75%, transparent);
     font-weight: 600;
     font-size: 13px;
 }
 
 .cardBody {
-    padding: 14px;
+    padding: 16px;
 }
 
 .empty {

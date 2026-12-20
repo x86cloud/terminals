@@ -2,36 +2,38 @@
 @import (reference) '../../styles/mixins.less';
 
 .sectionTitle {
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 600;
     color: @text;
-    margin-bottom: 6px;
+    letter-spacing: -0.01em;
+    margin-bottom: 4px;
     display: flex;
     align-items: center;
     gap: 8px;
 }
 
 .sectionDesc {
-    font-size: 12px;
+    font-size: 12.5px;
     color: @text-dim;
     margin-bottom: 16px;
     line-height: 1.5;
 }
 
 .globalToggleCard {
-    background: @bg-2;
+    background: @bg-1-solid;
     border: 1px solid @border;
-    border-radius: @radius-md;
+    border-radius: @radius-lg;
     padding: 14px 16px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 16px;
+    box-shadow: @shadow-sm;
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
 
     &.globalToggleCardActive {
-        border-color: @accent;
-        box-shadow: 0 0 0 1px rgba(24, 144, 255, 0.12);
+        border-color: color-mix(in srgb, @accent 60%, @border);
+        box-shadow: @focus-ring;
     }
 
     .toggleLeft {
@@ -74,7 +76,7 @@
 }
 
 .modelCard {
-    background: @bg-1;
+    background: @bg-1-solid;
     border: 1px solid @border;
     border-radius: @radius-md;
     padding: 10px 14px;
@@ -82,17 +84,18 @@
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    transition: all 0.15s ease;
+    transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
     cursor: pointer;
 
     &:hover {
-        border-color: @accent;
+        border-color: @border-strong;
+        background: @sub-bg;
     }
 
     &.modelCardActive {
         border-color: @accent;
-        background: @bg-2;
-        box-shadow: 0 0 0 1px @accent;
+        background: @accent-soft;
+        box-shadow: @focus-ring;
     }
 
     .modelCardLeft {

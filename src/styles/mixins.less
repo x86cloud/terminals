@@ -38,16 +38,18 @@
 
 // 输入框基础样式
 .input-base() {
-    padding: 5px 8px;
-    background: @bg-1;
+    padding: 5px 9px;
+    background: @bg-1-solid;
     border: 1px solid @border;
-    border-radius: @radius-md;
+    border-radius: @radius;
     color: @text;
     outline: none;
     font: inherit;
+    transition: border-color @transition-fast ease, box-shadow @transition-fast ease;
 
     &:focus {
-        border-color: @accent-dim;
+        border-color: @accent;
+        box-shadow: @focus-ring;
     }
 }
 

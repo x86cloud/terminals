@@ -21,7 +21,7 @@
     border-right: 1px solid @border;
     display: flex;
     flex-direction: column;
-    background: @stage-bg;
+    background: @sub-bg;
     flex-shrink: 0;
     height: 100%;
 }
@@ -30,7 +30,7 @@
     min-height: 44px;
     padding: 6px 12px;
     box-sizing: border-box;
-    background: @stage-bg;
+    background: @sub-bg;
     border-bottom: 1px solid @border;
     display: flex;
     flex-direction: column;
@@ -75,13 +75,13 @@
     border-radius: 10px;
 
     &.connected {
-        background: rgba(34, 197, 94, 0.15);
-        color: #22c55e;
+        background: @ok-bg;
+        color: @ok-text;
     }
 
     &.disconnected {
-        background: rgba(239, 68, 68, 0.15);
-        color: #ef4444;
+        background: @danger-bg;
+        color: @danger-text;
     }
 }
 
@@ -122,14 +122,14 @@
     justify-content: space-between;
     padding: 8px 12px;
     border-bottom: 1px solid @border;
-    background: @stage-bg;
+    background: @sub-bg;
     font-size: 12.5px;
     font-weight: 600;
 }
 
 .subAddInline {
     padding: 8px 10px;
-    background: @stage-bg;
+    background: @sub-bg;
     border-bottom: 1px solid @border;
     display: flex;
     flex-direction: column;
@@ -150,16 +150,16 @@
     align-items: center;
     justify-content: space-between;
     gap: 6px;
-    padding: 6px 8px;
-    background: @stage-bg;
+    padding: 7px 9px;
+    background: @bg-1-solid;
     border: 1px solid @border;
-    border-radius: 6px;
-    transition: all 0.15s ease;
+    border-radius: @radius;
+    transition: border-color 0.15s ease, background 0.15s ease;
     cursor: pointer;
 
     &:hover {
-        border-color: @accent;
-        background: color-mix(in srgb, @accent 6%, @stage-bg);
+        border-color: @border-strong;
+        background: @bg-1-solid;
 
         .subActions {
             opacity: 1;
@@ -169,7 +169,7 @@
 
     &.active {
         border-color: @accent;
-        background: rgba(22, 119, 255, 0.08);
+        background: @accent-soft;
     }
 }
 

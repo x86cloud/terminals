@@ -8,14 +8,14 @@
 }
 
 .protocolNav {
-    width: 156px;
+    width: 158px;
     flex: none;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 3px;
     padding: 12px 10px;
     border-right: 1px solid @border;
-    background: transparent;
+    background: @sub-bg;
     overflow-y: auto;
 }
 
@@ -26,7 +26,7 @@
     width: 100%;
     padding: 8px 10px;
     border: 1px solid transparent;
-    border-radius: @radius-sm;
+    border-radius: @radius;
     background: transparent;
     color: @text-dim;
     font-family: inherit;
@@ -35,19 +35,23 @@
     text-align: left;
     cursor: pointer;
     white-space: nowrap;
-    transition: background @transition-fast ease, color @transition-fast ease, border-color @transition-fast ease;
+    transition: background @transition-fast ease, color @transition-fast ease, border-color @transition-fast ease, box-shadow @transition-fast ease;
 
     &:hover {
-        background: @bg-3;
+        background: color-mix(in srgb, @text 5%, transparent);
         color: @text;
     }
 
     &.active {
         background: @bg-1-solid;
-        border-color: color-mix(in srgb, @accent 40%, @border);
-        color: @accent;
+        border-color: @border;
+        color: @text;
         font-weight: 600;
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+        box-shadow: @shadow-sm;
+
+        svg {
+            color: @accent;
+        }
     }
 }
 

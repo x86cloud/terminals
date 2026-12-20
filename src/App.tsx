@@ -38,7 +38,7 @@ import {
 } from '@/types'
 import { errorMessage } from '@/utils'
 import { useSshNativeDrop } from '@/utils/useSshNativeDrop'
-import { applyThemeMode, applyGlobalFont, getCachedSettings, setCachedSettings } from '@/utils/theme'
+import { applyThemeMode, applyAccentColor, applyGlobalFont, getCachedSettings, setCachedSettings } from '@/utils/theme'
 import { useStartupUpdateCheck } from '@/utils/updater'
 import a from '@/components/App.module.less'
 
@@ -550,7 +550,7 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
 export default function App() {
     const [settings, setSettings] = useState<AppSettings>(() => {
         const cached = getCachedSettings()
-        applyThemeMode(cached.themeMode)
+        applyThemeMode(cached.themeMode, cached.accentColor)
         applyGlobalFont(cached.globalFontFamily)
         void changeAppLanguage(cached.language)
         return cached
@@ -569,7 +569,7 @@ export default function App() {
                 if (!alive || !remote) return
                 setCachedSettings(remote)
                 setSettings(remote)
-                applyThemeMode(remote.themeMode)
+                applyThemeMode(remote.themeMode, remote.accentColor)
                 applyGlobalFont(remote.globalFontFamily)
                 void changeAppLanguage(remote.language)
             })
@@ -580,7 +580,7 @@ export default function App() {
             if (!alive || !remote) return
             setCachedSettings(remote)
             setSettings(remote)
-            applyThemeMode(remote.themeMode)
+            applyThemeMode(remote.themeMode, remote.accentColor)
             applyGlobalFont(remote.globalFontFamily)
             void changeAppLanguage(remote.language)
         })
@@ -596,17 +596,18 @@ export default function App() {
         const onChange = (e: MediaQueryListEvent) => {
             setSystemPrefersDark(e.matches)
             if (settings.themeMode === 'system') {
-                applyThemeMode('system')
+                applyThemeMode('system', settings.accentColor)
             }
         }
         mql.addEventListener('change', onChange)
         return () => mql.removeEventListener('change', onChange)
-    }, [settings.themeMode])
+    }, [settings.themeMode, settings.accentColor])
 
     const handleUpdateSettings = useCallback(async (newSettings: AppSettings) => {
         setCachedSettings(newSettings)
         setSettings(newSettings)
-        applyThemeMode(newSettings.themeMode)
+        applyThemeMode(newSettings.themeMode, newSettings.accentColor)
+        applyAccentColor(newSettings.accentColor)
         applyGlobalFont(newSettings.globalFontFamily)
         void changeAppLanguage(newSettings.language)
         try {

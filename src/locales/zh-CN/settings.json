@@ -30,6 +30,24 @@
     "languageDesc": "切换应用界面显示语言（支持跟随系统、简体中文与英文）",
     "themeTitle": "界面主题模式",
     "themeDesc": "选择符合偏好的应用浅色或暗色视觉主题（实时生效）",
+    "accentTitle": "主题强调色",
+    "accentDesc": "自定义按钮、激活态与高亮指示的主色调",
+    "accents": {
+      "blue": "经典星海蓝",
+      "indigo": "Linear 靛紫",
+      "violet": "极光紫",
+      "teal": "青岚色",
+      "emerald": "翡翠绿",
+      "amber": "琥珀金"
+    },
+    "themeCards": {
+      "light": "浅色",
+      "lightSub": "通透明亮",
+      "dark": "深色",
+      "darkSub": "专注护眼",
+      "system": "跟随系统",
+      "systemSub": "自动切换"
+    },
     "fontTitle": "全局界面字体 (Global Font)",
     "fontDesc": "应用整个界面（侧栏、表格、对话框）全局字体风格",
     "windowSectionTitle": "系统与窗口行为",

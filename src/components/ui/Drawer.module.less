@@ -5,6 +5,8 @@
     inset: 0;
     z-index: @z-drawer;
     background: @backdrop-bg;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
     display: flex;
     animation: drawerFadeIn 0.16s ease;
 
@@ -93,8 +95,9 @@
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
-    padding: 10px 16px;
+    padding: 11px 16px;
     border-top: 1px solid @border;
+    background: color-mix(in srgb, @sub-bg 72%, @bg-1-solid);
     flex: none;
 }
 
