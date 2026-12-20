@@ -14,7 +14,6 @@ import {
     SlidersHorizontal,
     Table as TableIcon,
     Trash2,
-    X,
 } from 'lucide-react'
 import { MongoSessionInfo } from '@/types'
 import IndexesTab from './IndexesTab'
@@ -40,7 +39,6 @@ export default function DataTab({
     collection,
     initialSubTab = 'documents',
     active = true,
-    onClose,
 }: Props) {
     const { t } = useTranslation(['db', 'common'])
     const id = session.id
@@ -73,15 +71,6 @@ export default function DataTab({
     return (
         <div className={d.dataWrap}>
             <div className={d.tableHead}>
-                <div className={d.tableNameWrap}>
-                    <span className={d.dbTag}>{db}</span>
-                    <span className={d.collName} title={collection}>{collection}</span>
-                    <span className={d.countBadge}>
-                        <Tag tone="blue">{t('mongo.data.actions.totalDocs', { count: doc.total, defaultValue: `${doc.total} 文档` })}</Tag>
-                        {doc.duration > 0 && <span style={{ color: 'var(--text-faint)' }}>{doc.duration}ms</span>}
-                    </span>
-                </div>
-
                 <Segmented
                     size="sm"
                     value={doc.subTab}
@@ -93,6 +82,11 @@ export default function DataTab({
                         { label: t('mongo.data.subTabs.stream', '变更流'), value: 'stream', icon: <Activity size={12} /> },
                     ]}
                 />
+
+                <span className={d.countBadge}>
+                    <Tag tone="blue">{t('mongo.data.actions.totalDocs', { count: doc.total, defaultValue: `${doc.total} 文档` })}</Tag>
+                    {doc.duration > 0 && <span style={{ color: 'var(--text-faint)' }}>{doc.duration}ms</span>}
+                </span>
 
                 <div className={d.crudActions}>
                     {doc.subTab === 'documents' && (
@@ -139,11 +133,6 @@ export default function DataTab({
                     <Tooltip content={t('mongo.data.actions.refresh', '刷新')}>
                         <Button size="sm" icon={<RotateCw size={12} />} loading={doc.busy} onClick={() => doc.runQuery(doc.page, doc.pageSize)} />
                     </Tooltip>
-                    {onClose && (
-                        <Tooltip content={t('common:close', '关闭')}>
-                            <Button size="sm" variant="ghost" icon={<X size={13} />} onClick={onClose} />
-                        </Tooltip>
-                    )}
                 </div>
             </div>
 

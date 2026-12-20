@@ -14,11 +14,11 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 6px 12px;
+    padding: 10px 16px;
     background: @stage-bg;
-    border-bottom: none;
+    border-bottom: 1px solid @split-line;
     flex-shrink: 0;
-    min-height: 40px;
+    min-height: 46px;
     box-sizing: border-box;
 }
 
@@ -28,7 +28,9 @@
     height: 240px;
     min-height: 140px;
     max-height: 50%;
-    border-bottom: none;
+    padding: 8px 16px 6px;
+    box-sizing: border-box;
+    border-bottom: 1px solid @split-line;
     position: relative;
     background: @stage-bg;
     flex-shrink: 0;
@@ -47,13 +49,12 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 4px 12px;
+    padding: 8px 16px 6px;
     background: @stage-bg;
-    // border-bottom: 1px solid @border;
     font-size: 12px;
     color: @text-dim;
     flex-shrink: 0;
-    height: 32px;
+    min-height: 36px;
     box-sizing: border-box;
 }
 
@@ -62,19 +63,24 @@
     overflow: auto;
     position: relative;
     min-height: 0;
+    padding: 0 16px 12px;
+    box-sizing: border-box;
 }
 
 .jsonViewer {
     margin: 0;
-    padding: 12px;
+    padding: 14px 16px;
+    border-radius: @radius-md;
+    background: @tonal-bg;
     font-family: @font-mono;
     font-size: 12px;
-    line-height: 1.5;
+    line-height: 1.55;
     color: @text;
     white-space: pre-wrap;
     word-break: break-all;
     overflow: auto;
     height: 100%;
+    box-sizing: border-box;
 }
 
 .emptyTip {

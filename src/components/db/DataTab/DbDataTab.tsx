@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Segmented, Button, Tooltip, Inline, Tag, Dropdown, type DropdownItem, toast } from '@/components/ui'
-import { RotateCw, Plus, Save, Download, Filter, X, Loader2, Table as TableIcon } from 'lucide-react'
+import { RotateCw, Plus, Save, Download, Filter, Loader2 } from 'lucide-react'
 import { OP_LABELS } from '@/components/ColumnFilterPopover'
 import { DbAdapter, DbTableStructure, DbConstraintMeta } from '../types'
 import { useDbTableData } from './useDbTableData'
@@ -17,7 +17,7 @@ export interface DbDataTabProps {
     onClose?: () => void
 }
 
-export default function DbDataTab({ adapter, active = true, onClose }: DbDataTabProps) {
+export default function DbDataTab({ adapter, active = true }: DbDataTabProps) {
     const { t } = useTranslation(['db', 'common'])
     const { serverId, dbName, schema, tableName } = adapter
 
@@ -160,12 +160,6 @@ export default function DbDataTab({ adapter, active = true, onClose }: DbDataTab
     return (
         <div className={s.dataWrap} tabIndex={-1} onKeyDown={handleWrapperKeyDown}>
             <div className={s.tableHead}>
-                <div className={s.tableNameWrap}>
-                    <TableIcon size={15} style={{ color: '#52c41a', flexShrink: 0 }} />
-                    {schema && <span className={s.schemaTag}>{schema}</span>}
-                    <span className={s.tableName} title={tableName}>{tableName}</span>
-                </div>
-
                 <Segmented
                     size="sm"
                     className={s.segmented}
@@ -306,12 +300,6 @@ export default function DbDataTab({ adapter, active = true, onClose }: DbDataTab
                             }}
                         />
                     </Tooltip>
-
-                    {onClose && (
-                        <Tooltip content={t('db:dataTab.closeTable')}>
-                            <Button size="sm" variant="ghost" icon={<X size={13} />} onClick={onClose} />
-                        </Tooltip>
-                    )}
                 </div>
             </div>
 

@@ -231,7 +231,7 @@ export function DbDdlView({ ddlText }: { ddlText: string }) {
 
     return (
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%', position: 'relative' }}>
-            <div style={{ position: 'absolute', top: 12, right: 16, zIndex: 10 }}>
+            <div style={{ position: 'absolute', top: 12, right: 28, zIndex: 10 }}>
                 <Button
                     size="sm"
                     icon={<Copy size={13} />}

@@ -15,12 +15,13 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 8px 14px 6px;
+    padding: 12px 16px 10px;
     border-bottom: none;
     background: @stage-bg;
     flex-wrap: wrap;
-    min-height: 42px;
+    min-height: 46px;
     flex-shrink: 0;
+    box-sizing: border-box;
 
     .segmented {
         flex-shrink: 0;
@@ -159,6 +160,8 @@
     overflow: auto;
     display: flex;
     flex-direction: column;
+    padding: 0 16px;
+    box-sizing: border-box;
     background: @stage-bg;
 }
 
@@ -167,12 +170,13 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 6px 12px;
-    border-top: none;
+    padding: 8px 16px;
+    border-top: 1px solid @split-line;
     background: @stage-bg;
     flex-shrink: 0;
     flex-wrap: wrap;
-    min-height: 38px;
+    min-height: 40px;
+    box-sizing: border-box;
 }
 
 /* 数据网格/单元格状态 */
@@ -254,23 +258,27 @@
 }
 
 .warnBanner {
-    padding: 6px 12px;
+    margin: 0 16px 10px;
+    padding: 7px 12px;
+    border-radius: @radius;
     background: color-mix(in srgb, @warn 12%, transparent);
     color: @warn;
     font-size: 12px;
-    border-bottom: 1px solid color-mix(in srgb, @warn 30%, transparent);
+    border: none;
     display: flex;
     align-items: center;
     gap: 6px;
 }
 
 .ddlViewer {
-    padding: 14px;
+    margin: 0 16px 16px;
+    padding: 16px 18px;
+    border-radius: @radius-md;
     font-family: @font-mono;
     font-size: 12.5px;
-    line-height: 1.6;
+    line-height: 1.65;
     color: @text;
-    background: @stage-bg;
+    background: @tonal-bg;
     white-space: pre-wrap;
     word-break: break-all;
     overflow: auto;
@@ -351,6 +359,8 @@
     .fill();
     min-height: 0;
     overflow: auto;
+    padding: 0 16px 16px;
+    box-sizing: border-box;
     border: none;
     border-radius: 0;
     background: @stage-bg;
@@ -363,8 +373,8 @@
     font-size: 12.5px;
 
     th, td {
-        border-bottom: 1px solid color-mix(in srgb, @border 60%, transparent);
-        padding: 6px 10px;
+        border-bottom: 1px solid @split-line;
+        padding: 8px 10px;
         text-align: left;
         white-space: nowrap;
         max-width: 360px;
@@ -373,15 +383,23 @@
     }
 
     th {
-        background: @stage-bg;
+        background: @table-head-bg;
         color: @text-dim;
         font-weight: 600;
         font-size: 11.5px;
         position: sticky;
         top: 0;
         z-index: 2;
-        border-bottom: 1px solid @border;
+        border-bottom: none;
         user-select: none;
+
+        &:first-child {
+            border-radius: @radius 0 0 @radius;
+        }
+
+        &:last-child {
+            border-radius: 0 @radius @radius 0;
+        }
     }
 
     tbody tr {
@@ -393,7 +411,7 @@
         }
 
         &:hover {
-            background: color-mix(in srgb, @accent 6%, @stage-bg);
+            background: @tonal-bg;
         }
     }
 }

@@ -13,11 +13,63 @@
     -webkit-user-select: none;
 
     &.small {
-        height: 32px;
+        height: 36px;
     }
 
     &.middle {
-        height: 36px;
+        height: 42px;
+    }
+
+    &:not(.chrome) {
+        padding: 0 14px;
+        background: @stage-bg;
+        border-bottom: 1px solid @split-line;
+
+        .scrollArea {
+            align-items: center;
+            gap: 4px;
+        }
+
+        .tabTrigger {
+            height: auto;
+            align-items: center;
+        }
+
+        .tabItem {
+            height: 28px;
+            padding: 0 11px;
+            margin-right: 0;
+            border-radius: @radius;
+            font-size: 12.5px;
+            font-weight: 500;
+            color: @text-dim;
+            background: transparent;
+            box-shadow: none;
+
+            &:hover:not(.active) {
+                color: @text;
+                background: @tonal-bg;
+            }
+
+            &.active {
+                color: @accent;
+                background: @accent-soft;
+                font-weight: 600;
+                box-shadow: none;
+            }
+        }
+
+        &.small .tabItem {
+            height: 25px;
+            padding: 0 9px;
+            font-size: 12px;
+            border-radius: @radius-sm;
+        }
+
+        .actionArea {
+            padding-right: 0;
+            padding-left: 8px;
+        }
     }
 }
 
