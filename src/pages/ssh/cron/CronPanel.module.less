@@ -16,8 +16,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 14px;
-    border-bottom: 1px solid @border;
+    padding: 10px 14px 6px;
+    border-bottom: none;
     flex: none;
     gap: 12px;
 
@@ -34,9 +34,9 @@
         gap: 6px;
         flex: 1;
         max-width: 220px;
-        background: @bg-2;
-        border: 1px solid @border;
-        border-radius: @radius-md;
+        background: @tonal-bg;
+        border: 1px solid transparent;
+        border-radius: @radius;
         padding: 3px 8px;
         color: @text-dim;
 
@@ -95,10 +95,10 @@
 .outputContainer {
     max-height: 480px;
     overflow: auto;
-    background: #1e1e1e;
-    color: #d4d4d4;
+    background: @tonal-bg;
+    color: @text;
     padding: 12px;
-    border-radius: 6px;
+    border-radius: @radius;
     font-family: @font-mono;
     font-size: 12px;
     line-height: 1.5;

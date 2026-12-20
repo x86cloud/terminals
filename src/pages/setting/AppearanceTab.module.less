@@ -28,10 +28,10 @@
 }
 
 .card {
-    background: @bg-1-solid;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: none;
     border-radius: @radius-lg;
-    box-shadow: @shadow-sm;
+    box-shadow: none;
     overflow: hidden;
 }
 
@@ -43,7 +43,7 @@
     padding: 15px 18px;
 
     & + .settingRow {
-        border-top: 1px solid color-mix(in srgb, @border 68%, transparent);
+        border-top: 1px solid @split-line;
     }
 
     &.vertical {
@@ -90,22 +90,22 @@
     flex-direction: column;
     gap: 9px;
     padding: 9px;
-    border: 1px solid @border;
+    border: 1px solid transparent;
     border-radius: @radius-md;
-    background: @sub-bg;
+    background: color-mix(in srgb, @stage-bg 68%, transparent);
     color: @text;
     text-align: left;
     cursor: pointer;
     transition: border-color @transition-fast ease, background @transition-fast ease, box-shadow @transition-fast ease;
 
     &:hover {
-        border-color: @border-strong;
-        background: @bg-1-solid;
+        border-color: transparent;
+        background: @stage-bg;
     }
 
     &.active {
         border-color: @accent;
-        background: @bg-1-solid;
+        background: @stage-bg;
         box-shadow: @focus-ring;
     }
 }
@@ -114,13 +114,13 @@
     position: relative;
     height: 62px;
     border-radius: @radius-sm;
-    border: 1px solid color-mix(in srgb, @border 80%, transparent);
+    border: none;
     overflow: hidden;
     display: flex;
-    background: #eef1f6;
+    background: #f1f3f7;
 
     &.darkPreview {
-        background: #0c0e13;
+        background: #0b0d11;
     }
 
     &.systemPreview {
@@ -133,11 +133,11 @@
         }
 
         .previewHalfLight {
-            background: #eef1f6;
+            background: #f1f3f7;
         }
 
         .previewHalfDark {
-            background: #0c0e13;
+            background: #0b0d11;
         }
     }
 }
@@ -169,8 +169,7 @@
     flex: 1;
     margin: 7px 0 0 0;
     border-top-left-radius: 6px;
-    border-top: 1px solid rgba(15, 23, 42, 0.08);
-    border-left: 1px solid rgba(15, 23, 42, 0.08);
+    border: none;
     background: #ffffff;
     padding: 7px 8px;
     display: flex;
@@ -178,8 +177,7 @@
     gap: 5px;
 
     .darkPreview & {
-        background: #14171f;
-        border-color: rgba(255, 255, 255, 0.08);
+        background: #14171e;
     }
 }
 
@@ -213,12 +211,12 @@
 
     &.lightBlock {
         background: #ffffff;
-        border: 1px solid rgba(15, 23, 42, 0.08);
+        border: none;
     }
 
     &.darkBlock {
-        background: #14171f;
-        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: #14171e;
+        border: none;
     }
 }
 
@@ -281,9 +279,9 @@
     align-items: center;
     gap: 8px;
     padding: 7px 10px;
-    border: 1px solid @border;
+    border: 1px solid transparent;
     border-radius: @radius;
-    background: @sub-bg;
+    background: color-mix(in srgb, @stage-bg 68%, transparent);
     color: @text;
     font-family: inherit;
     font-size: 12.5px;
@@ -292,13 +290,13 @@
     transition: border-color @transition-fast ease, background @transition-fast ease, box-shadow @transition-fast ease;
 
     &:hover {
-        border-color: @border-strong;
-        background: @bg-1-solid;
+        border-color: transparent;
+        background: @stage-bg;
     }
 
     &.active {
         border-color: @accent;
-        background: @bg-1-solid;
+        background: @stage-bg;
         box-shadow: @focus-ring;
         font-weight: 600;
     }

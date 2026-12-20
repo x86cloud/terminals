@@ -19,8 +19,8 @@
     flex-wrap: wrap;
     row-gap: 8px;
     column-gap: 10px;
-    padding: 8px 12px;
-    border-bottom: 1px solid @border;
+    padding: 10px 12px 6px;
+    border-bottom: none;
     flex: none;
 
     .toolbarTitle {
@@ -41,17 +41,17 @@
         flex: 1 1 140px;
         min-width: 110px;
         max-width: 260px;
-        background: @bg-2;
-        border: 1px solid @border;
-        border-radius: @radius-md;
+        background: @tonal-bg;
+        border: 1px solid transparent;
+        border-radius: @radius;
         padding: 4px 8px;
         color: @text-dim;
         transition: all 0.15s ease;
 
         &:focus-within {
             border-color: @accent;
-            background: @bg-1;
-            box-shadow: 0 0 0 2px @accent-dim-2;
+            background: @bg-1-solid;
+            box-shadow: @focus-ring;
         }
 
         svg {

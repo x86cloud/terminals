@@ -164,7 +164,7 @@ export default function TerminalTab({
                         <div
                             className={s.schemeSwatch}
                             style={{
-                                background: isDark ? '#101217' : '#ffffff',
+                                background: isDark ? '#14171e' : '#ffffff',
                                 color: isDark ? '#e5e8ef' : '#18202c',
                             }}
                         >

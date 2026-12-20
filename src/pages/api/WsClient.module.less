@@ -21,8 +21,8 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 6px 10px;
-    border-bottom: 1px solid @border;
+    padding: 6px 12px;
+    border-bottom: none;
     background: @stage-bg;
 }
 
@@ -72,9 +72,9 @@
 }
 
 .wsMsg {
-    border: 1px solid @border;
+    border: none;
     border-radius: @radius-md;
-    background: @bg-elev;
+    background: @tonal-bg;
     overflow: hidden;
 
     &.w_in {
@@ -82,22 +82,13 @@
     }
 
     &.w_out {
-        border-left: 3px solid #48c774;
+        border-left: 3px solid @ok;
     }
 
     &.w_sys {
         border-left: 3px solid @text-faint;
-        background: @bg-2;
+        background: @tonal-bg;
     }
-}
-
-.wsBar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 12px;
-    border-bottom: 1px solid @border;
-    background: @stage-bg;
 }
 
 .toolbarRight {
@@ -108,9 +99,9 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 5px 10px;
-    border-bottom: 1px solid @border;
-    background: @stage-bg;
+    padding: 6px 10px 3px;
+    border-bottom: none;
+    background: transparent;
 }
 
 .wsComposer {
@@ -118,6 +109,6 @@
     display: flex;
     gap: 8px;
     padding: 8px 12px;
-    border-top: 1px solid @border;
+    border-top: none;
     background: @stage-bg;
 }

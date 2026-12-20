@@ -7,7 +7,7 @@
     .fill();
     min-height: 0;
     overflow: auto;
-    border: 1px solid @border;
+    border: none;
     border-radius: 0;
     background: @stage-bg;
     position: relative;
@@ -32,8 +32,8 @@
 
     th,
     td {
-        border-right: 1px solid @border;
-        border-bottom: 1px solid @border;
+        border-right: none;
+        border-bottom: 1px solid @split-line;
         padding: 7px 10px;
         text-align: left;
         white-space: nowrap;
@@ -52,9 +52,19 @@
         top: 0;
         z-index: 5;
         overflow: visible;
-        box-shadow: 0 1px 0 @border;
+        box-shadow: none;
         user-select: none;
         border-bottom: none;
+
+        &:first-child {
+            border-top-left-radius: @radius;
+            border-bottom-left-radius: @radius;
+        }
+
+        &:last-child {
+            border-top-right-radius: @radius;
+            border-bottom-right-radius: @radius;
+        }
 
         &.thResizing {
             background: color-mix(in srgb, @accent 8%, @table-head-bg);
@@ -63,13 +73,11 @@
     }
 
     .thFiller {
-        // padding: 0 !important;
-        // border-right: none !important;
-        // background: @bg-1-solid !important;
         position: sticky !important;
         top: 0;
         z-index: 5;
-        box-shadow: 0 1px 0 @border;
+        background: @table-head-bg;
+        box-shadow: none;
         pointer-events: none;
     }
 
@@ -84,11 +92,11 @@
     }
 
     tbody tr:nth-child(even) {
-        background: color-mix(in srgb, @sub-bg 45%, @stage-bg);
+        background: @stage-bg;
     }
 
     tbody tr:hover {
-        background: color-mix(in srgb, @accent 5%, @stage-bg);
+        background: @tonal-bg;
     }
 }
 

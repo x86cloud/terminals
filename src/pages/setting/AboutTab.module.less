@@ -60,8 +60,8 @@
 
 .updateCard {
     width: 100%;
-    background: @bg-elev;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: 1px solid transparent;
     border-radius: @radius-lg;
     padding: 16px;
     text-align: left;
@@ -72,8 +72,8 @@
 }
 
 .updateCardNew {
-    border-color: @accent;
-    background: color-mix(in srgb, @accent 5%, @bg-1-solid);
+    border-color: color-mix(in srgb, @accent 45%, transparent);
+    background: color-mix(in srgb, @accent 6%, @stage-bg);
 }
 
 .updateCardHead {
@@ -107,7 +107,7 @@
 .sysInfoBox {
     margin-top: 24px;
     padding-top: 16px;
-    border-top: 1px solid @border;
+    border-top: 1px solid @split-line;
     width: 100%;
     font-size: 11.5px;
     color: @text-faint;

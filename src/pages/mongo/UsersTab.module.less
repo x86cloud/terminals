@@ -17,7 +17,7 @@
     justify-content: space-between;
     padding: 8px 12px;
     background: @stage-bg;
-    border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+    border-bottom: none;
     gap: 8px;
     flex-shrink: 0;
 
@@ -42,20 +42,19 @@
 }
 
 .userCard {
-    background: @stage-bg;
-    border: 1px solid var(--border, rgba(255, 255, 255, 0.08));
-    border-radius: 6px;
+    background: @tonal-bg;
+    border: none;
+    border-radius: @radius-md;
     padding: 12px 14px;
     margin-bottom: 8px;
-    transition: all 0.2s ease;
+    transition: background 0.2s ease;
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
     gap: 12px;
 
     &:hover {
-        border-color: var(--accent, #3b82f6);
-        background: color-mix(in srgb, @accent 6%, @stage-bg);
+        background: @tonal-bg-hover;
     }
 
     .userInfo {

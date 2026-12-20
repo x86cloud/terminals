@@ -22,9 +22,9 @@
     flex-wrap: wrap;
     row-gap: 8px;
     column-gap: 12px;
-    padding: 8px 16px;
+    padding: 10px 20px 6px;
     background: @stage-bg;
-    border-bottom: 1px solid @border;
+    border-bottom: none;
     flex-shrink: 0;
     min-width: 0;
 }
@@ -52,8 +52,8 @@
     gap: 6px;
     padding: 3px 10px;
     border-radius: @radius-pill;
-    background: @bg-2;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: none;
     font-size: 12px;
     color: @text-dim;
     font-family: @font-mono;
@@ -77,9 +77,9 @@
 .tabContent {
     flex: 1;
     overflow: auto;
-    padding: 18px 20px;
+    padding: 14px 20px 20px;
     min-height: 0;
-    background: @sub-bg;
+    background: @stage-bg;
 }
 
 /* 概览面板 */
@@ -91,19 +91,18 @@
 }
 
 .statCard {
-    background: @bg-1-solid;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: none;
     border-radius: @radius-lg;
     padding: 16px 18px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    box-shadow: @shadow-sm;
-    transition: border-color @transition-fast ease, box-shadow @transition-fast ease, transform @transition-fast ease;
+    box-shadow: none;
+    transition: background @transition-fast ease, transform @transition-fast ease;
 
     &:hover {
-        border-color: @border-strong;
-        box-shadow: @shadow-pop;
+        background: @tonal-bg-hover;
     }
 
     &.clickable {
@@ -141,12 +140,12 @@
 }
 
 .infoSection {
-    background: @bg-1-solid;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: none;
     border-radius: @radius-lg;
     padding: 16px;
     margin-bottom: 16px;
-    box-shadow: @shadow-sm;
+    box-shadow: none;
 }
 
 .sectionTitle {
@@ -162,17 +161,17 @@
 .infoGrid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 12px;
+    gap: 10px;
 }
 
 .infoItem {
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 8px 10px;
-    background: @bg-2;
-    border-radius: @radius-md;
-    border: 1px solid @border;
+    padding: 9px 11px;
+    background: color-mix(in srgb, @stage-bg 65%, transparent);
+    border-radius: @radius;
+    border: none;
 }
 
 .infoLabel {
@@ -331,8 +330,8 @@
     flex-wrap: wrap;
     padding: 8px 10px;
     border-radius: @radius-md;
-    background: @bg-2;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: none;
 }
 
 .switchLabel {

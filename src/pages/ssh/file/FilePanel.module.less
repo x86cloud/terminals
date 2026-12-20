@@ -22,7 +22,7 @@
     padding: 0 8px;
     height: 36px;
     min-height: 36px;
-    border-bottom: 1px solid @border;
+    border-bottom: none;
     background: @stage-bg;
     box-sizing: border-box;
     flex-shrink: 0;
@@ -188,28 +188,34 @@
     background: @stage-bg;
 
     th {
-        background: @stage-bg !important;
+        background: @table-head-bg !important;
         color: @text-dim !important;
         font-weight: 600 !important;
         font-size: 11.5px !important;
         position: sticky !important;
         top: 0;
         z-index: 5;
-        border-bottom: 1px solid @border !important;
-        border-right: 1px solid color-mix(in srgb, @border 45%, transparent) !important;
+        border-bottom: none !important;
+        border-right: none !important;
         user-select: none;
         padding: 5px 10px !important;
         box-shadow: none !important;
         box-sizing: border-box;
 
+        &:first-child {
+            border-top-left-radius: @radius;
+            border-bottom-left-radius: @radius;
+        }
+
         &:last-child {
-            border-right: none !important;
+            border-top-right-radius: @radius;
+            border-bottom-right-radius: @radius;
         }
     }
 
     td {
-        border-right: 1px solid color-mix(in srgb, @border 30%, transparent) !important;
-        border-bottom: none !important;
+        border-right: none !important;
+        border-bottom: 1px solid @split-line !important;
         padding: 4px 10px !important;
         height: 28px !important;
         line-height: 20px !important;
@@ -218,10 +224,6 @@
         text-overflow: ellipsis;
         vertical-align: middle;
         box-sizing: border-box;
-
-        &:last-child {
-            border-right: none !important;
-        }
     }
 }
 
@@ -312,7 +314,7 @@
     height: 28px;
     min-height: 28px;
     padding: 0 10px;
-    border-top: 1px solid @border;
+    border-top: none;
     background: @stage-bg;
     color: @text-dim;
     font-size: 11.5px;

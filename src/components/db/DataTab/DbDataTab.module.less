@@ -15,8 +15,8 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 6px 12px;
-    border-bottom: 1px solid color-mix(in srgb, @border 50%, transparent);
+    padding: 8px 14px 6px;
+    border-bottom: none;
     background: @stage-bg;
     flex-wrap: wrap;
     min-height: 42px;
@@ -38,10 +38,10 @@
 .schemaTag {
     font-size: 11px;
     color: @text-dim;
-    background: @bg-elev;
+    background: @tonal-bg;
     padding: 1px 6px;
     border-radius: @radius-sm;
-    border: 1px solid color-mix(in srgb, @border 60%, transparent);
+    border: none;
     font-family: @font-mono;
 }
 
@@ -159,7 +159,7 @@
     overflow: auto;
     display: flex;
     flex-direction: column;
-    background: @bg-1;
+    background: @stage-bg;
 }
 
 /* 底部翻页栏 */
@@ -168,8 +168,8 @@
     align-items: center;
     justify-content: space-between;
     padding: 6px 12px;
-    border-top: 1px solid color-mix(in srgb, @border 65%, transparent);
-    background: @bg-1;
+    border-top: none;
+    background: @stage-bg;
     flex-shrink: 0;
     flex-wrap: wrap;
     min-height: 38px;
@@ -213,7 +213,7 @@
     text-align: center;
     color: @text-faint;
     font-variant-numeric: tabular-nums;
-    background: @bg-1;
+    background: @stage-bg;
     user-select: none;
 }
 
@@ -270,7 +270,7 @@
     font-size: 12.5px;
     line-height: 1.6;
     color: @text;
-    background: @bg-1;
+    background: @stage-bg;
     white-space: pre-wrap;
     word-break: break-all;
     overflow: auto;

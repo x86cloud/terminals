@@ -29,36 +29,47 @@
 }
 
 .tableWrap {
-    border: 1px solid color-mix(in srgb, @border 80%, transparent);
+    border: none;
     border-radius: @radius-md;
     overflow: auto;
     min-height: 300px;
     max-height: min(56vh, 520px);
-    background: @bg-1;
+    background: @bg-1-solid;
 }
 
 .designTable {
     width: 100%;
-    border-collapse: collapse;
+    border-collapse: separate;
+    border-spacing: 0;
     font-size: 12px;
 
     th {
         position: sticky;
         top: 0;
         z-index: 2;
-        background: @bg-2;
+        background: @table-head-bg;
         color: @text-dim;
         font-weight: 600;
         font-size: 11px;
         text-align: left;
         padding: 7px 8px;
-        border-bottom: 1px solid color-mix(in srgb, @border 80%, transparent);
+        border-bottom: none;
         white-space: nowrap;
+
+        &:first-child {
+            border-top-left-radius: @radius;
+            border-bottom-left-radius: @radius;
+        }
+
+        &:last-child {
+            border-top-right-radius: @radius;
+            border-bottom-right-radius: @radius;
+        }
     }
 
     td {
         padding: 5px 6px;
-        border-bottom: 1px solid color-mix(in srgb, @border 45%, transparent);
+        border-bottom: 1px solid @split-line;
         vertical-align: middle;
     }
 

@@ -13,9 +13,9 @@
     display: flex;
     flex-direction: column;
     gap: 3px;
-    padding: 12px 10px;
-    border-right: 1px solid @border;
-    background: @sub-bg;
+    padding: 10px 10px 14px;
+    border-right: 1px solid @split-line;
+    background: @bg-1-solid;
     overflow-y: auto;
 }
 
@@ -25,7 +25,7 @@
     gap: 9px;
     width: 100%;
     padding: 8px 10px;
-    border: 1px solid transparent;
+    border: none;
     border-radius: @radius;
     background: transparent;
     color: @text-dim;
@@ -35,19 +35,17 @@
     text-align: left;
     cursor: pointer;
     white-space: nowrap;
-    transition: background @transition-fast ease, color @transition-fast ease, border-color @transition-fast ease, box-shadow @transition-fast ease;
+    transition: background @transition-fast ease, color @transition-fast ease;
 
     &:hover {
-        background: color-mix(in srgb, @text 5%, transparent);
+        background: @tonal-bg;
         color: @text;
     }
 
     &.active {
-        background: @bg-1-solid;
-        border-color: @border;
+        background: @tonal-bg-hover;
         color: @text;
         font-weight: 600;
-        box-shadow: @shadow-sm;
 
         svg {
             color: @accent;

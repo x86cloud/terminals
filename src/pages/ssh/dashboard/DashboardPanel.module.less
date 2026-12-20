@@ -15,8 +15,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 14px;
-    border-bottom: 1px solid @border;
+    padding: 10px 14px 6px;
+    border-bottom: none;
     flex: none;
 
     .toolbarTitle {
@@ -51,7 +51,8 @@
     display: flex;
     flex-wrap: wrap;
     gap: 12px;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: none;
     border-radius: @radius-md;
     padding: 12px 16px;
 
@@ -89,7 +90,8 @@
 }
 
 .card {
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: none;
     border-radius: @radius-md;
     padding: 14px;
     display: flex;
@@ -103,8 +105,8 @@
         font-weight: 600;
         color: @text;
         font-size: 13px;
-        padding-bottom: 6px;
-        border-bottom: 1px solid @border;
+        padding-bottom: 4px;
+        border-bottom: none;
     }
 
     .cardStatRow {

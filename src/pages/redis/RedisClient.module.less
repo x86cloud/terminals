@@ -12,14 +12,14 @@
 }
 
 .tabBar {
-    height: 38px;
-    min-height: 38px;
+    height: 40px;
+    min-height: 40px;
     background: @stage-bg;
-    border-bottom: 1px solid @border;
+    border-bottom: none;
     display: flex;
-    align-items: stretch;
+    align-items: center;
     justify-content: space-between;
-    padding: 0;
+    padding: 0 10px;
     flex-shrink: 0;
     box-sizing: border-box;
     user-select: none;
@@ -27,7 +27,8 @@
 
 .tabList {
     display: flex;
-    align-items: stretch;
+    align-items: center;
+    gap: 4px;
     height: 100%;
     overflow-x: auto;
     overflow-y: hidden;
@@ -42,31 +43,30 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 0 14px;
+    padding: 0 11px;
     font-size: 12.5px;
     font-weight: 500;
     color: @text-dim;
     background: transparent;
     border: none;
-    border-right: 1px solid color-mix(in srgb, @border 70%, transparent);
-    border-radius: 0;
+    border-radius: @radius;
     cursor: pointer;
     user-select: none;
-    transition: all 0.15s ease;
+    transition: background @transition-fast ease, color @transition-fast ease;
     white-space: nowrap;
-    height: 100%;
+    height: 28px;
     box-sizing: border-box;
 
     &:hover {
         color: @text;
-        background: color-mix(in srgb, @text 4.5%, transparent);
+        background: @tonal-bg;
     }
 
     &.active {
         color: @accent;
-        background: @stage-bg;
+        background: @accent-soft;
         font-weight: 600;
-        box-shadow: 0 -2px 0 @accent inset;
+        box-shadow: none;
     }
 }
 
@@ -80,10 +80,10 @@
 
 .statusTag {
     font-size: 11px;
-    padding: 1px 7px;
-    background: @bg-1;
-    border: 1px solid @border;
-    border-radius: 4px;
+    padding: 2px 8px;
+    background: @tonal-bg;
+    border: none;
+    border-radius: @radius-sm;
     color: @text-dim;
     display: inline-flex;
     align-items: center;

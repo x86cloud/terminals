@@ -14,7 +14,7 @@
 }
 
 .previewBox {
-    border: 1px solid @border;
+    border: none;
     border-radius: @radius-md;
     padding: 12px 14px;
     line-height: 1.45;
@@ -39,22 +39,22 @@
     flex-direction: column;
     gap: 8px;
     padding: 9px;
-    border: 1px solid @border;
+    border: 1px solid transparent;
     border-radius: @radius-md;
-    background: @sub-bg;
+    background: color-mix(in srgb, @stage-bg 72%, transparent);
     color: @text;
     text-align: left;
     cursor: pointer;
     transition: border-color @transition-fast ease, background @transition-fast ease, box-shadow @transition-fast ease;
 
     &:hover {
-        border-color: @border-strong;
-        background: @bg-1-solid;
+        border-color: transparent;
+        background: @stage-bg;
     }
 
     &.active {
         border-color: @accent;
-        background: @bg-1-solid;
+        background: @stage-bg;
         box-shadow: @focus-ring;
     }
 }
@@ -62,7 +62,7 @@
 .schemeSwatch {
     height: 36px;
     border-radius: @radius-sm;
-    border: 1px solid color-mix(in srgb, @border 65%, transparent);
+    border: none;
     padding: 6px 8px;
     display: flex;
     align-items: center;

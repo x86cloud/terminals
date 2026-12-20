@@ -22,9 +22,9 @@
     flex-wrap: wrap;
     row-gap: 8px;
     column-gap: 12px;
-    padding: 8px 16px;
+    padding: 10px 20px 6px;
     background: @stage-bg;
-    border-bottom: 1px solid @border;
+    border-bottom: none;
     flex-shrink: 0;
     min-width: 0;
 }
@@ -59,10 +59,10 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 2px 8px;
+    padding: 2px 9px;
     border-radius: @radius-pill;
-    background: @bg-2;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: none;
     font-size: 11.5px;
     color: @text-dim;
     font-family: @font-mono;
@@ -96,9 +96,9 @@
 .tabContent {
     flex: 1;
     overflow: auto;
-    padding: 18px 20px;
+    padding: 14px 20px 20px;
     min-height: 0;
-    background: @sub-bg;
+    background: @stage-bg;
 }
 
 /* 概览面板卡片 */
@@ -110,19 +110,18 @@
 }
 
 .statCard {
-    background: @bg-1-solid;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: none;
     border-radius: @radius-lg;
     padding: 16px 18px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    box-shadow: @shadow-sm;
-    transition: border-color @transition-fast ease, box-shadow @transition-fast ease;
+    box-shadow: none;
+    transition: background @transition-fast ease;
 
     &:hover {
-        border-color: @border-strong;
-        box-shadow: @shadow-pop;
+        background: @tonal-bg-hover;
     }
 }
 

@@ -26,10 +26,10 @@
     min-width: 320px;
     height: 100%;
     background: @stage-bg;
-    border-left: 1px solid @border;
+    border-left: 1px solid @split-line;
     display: flex;
     flex-direction: column;
-    box-shadow: -4px 0 16px rgba(0, 0, 0, 0.12);
+    box-shadow: @shadow-modal;
     transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.28s ease;
     will-change: transform;
 
@@ -59,11 +59,10 @@
     align-items: center;
     justify-content: center;
     gap: 4px;
-    background: @bg-elev-solid;
-    border: 1px solid @border;
-    border-right: none;
+    background: @bg-1-solid;
+    border: none;
     border-radius: @radius-md 0 0 @radius-md;
-    box-shadow: -2px 0 8px rgba(0, 0, 0, 0.08);
+    box-shadow: @shadow-pop;
     cursor: pointer;
     color: @text-dim;
     z-index: 60;
@@ -85,7 +84,7 @@
     align-items: center;
     justify-content: space-between;
     background: @stage-bg;
-    border-bottom: 1px solid @border;
+    border-bottom: none;
     padding: 0;
     height: 36px;
     flex: none;
@@ -130,5 +129,5 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    background: @bg-1-solid;
+    background: @stage-bg;
 }

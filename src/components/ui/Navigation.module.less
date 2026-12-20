@@ -6,8 +6,8 @@
     align-items: center;
     padding: 3px;
     border-radius: @radius;
-    background: @bg-2-solid;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: none;
     gap: 2px;
 
     &.block {
@@ -61,7 +61,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    border-bottom: 1px solid @border;
+    border-bottom: 1px solid @split-line;
     gap: 8px;
 }
 
@@ -108,10 +108,10 @@
 .collapse {
     display: flex;
     flex-direction: column;
-    border: 1px solid @border;
+    border: none;
     border-radius: @radius-md;
     overflow: hidden;
-    background: @bg-1-solid;
+    background: @tonal-bg;
 
     &.borderless {
         border: none;
@@ -120,7 +120,7 @@
 }
 
 .collapseItem + .collapseItem {
-    border-top: 1px solid @border;
+    border-top: 1px solid @split-line;
 }
 
 .collapseHeader {
@@ -130,22 +130,18 @@
     width: 100%;
     padding: 9px 12px;
     border: none;
-    background: @bg-2;
+    background: transparent;
     color: @text;
     font-family: inherit;
     font-size: @font-size;
     font-weight: 500;
     text-align: left;
     cursor: pointer;
-
-    .borderless & {
-        background: transparent;
-    }
 }
 
 .collapseBody {
     padding: 10px 12px;
-    border-top: 1px solid @border;
+    border-top: 1px solid @split-line;
 }
 
 /* ---- Pagination ---- */
@@ -172,9 +168,9 @@
     min-width: 26px;
     height: 26px;
     padding: 0 6px;
-    border: 1px solid @border;
+    border: 1px solid transparent;
     border-radius: @radius-sm;
-    background: @bg-1-solid;
+    background: @tonal-bg;
     color: @text;
     font-family: inherit;
     font-size: 12px;
@@ -182,8 +178,8 @@
     transition: background @transition-fast ease, border-color @transition-fast ease, color @transition-fast ease;
 
     &:hover:not(:disabled) {
-        border-color: @border-strong;
-        background: @bg-2;
+        border-color: transparent;
+        background: @tonal-bg-hover;
     }
 
     &.active {

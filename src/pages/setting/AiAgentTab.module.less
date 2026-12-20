@@ -20,20 +20,21 @@
 }
 
 .globalToggleCard {
-    background: @bg-1-solid;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: 1px solid transparent;
     border-radius: @radius-lg;
     padding: 14px 16px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    box-shadow: @shadow-sm;
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    box-shadow: none;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 
     &.globalToggleCardActive {
-        border-color: color-mix(in srgb, @accent 60%, @border);
-        box-shadow: @focus-ring;
+        background: color-mix(in srgb, @accent 6%, @stage-bg);
+        border-color: color-mix(in srgb, @accent 42%, transparent);
+        box-shadow: none;
     }
 
     .toggleLeft {
@@ -76,8 +77,8 @@
 }
 
 .modelCard {
-    background: @bg-1-solid;
-    border: 1px solid @border;
+    background: color-mix(in srgb, @stage-bg 72%, transparent);
+    border: 1px solid transparent;
     border-radius: @radius-md;
     padding: 10px 14px;
     display: flex;
@@ -88,13 +89,13 @@
     cursor: pointer;
 
     &:hover {
-        border-color: @border-strong;
-        background: @sub-bg;
+        border-color: transparent;
+        background: @stage-bg;
     }
 
     &.modelCardActive {
         border-color: @accent;
-        background: @accent-soft;
+        background: @stage-bg;
         box-shadow: @focus-ring;
     }
 

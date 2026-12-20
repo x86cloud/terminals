@@ -13,8 +13,8 @@
     justify-content: center;
     gap: 6px;
     padding: 5px 12px;
-    background: @bg-1-solid;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: 1px solid transparent;
     border-radius: @radius;
     color: @text;
     line-height: 1.4;
@@ -27,8 +27,8 @@
     }
 
     &:hover {
-        border-color: @border-strong;
-        background: @bg-2;
+        border-color: transparent;
+        background: @tonal-bg-hover;
         color: @text;
     }
 
@@ -85,9 +85,11 @@
 /* 分段控制器 */
 .segmented {
     display: inline-flex;
-    background: @bg-1;
-    border: 1px solid @border;
-    border-radius: @radius-md;
+    padding: 3px;
+    gap: 2px;
+    background: @tonal-bg;
+    border: none;
+    border-radius: @radius;
     overflow: hidden;
     width: fit-content;
 
@@ -96,17 +98,20 @@
         align-items: center;
         justify-content: center;
         gap: 6px;
-        padding: 6px 16px;
+        padding: 5px 14px;
         background: transparent;
         border: none;
+        border-radius: @radius-sm;
         color: @text-dim;
         cursor: pointer;
         white-space: nowrap;
         flex-shrink: 0;
 
         &.active {
-            background: @accent-dim;
-            color: #fff;
+            background: @bg-1-solid;
+            color: @text;
+            font-weight: 600;
+            box-shadow: @shadow-sm;
         }
     }
 
@@ -154,9 +159,9 @@
 
     select {
         width: 100%;
-        background: @bg-1;
-        border: 1px solid @border;
-        border-radius: @radius-md;
+        background: @tonal-bg;
+        border: 1px solid transparent;
+        border-radius: @radius;
         color: @text;
         padding: 6px 8px;
         font-size: 13px;
@@ -165,11 +170,11 @@
 
     textarea {
         width: 100%;
-        background: @bg-1;
-        border: 1px solid @border;
-        border-radius: @radius-md;
+        background: @tonal-bg;
+        border: 1px solid transparent;
+        border-radius: @radius;
         color: @text;
-        padding: 6px 8px;
+        padding: 6px 10px;
         font-family: inherit;
         font-size: 13px;
         resize: vertical;
@@ -316,7 +321,7 @@
 
 .modal {
     background: @bg-1-solid;
-    border: 1px solid @border;
+    border: none;
     border-radius: @radius-lg;
     box-shadow: @shadow-modal;
     overflow: hidden;
@@ -398,7 +403,7 @@
     min-width: 156px;
     padding: 5px;
     background: @bg-1-solid;
-    border: 1px solid @border;
+    border: none;
     border-radius: @radius-md;
     box-shadow: @shadow-menu;
     user-select: none;

@@ -7,17 +7,19 @@
     width: 100%;
     height: @control-h-md;
     padding: 0 10px;
-    background: @bg-1-solid;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: 1px solid transparent;
     border-radius: @radius;
     color: @text;
     transition: border-color @transition-fast ease, box-shadow @transition-fast ease, background @transition-fast ease;
 
     &:hover:not(.disabled):not(:focus-within) {
-        border-color: @border-strong;
+        border-color: transparent;
+        background: @tonal-bg-hover;
     }
 
     &:focus-within:not(.disabled) {
+        background: @bg-1-solid;
         border-color: @accent;
         box-shadow: @focus-ring;
     }
@@ -100,8 +102,8 @@
 .textarea {
     width: 100%;
     padding: 7px 10px;
-    background: @bg-1-solid;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: 1px solid transparent;
     border-radius: @radius;
     color: @text;
     font-family: inherit;
@@ -109,17 +111,19 @@
     line-height: 1.5;
     resize: vertical;
     outline: none;
-    transition: border-color @transition-fast ease, box-shadow @transition-fast ease;
+    transition: border-color @transition-fast ease, box-shadow @transition-fast ease, background @transition-fast ease;
 
     &::placeholder {
         color: @text-faint;
     }
 
     &:hover:not(:disabled):not(:focus) {
-        border-color: @border-strong;
+        border-color: transparent;
+        background: @tonal-bg-hover;
     }
 
     &:focus:not(:disabled) {
+        background: @bg-1-solid;
         border-color: @accent;
         box-shadow: @focus-ring;
     }

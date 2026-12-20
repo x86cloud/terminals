@@ -83,25 +83,26 @@
 }
 
 .card {
-    background: @bg-1-solid;
-    border: 1px solid @border;
-    border-radius: @radius-md;
+    background: @tonal-bg;
+    border: none;
+    border-radius: @radius-lg;
     overflow: hidden;
-    box-shadow: @shadow-sm;
+    box-shadow: none;
 }
 
 .cardHeader {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 11px 16px;
-    border-bottom: 1px solid color-mix(in srgb, @border 75%, transparent);
+    padding: 14px 18px 6px;
+    border-bottom: none;
     font-weight: 600;
     font-size: 13px;
+    color: @text;
 }
 
 .cardBody {
-    padding: 16px;
+    padding: 14px 18px 18px;
 }
 
 .empty {

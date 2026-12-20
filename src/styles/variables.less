@@ -1,37 +1,41 @@
 // ============================================================
 // 设计变量（Design Tokens）
-// 统一管理主题色、间距、字体、圆角、层级与自适应阴影规范
+// 严格双底色 + 无边框微色块（Tonal Fill）设计规范
 // ============================================================
 
 // ---- 主题色 ----
-@bg: var(--bg, linear-gradient(155deg, #f4f6fa 0%, #edf0f5 52%, #e6eaf1 100%));
+@bg: var(--bg, #f1f3f7);                         // 底色 ①：外壳统一纯色
 @bj: var(--bj, @bg);
-@bg-solid: var(--bg-solid, #edf0f5);
-@bg-1: var(--bg-1, #ffffff);
+@bg-solid: var(--bg-solid, #f1f3f7);
+@bg-1: var(--bg-1, #ffffff);                     // 弹窗 / 浮层纯色
 @bg-1-solid: var(--bg-1-solid, #ffffff);
-@bg-2: var(--bg-2, #eef1f6);
-@bg-2-solid: var(--bg-2-solid, #eef1f6);
-@bg-3: var(--bg-3, #e1e5ee);
-@sub-bg: var(--sub-bg, #f8f9fc);                 // 次级子侧栏 / 面板副区背景
-@table-head-bg: var(--table-head-bg, #f6f8fb);   // 吸顶表头纯色背景
-@border: var(--border, #e3e6ec);                 // 发丝主边框色
-@border-strong: var(--border-strong, #cfd5df);   // 悬停/强调边框色
-@text: var(--text, #18202c);                     // 主文字
-@text-dim: var(--text-dim, #5d6778);             // 次要文字
-@text-faint: var(--text-faint, #919bab);         // 极淡文字（行号、占位）
-@accent: var(--accent, #3370ff);                 // 主题强调色
-@accent-dim: var(--accent-dim, #2458d6);         // 强调色（按下 / 选中）
+@bg-2: var(--bg-2, rgba(15, 23, 42, 0.042));     // 次级微底纹
+@bg-2-solid: var(--bg-2-solid, #f4f6f9);
+@bg-3: var(--bg-3, rgba(15, 23, 42, 0.075));
+@sub-bg: var(--sub-bg, #ffffff);                 // 与工作区统一纯色
+@table-head-bg: var(--table-head-bg, #f5f7fa);   // 吸顶表头纯色背景
+@tonal-bg: var(--tonal-bg, rgba(15, 23, 42, 0.042));         // 无框控件 / 卡片 / 表头微填充
+@tonal-bg-hover: var(--tonal-bg-hover, rgba(15, 23, 42, 0.072));
+@split-line: var(--split-line, rgba(15, 23, 42, 0.055));     // 极淡呼吸细线（5.5%）
+@shell-shadow: var(--shell-shadow, 0 2px 16px rgba(15, 23, 42, 0.045));
+@border: var(--border, rgba(15, 23, 42, 0.065));
+@border-strong: var(--border-strong, rgba(15, 23, 42, 0.13));
+@text: var(--text, #18202c);
+@text-dim: var(--text-dim, #5d6778);
+@text-faint: var(--text-faint, #919bab);
+@accent: var(--accent, #3370ff);
+@accent-dim: var(--accent-dim, #2458d6);
 @accent-dim-2: var(--accent-dim-2, rgba(51, 112, 255, 0.13));
 @accent-soft: var(--accent-soft, rgba(51, 112, 255, 0.10));
-@danger: var(--danger, #dc3f3a);                 // 危险 / 错误
-@ok: var(--ok, #1ea850);                         // 成功
-@warn: var(--warn, #d48216);                     // 警告
-@bg-elev: var(--bg-elev, #f2f4f8);               // 抬升背景（输入框 / 列表项）
-@bg-elev-solid: var(--bg-elev-solid, #f2f4f8);   // 抬升纯色实体背景
-@btn-bg: var(--btn-bg, #ffffff);                 // 次级按钮底色（亮白 / 暗抬升）
-@btn-bg-hover: var(--btn-bg-hover, #f3f5f9);     // 次级按钮悬停底色
-@stage-bg: var(--stage-bg, #ffffff);             // 主工作区统一纯色
-@term-bg: var(--term-bg, #ffffff);               // 终端纯色背景
+@danger: var(--danger, #dc3f3a);
+@ok: var(--ok, #1ea850);
+@warn: var(--warn, #d48216);
+@bg-elev: var(--bg-elev, rgba(15, 23, 42, 0.042));
+@bg-elev-solid: var(--bg-elev-solid, #f4f6f9);
+@btn-bg: var(--btn-bg, rgba(15, 23, 42, 0.045));
+@btn-bg-hover: var(--btn-bg-hover, rgba(15, 23, 42, 0.08));
+@stage-bg: var(--stage-bg, #ffffff);             // 底色 ②：工作区一贯到底统一纯色
+@term-bg: var(--term-bg, #ffffff);
 
 // ---- 透明度辅助色 ----
 @danger-bg: var(--danger-bg, rgba(220, 63, 58, 0.10));
@@ -79,15 +83,15 @@
 @z-toast: 1400;
 
 // ---- 遮罩与控件尺寸 ----
-@backdrop-bg: var(--backdrop-bg, rgba(15, 23, 42, 0.36));
+@backdrop-bg: var(--backdrop-bg, rgba(15, 23, 42, 0.34));
 @control-h-sm: 26px;
 @control-h-md: 32px;
 @control-h-lg: 38px;
 @focus-ring: 0 0 0 2px color-mix(in srgb, @accent 22%, transparent);
 
 // ---- 亮/暗自适应阴影 ----
-@shadow-sm: var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.05));
-@shadow-modal: var(--shadow-modal, 0 24px 56px -12px rgba(15, 23, 42, 0.18));
+@shadow-sm: var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.04));
+@shadow-modal: var(--shadow-modal, 0 24px 60px -12px rgba(15, 23, 42, 0.18));
 @shadow-menu: var(--shadow-menu, 0 12px 32px -6px rgba(15, 23, 42, 0.13));
 @shadow-toast: var(--shadow-toast, 0 10px 28px -4px rgba(15, 23, 42, 0.14));
 @shadow-pop: var(--shadow-pop, 0 12px 32px -6px rgba(15, 23, 42, 0.13));

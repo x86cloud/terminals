@@ -19,17 +19,17 @@
     flex-wrap: wrap;
     row-gap: 8px;
     column-gap: 10px;
-    padding: 8px 12px;
-    border-bottom: 1px solid @border;
+    padding: 10px 12px 6px;
+    border-bottom: none;
     flex: none;
 
     .filterTabs {
         display: flex;
         align-items: center;
-        background: @bg-2;
-        border: 1px solid @border;
-        border-radius: @radius-md;
-        padding: 2px;
+        background: @tonal-bg;
+        border: none;
+        border-radius: @radius;
+        padding: 3px;
         gap: 2px;
         flex-shrink: 0;
         overflow-x: auto;
@@ -44,8 +44,8 @@
             background: transparent;
             color: @text-dim;
             font-size: 12px;
-            padding: 4px 8px;
-            border-radius: 4px;
+            padding: 4px 9px;
+            border-radius: @radius-sm;
             cursor: pointer;
             white-space: nowrap;
             display: inline-flex;
@@ -60,10 +60,10 @@
             }
 
             &.active {
-                background: @bg-1;
-                color: @accent;
+                background: @bg-1-solid;
+                color: @text;
                 font-weight: 600;
-                box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+                box-shadow: @shadow-sm;
             }
 
             .countBadge {
@@ -87,17 +87,17 @@
         flex: 1 1 130px;
         min-width: 110px;
         max-width: 240px;
-        background: @bg-2;
-        border: 1px solid @border;
-        border-radius: @radius-md;
+        background: @tonal-bg;
+        border: 1px solid transparent;
+        border-radius: @radius;
         padding: 4px 8px;
         color: @text-dim;
         transition: all 0.15s ease;
 
         &:focus-within {
             border-color: @accent;
-            background: @bg-1;
-            box-shadow: 0 0 0 2px @accent-dim-2;
+            background: @bg-1-solid;
+            box-shadow: @focus-ring;
         }
 
         svg {
@@ -164,10 +164,10 @@
 .logContainer {
     max-height: 480px;
     overflow: auto;
-    background: #1e1e1e;
-    color: #d4d4d4;
+    background: @tonal-bg;
+    color: @text;
     padding: 12px;
-    border-radius: 6px;
+    border-radius: @radius;
     font-family: @font-mono;
     font-size: 12px;
     line-height: 1.5;

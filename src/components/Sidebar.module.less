@@ -77,23 +77,21 @@
     width: 30px;
     height: 30px;
     padding: 0;
-    background: color-mix(in srgb, @bg-1-solid 72%, transparent);
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: none;
     border-radius: @radius;
     color: @text-dim;
     flex: none;
     cursor: pointer;
-    transition: background @transition-fast ease, border-color @transition-fast ease, color @transition-fast ease, box-shadow @transition-fast ease;
+    transition: background @transition-fast ease, color @transition-fast ease;
 
     &:hover {
-        background: @bg-1-solid;
-        border-color: @border-strong;
+        background: @tonal-bg-hover;
         color: @text;
-        box-shadow: @shadow-sm;
     }
 
     &:active {
-        background: @bg-2;
+        background: @bg-3;
     }
 }
 
@@ -106,11 +104,15 @@
     height: 30px;
     box-sizing: border-box;
     padding: 0 9px;
-    background: color-mix(in srgb, @bg-1-solid 72%, transparent);
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: 1px solid transparent;
     border-radius: @radius;
     color: @text-dim;
     transition: border-color @transition-fast ease, box-shadow @transition-fast ease, background @transition-fast ease;
+
+    &:hover:not(:focus-within) {
+        background: @tonal-bg-hover;
+    }
 
     &:focus-within {
         border-color: @accent;
@@ -189,11 +191,10 @@
     margin-bottom: 3px;
     padding: 2px;
     border-radius: @radius-md;
-    border: 1px solid transparent;
+    border: none;
     box-sizing: border-box;
     transition:
         background 0.22s cubic-bezier(0.16, 1, 0.3, 1),
-        border-color 0.22s ease,
         margin 0.22s cubic-bezier(0.16, 1, 0.3, 1),
         outline 0.15s ease;
 
@@ -201,8 +202,7 @@
         margin-top: 2px;
         margin-bottom: 7px;
         padding: 3px;
-        background: color-mix(in srgb, @bg-1-solid 52%, transparent);
-        border-color: color-mix(in srgb, @border 68%, transparent);
+        background: color-mix(in srgb, @stage-bg 58%, transparent);
     }
 
     &.dropActive {
@@ -217,8 +217,7 @@
 }
 
 :global([data-theme='dark']) .groupBlock.open {
-    background: rgba(255, 255, 255, 0.026);
-    border-color: rgba(255, 255, 255, 0.055);
+    background: rgba(255, 255, 255, 0.028);
 }
 
 .ungroupedSection {
@@ -491,7 +490,7 @@
     flex-direction: column;
     gap: 2px;
     background: @bg-1-solid;
-    border: 1px solid @border;
+    border: none;
     border-radius: @radius-md;
     box-shadow: @shadow-pop;
 }
@@ -524,16 +523,14 @@
     gap: @space-md;
     padding: 6px 10px;
     border-radius: @radius;
-    border: 1px solid transparent;
+    border: none;
     cursor: pointer;
     user-select: none;
-    transition: background @transition-fast ease, border-color @transition-fast ease, box-shadow @transition-fast ease;
+    transition: background @transition-fast ease;
     position: relative;
 
     &:hover {
-        background: color-mix(in srgb, @bg-1-solid 82%, transparent);
-        border-color: color-mix(in srgb, @border 80%, transparent);
-        box-shadow: @shadow-sm;
+        background: color-mix(in srgb, @stage-bg 86%, transparent);
 
         .serverName {
             color: @text;
@@ -557,9 +554,7 @@
 }
 
 :global([data-theme='dark']) .serverItem:hover {
-    background: rgba(255, 255, 255, 0.055);
-    border-color: rgba(255, 255, 255, 0.08);
-    box-shadow: none;
+    background: rgba(255, 255, 255, 0.06);
 }
 
 .serverIcon {
@@ -668,7 +663,7 @@
     flex-direction: column;
     gap: 3px;
     padding: 8px 10px 10px;
-    border-top: 1px solid color-mix(in srgb, @border 80%, transparent);
+    border-top: none;
     background: transparent;
 }
 

@@ -28,7 +28,7 @@
     display: flex;
     flex-direction: column;
     background: @bg-1-solid;
-    border: 1px solid @border;
+    border: none;
     border-radius: @radius-lg;
     box-shadow: @shadow-modal;
     color: @text;
@@ -41,8 +41,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 13px 18px;
-    border-bottom: 1px solid color-mix(in srgb, @border 72%, transparent);
+    padding: 16px 20px 8px;
+    border-bottom: none;
     flex: none;
 }
 
@@ -84,7 +84,7 @@
 .body {
     flex: 1;
     min-height: 0;
-    padding: 16px 18px;
+    padding: 12px 20px 16px;
     overflow-y: auto;
 }
 
@@ -93,9 +93,9 @@
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
-    padding: 12px 18px;
-    border-top: 1px solid color-mix(in srgb, @border 72%, transparent);
-    background: color-mix(in srgb, @sub-bg 72%, @bg-1-solid);
+    padding: 10px 20px 16px;
+    border-top: none;
+    background: transparent;
     flex: none;
 }
 

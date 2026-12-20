@@ -13,8 +13,8 @@
     width: 280px;
     min-width: 220px;
     max-width: 480px;
-    border-right: 1px solid @border;
-    background: @sub-bg;
+    border-right: 1px solid @split-line;
+    background: @stage-bg;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -27,8 +27,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    border-bottom: 1px solid @border;
-    background: @sub-bg;
+    border-bottom: none;
+    background: @stage-bg;
     flex-shrink: 0;
     box-sizing: border-box;
 }
@@ -68,17 +68,17 @@
 }
 
 .tabBar {
-    height: 38px;
-    min-height: 38px;
+    height: 40px;
+    min-height: 40px;
     background: @stage-bg;
-    border-bottom: 1px solid @border;
+    border-bottom: none;
     display: flex;
-    align-items: stretch;
-    padding: 0;
+    align-items: center;
+    padding: 0 10px;
     overflow-x: auto;
     overflow-y: hidden;
     flex-shrink: 0;
-    gap: 0;
+    gap: 4px;
     box-sizing: border-box;
 
     &::-webkit-scrollbar {

@@ -11,10 +11,10 @@
 .sqliteSide {
     width: 240px;
     min-width: 200px;
-    border-right: 1px solid @border;
+    border-right: 1px solid @split-line;
     display: flex;
     flex-direction: column;
-    background: @sub-bg;
+    background: @stage-bg;
 }
 
 .sqliteHead {
@@ -23,7 +23,7 @@
     gap: 6px;
     height: 38px;
     padding: 0 10px;
-    border-bottom: 1px solid @border;
+    border-bottom: none;
     color: @text-dim;
     box-sizing: border-box;
 }
@@ -162,7 +162,7 @@
     align-items: center;
     gap: 8px;
     padding: 8px 12px;
-    border-bottom: 1px solid @border;
+    border-bottom: none;
 }
 
 .sqliteConnTitle {
@@ -203,7 +203,7 @@
     gap: 8px;
     flex-shrink: 0;
     padding-top: 8px;
-    border-top: 1px solid @border;
+    border-top: none;
 }
 
 .pageInfo {
@@ -217,8 +217,8 @@
 
 .tabBarWrap {
     flex-shrink: 0;
-    background: @bg-2;
-    border-bottom: 1px solid @border;
+    background: @stage-bg;
+    border-bottom: none;
 }
 
 .tabContent {

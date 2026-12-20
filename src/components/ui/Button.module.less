@@ -8,8 +8,8 @@
     height: @control-h-md;
     padding: 0 12px;
     border-radius: @radius;
-    border: 1px solid @border;
-    background: @btn-bg;
+    border: 1px solid transparent;
+    background: @tonal-bg;
     color: @text;
     font-family: @font-family;
     font-size: @font-size;
@@ -19,13 +19,13 @@
     flex-shrink: 0;
     cursor: pointer;
     user-select: none;
-    box-shadow: @shadow-sm;
+    box-shadow: none;
     transition: background @transition-fast ease, border-color @transition-fast ease, color @transition-fast ease, box-shadow @transition-fast ease, opacity @transition-fast ease, transform @transition-fast ease;
 
     &:hover:not(:disabled) {
-        border-color: @border-strong;
+        border-color: transparent;
         color: @text;
-        background: @btn-bg-hover;
+        background: @tonal-bg-hover;
     }
 
     &:active:not(:disabled) {
@@ -90,13 +90,13 @@
 }
 
 .secondary {
-    background: @btn-bg;
-    border-color: @border;
+    background: @tonal-bg;
+    border-color: transparent;
     color: @text;
 
     &:hover:not(:disabled) {
-        background: @btn-bg-hover;
-        border-color: @border-strong;
+        background: @tonal-bg-hover;
+        border-color: transparent;
         color: @text;
     }
 }

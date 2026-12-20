@@ -14,8 +14,8 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 6px 12px;
-    border-bottom: 1px solid color-mix(in srgb, @border 50%, transparent);
+    padding: 8px 14px 6px;
+    border-bottom: none;
     background: @stage-bg;
     flex-wrap: wrap;
     min-height: 42px;
@@ -33,10 +33,10 @@
 .dbTag {
     font-size: 11px;
     color: @text-dim;
-    background: @bg-elev;
+    background: @tonal-bg;
     padding: 1px 6px;
     border-radius: @radius-sm;
-    border: 1px solid color-mix(in srgb, @border 60%, transparent);
+    border: none;
     font-family: @font-mono;
 }
 
@@ -70,8 +70,10 @@
 
 .filterBuilder {
     padding: 10px 14px;
-    background: @bg-2;
-    border-bottom: 1px solid @border;
+    margin: 0 12px 6px;
+    border-radius: @radius-md;
+    background: @tonal-bg;
+    border-bottom: none;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -156,17 +158,17 @@
 }
 
 .jsonCard {
-    background: @bg-2;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: none;
     border-radius: @radius-md;
     padding: 10px 12px;
     display: flex;
     flex-direction: column;
     gap: 6px;
-    transition: border-color 0.15s ease;
+    transition: background 0.15s ease;
 
     &:hover {
-        border-color: @accent;
+        background: @tonal-bg-hover;
     }
 }
 
@@ -176,7 +178,7 @@
     justify-content: space-between;
     font-size: 12px;
     color: @text-dim;
-    border-bottom: 1px solid color-mix(in srgb, @border 40%, transparent);
+    border-bottom: 1px solid @split-line;
     padding-bottom: 6px;
 }
 
@@ -195,7 +197,7 @@
 .paginationFooter {
     height: 38px;
     padding: 0 12px;
-    border-top: 1px solid @border;
+    border-top: none;
     background: @stage-bg;
     display: flex;
     align-items: center;

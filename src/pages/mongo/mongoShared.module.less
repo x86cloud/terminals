@@ -46,20 +46,19 @@
     }
 
     th {
-        background: @bg-1;
+        background: @table-head-bg;
         position: sticky;
         top: 0;
         z-index: 3;
         color: @text-dim;
-        .sticky-divider();
     }
 
     tbody tr:nth-child(even) {
-        background: @bg-1;
+        background: @stage-bg;
     }
 
     tbody tr:hover {
-        background: @bg-2;
+        background: @tonal-bg;
     }
 
     tbody tr.selected {
@@ -72,8 +71,8 @@
     font-size: 12px;
     white-space: pre-wrap;
     word-break: break-all;
-    background: @bg-1;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: none;
     border-radius: @radius-md;
     padding: 8px 10px;
     color: @text;
@@ -86,7 +85,7 @@
     align-items: center;
     gap: 8px;
     padding: 8px 12px;
-    border-bottom: 1px solid @border;
+    border-bottom: none;
     flex-wrap: wrap;
 }
 
@@ -100,7 +99,7 @@
 .builderGrid {
     margin-bottom: 12px;
     padding: 8px 12px;
-    background: @bg-1;
+    background: @tonal-bg;
     border-radius: @radius-md;
 }
 

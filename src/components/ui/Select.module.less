@@ -9,22 +9,23 @@
     min-width: 72px;
     min-height: @control-h-md;
     padding: 2px 9px;
-    background: @bg-1-solid;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: 1px solid transparent;
     border-radius: @radius;
     color: @text;
     font-size: @font-size;
     cursor: pointer;
     user-select: none;
-    box-shadow: @shadow-sm;
+    box-shadow: none;
     transition: border-color @transition-fast ease, box-shadow @transition-fast ease, background @transition-fast ease;
 
     &:hover:not(.disabled):not(.open) {
-        border-color: @border-strong;
-        background: color-mix(in srgb, @bg-2 45%, @bg-1-solid);
+        border-color: transparent;
+        background: @tonal-bg-hover;
     }
 
     &.open {
+        background: @bg-1-solid;
         border-color: @accent;
         box-shadow: @focus-ring;
     }
@@ -130,7 +131,7 @@
     position: fixed;
     z-index: @z-popover;
     background: @bg-1-solid;
-    border: 1px solid @border;
+    border: none;
     border-radius: @radius-md;
     box-shadow: @shadow-pop;
     padding: 5px;
@@ -142,7 +143,7 @@
 
 .searchBox {
     padding: 4px;
-    border-bottom: 1px solid @border;
+    border-bottom: 1px solid @split-line;
     margin-bottom: 4px;
 }
 

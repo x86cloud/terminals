@@ -37,15 +37,15 @@
     width: 100%;
     padding: 8px 11px;
     border-radius: @radius;
-    border: 1px solid @border;
-    background: color-mix(in srgb, @bg-1-solid 82%, transparent);
+    border: none;
+    background: @tonal-bg;
     color: @text;
     font-family: inherit;
     font-size: 13px;
     font-weight: 500;
     cursor: pointer;
-    box-shadow: @shadow-sm;
-    transition: background @transition-fast ease, border-color @transition-fast ease, color @transition-fast ease;
+    box-shadow: none;
+    transition: background @transition-fast ease, color @transition-fast ease;
     margin-bottom: 4px;
 
     svg {
@@ -55,8 +55,7 @@
     }
 
     &:hover {
-        background: @bg-1-solid;
-        border-color: @border-strong;
+        background: @tonal-bg-hover;
 
         svg {
             color: @text;
@@ -65,7 +64,7 @@
     }
 
     &:active {
-        background: @bg-2;
+        background: @bg-3;
     }
 }
 
@@ -93,14 +92,14 @@
     gap: 9px;
     padding: 8px 11px;
     border-radius: @radius;
-    border: 1px solid transparent;
+    border: none;
     background: transparent;
     color: @text-dim;
     font-family: inherit;
     font-size: 13px;
     font-weight: 500;
     cursor: pointer;
-    transition: background @transition-fast ease, color @transition-fast ease, border-color @transition-fast ease, box-shadow @transition-fast ease;
+    transition: background @transition-fast ease, color @transition-fast ease, box-shadow @transition-fast ease;
     text-align: left;
     width: 100%;
 
@@ -111,7 +110,7 @@
     }
 
     &:hover {
-        background: color-mix(in srgb, @text 5.5%, transparent);
+        background: @tonal-bg;
         color: @text;
 
         svg {
@@ -120,8 +119,7 @@
     }
 
     &.active {
-        background: @bg-1-solid;
-        border-color: @border;
+        background: @stage-bg;
         color: @text;
         font-weight: 600;
         box-shadow: @shadow-sm;
@@ -137,15 +135,12 @@
     flex: 1;
     min-width: 0;
     background: @stage-bg;
-    border-top: 1px solid @border;
-    border-left: 1px solid @border;
-    border-right: none;
-    border-bottom: none;
+    border: none;
     border-top-left-radius: @radius-lg;
     border-top-right-radius: 0;
     border-bottom-right-radius: 0;
     border-bottom-left-radius: 0;
-    box-shadow: -1px -1px 8px color-mix(in srgb, #000000 3%, transparent);
+    box-shadow: @shell-shadow;
     padding: 28px 36px 40px;
     overflow-y: auto;
     user-select: none;
