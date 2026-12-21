@@ -1403,3 +1403,173 @@
     .approvalActions { flex-wrap: wrap; }
 }
 
+/* ---- Composer & Message Images ---- */
+.composerBoxDragOver {
+    border-color: @accent !important;
+    box-shadow: 0 0 0 3px @accent-soft, 0 4px 20px rgba(0, 0, 0, .075) !important;
+}
+
+.composerImageSection {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.composerImageStrip {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 8px 8px 4px 2px;
+}
+
+.composerThumbWrap {
+    position: relative;
+    flex-shrink: 0;
+    width: 56px;
+    height: 56px;
+}
+
+.composerThumbBtn {
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 1px solid @border;
+    border-radius: @radius;
+    overflow: hidden;
+    background: @bg-elev;
+    cursor: zoom-in;
+    display: block;
+    transition: border-color @transition-fast, transform @transition-fast;
+
+    &:hover {
+        border-color: @accent;
+    }
+}
+
+.composerThumbImg {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.composerThumbRemove {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 1px solid @border;
+    background: @bg-1-solid;
+    color: @text;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    cursor: pointer;
+    opacity: 0;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, .18);
+    transition: opacity @transition-fast, background @transition-fast, color @transition-fast;
+
+    .composerThumbWrap:hover &,
+    .composerThumbWrap:focus-within &,
+    &:focus-visible {
+        opacity: 1;
+    }
+
+    &:hover {
+        background: @danger;
+        border-color: @danger;
+        color: #fff;
+    }
+}
+
+.composerMultimodalWarn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    border-radius: @radius-sm;
+    background: @warn-bg;
+    color: @warn-text;
+    font-size: 11.5px;
+    line-height: 1.4;
+    width: fit-content;
+    max-width: 100%;
+}
+
+.userBubbleImagesOnly {
+    padding: 8px;
+}
+
+.userImageGrid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+
+    &.single .userImageThumbBtn {
+        max-width: 240px;
+        max-height: 200px;
+        width: auto;
+        height: auto;
+    }
+
+    &.single .userImageThumb {
+        max-width: 240px;
+        max-height: 200px;
+        width: auto;
+        height: auto;
+        object-fit: contain;
+    }
+}
+
+.userImageThumbBtn {
+    width: 104px;
+    height: 104px;
+    padding: 0;
+    border: 1px solid color-mix(in srgb, @border 85%, transparent);
+    border-radius: @radius;
+    overflow: hidden;
+    background: @bg-1-solid;
+    cursor: zoom-in;
+    display: block;
+    transition: border-color @transition-fast, opacity @transition-fast;
+
+    &:hover {
+        border-color: @accent;
+        opacity: 0.94;
+    }
+}
+
+.userImageThumb {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.userTextBlock {
+    margin-top: 8px;
+}
+
+.lightboxWrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    max-height: 75vh;
+    overflow: auto;
+    padding: 4px;
+}
+
+.lightboxImg {
+    max-width: 100%;
+    max-height: 72vh;
+    object-fit: contain;
+    border-radius: @radius;
+    display: block;
+}
+

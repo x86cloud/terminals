@@ -165,15 +165,22 @@ export function useAgentStream(
     }, [handleSubagentEvent, flushPendingEvents, refreshConversations])
 
     const sendMessage = useCallback(
-        async (rawText: string, mentions: string[] = []) => {
+        async (rawText: string, mentions: string[] = [], images: string[] = []) => {
             const text = rawText.trim()
-            if (!text || streamingRef.current) return
+            const targetModelId = modelId || settings.activeModelId || ''
+            const activeModel = (settings.aiModels || []).find((m) => m.id === targetModelId) || (settings.aiModels || [])[0]
+            const multimodalEnabled = activeModel
+                ? !!activeModel.enableMultimodal
+                : !!settings.aiEnableMultimodal
+            const effectiveImages = multimodalEnabled ? images : []
+            if ((!text && effectiveImages.length === 0) || streamingRef.current) return
 
             const now = Date.now()
             const userTurn: ChatTurn = {
                 id: `user_${now}`,
                 role: 'user',
                 content: text,
+                images: effectiveImages.length > 0 ? effectiveImages : undefined,
                 items: [],
                 createdAt: now,
             }
@@ -202,6 +209,7 @@ export function useAgentStream(
                 const res = await API.agentChatSend({
                     conversationId: activeConvRef.current,
                     text,
+                    images: effectiveImages,
                     modelId: modelId || settings.activeModelId || undefined,
                     mode,
                     workspaceDir,
@@ -333,6 +341,7 @@ export function useAgentStream(
                     id: m.id,
                     role: m.role === 'user' ? 'user' : 'assistant',
                     content: m.content,
+                    images: m.images && m.images.length > 0 ? m.images : undefined,
                     items,
                     streaming: false,
                     createdAt: m.createdAt,
@@ -390,7 +399,8 @@ export function useAgentStream(
             for (let i = idx - 1; i >= 0; i--) {
                 if (turns[i].role === 'user') {
                     const text = turns[i].content
-                    void sendMessage(text, extractMentions(text))
+                    const imgs = turns[i].images ?? []
+                    void sendMessage(text, extractMentions(text), imgs)
                     return
                 }
             }

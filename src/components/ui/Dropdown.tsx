@@ -25,12 +25,14 @@ export interface DropdownProps {
 
 function DropdownMenuPortal({
     triggerRef,
+    anchorPoint,
     items,
     placement,
     onSelect,
     onClose,
 }: {
     triggerRef: React.RefObject<HTMLSpanElement | null>
+    anchorPoint?: { x: number; y: number } | null
     items: DropdownItem[]
     placement: FloatingPlacement
     onSelect?: (key: string) => void
@@ -40,15 +42,19 @@ function DropdownMenuPortal({
     const [coords, setCoords] = useState({ top: -9999, left: -9999 })
 
     useLayoutEffect(() => {
-        if (!triggerRef.current || !menuRef.current) return
+        if (!menuRef.current) return
+        const anchorRect = anchorPoint
+            ? new DOMRect(anchorPoint.x, anchorPoint.y, 0, 0)
+            : triggerRef.current?.getBoundingClientRect()
+        if (!anchorRect) return
         const pos = computeFloatingPosition(
-            triggerRef.current.getBoundingClientRect(),
+            anchorRect,
             menuRef.current.getBoundingClientRect(),
             placement,
-            4,
+            anchorPoint ? 2 : 4,
         )
         setCoords({ top: pos.top, left: pos.left })
-    }, [triggerRef, placement, items])
+    }, [triggerRef, anchorPoint, placement, items])
 
     useEffect(() => {
         const onDocDown = (e: MouseEvent) => {
@@ -114,6 +120,7 @@ export function Dropdown({
     children,
 }: DropdownProps) {
     const [open, setOpen] = useState(false)
+    const [anchorPoint, setAnchorPoint] = useState<{ x: number; y: number } | null>(null)
     const triggerRef = useRef<HTMLSpanElement | null>(null)
 
     if (disabled) return <>{children}</>
@@ -127,6 +134,7 @@ export function Dropdown({
                     trigger === 'click'
                         ? (e) => {
                               e.stopPropagation()
+                              setAnchorPoint(null)
                               setOpen((v) => !v)
                           }
                         : undefined
@@ -136,6 +144,7 @@ export function Dropdown({
                         ? (e) => {
                               e.preventDefault()
                               e.stopPropagation()
+                              setAnchorPoint({ x: e.clientX, y: e.clientY })
                               setOpen(true)
                           }
                         : undefined
@@ -146,6 +155,7 @@ export function Dropdown({
             {open && (
                 <DropdownMenuPortal
                     triggerRef={triggerRef}
+                    anchorPoint={trigger === 'contextMenu' ? anchorPoint : null}
                     items={items}
                     placement={placement}
                     onSelect={onSelect}

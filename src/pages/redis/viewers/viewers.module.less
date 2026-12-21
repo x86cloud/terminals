@@ -6,6 +6,8 @@
     flex-direction: column;
     flex: 1;
     min-height: 0;
+    padding: 10px 14px 12px;
+    gap: 10px;
     background: @stage-bg;
     border: none;
     border-radius: 0;
@@ -13,28 +15,30 @@
 }
 
 .viewerToolbar {
+    flex-wrap: wrap;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    height: 36px;
-    min-height: 36px;
-    padding: 0 12px;
-    border-bottom: none;
-    background: @stage-bg;
+    min-height: 38px;
+    padding: 0 0 8px;
+    border-bottom: 1px solid @border;
     flex-shrink: 0;
     box-sizing: border-box;
 }
 
 .toolbarLeft {
+    flex-wrap: wrap;
     display: flex;
     align-items: center;
     gap: 8px;
-    flex: 1;
+    flex: 1 1 auto;
     min-width: 0;
 }
 
 .toolbarRight {
+    flex-wrap: wrap;
+    max-width: 100%;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -56,6 +60,8 @@
     min-height: 0;
     overflow: auto;
     background: @stage-bg;
+    border: 1px solid @border;
+    border-radius: @radius;
 }
 
 .cellValue {
@@ -82,24 +88,28 @@
 }
 
 .editorArea {
+    :global(.cm-content) { font-size: 13.5px; line-height: 1.6; }
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    padding: 8px 12px;
+    padding: 0;
     gap: 8px;
     background: @stage-bg;
 }
 
 .footerBar {
+    gap: 12px;
+    > span { .ellipsis(); }
     display: flex;
     align-items: center;
     justify-content: space-between;
-    height: 28px;
-    min-height: 28px;
-    padding: 0 12px;
-    border-top: none;
-    background: @stage-bg;
+    height: 30px;
+    min-height: 30px;
+    padding: 0 10px;
+    border: 1px solid @border;
+    border-radius: @radius-sm;
+    background: @tonal-bg;
     font-size: 11.5px;
     color: @text-dim;
     flex-shrink: 0;
@@ -119,10 +129,10 @@
 }
 
 .streamCard {
-    background: @stage-bg;
-    border: 1px solid color-mix(in srgb, @border 70%, transparent);
-    border-radius: @radius-sm;
-    padding: 8px 12px;
+    background: @tonal-bg;
+    border: 1px solid @border;
+    border-radius: @radius;
+    padding: 10px 12px;
     margin-bottom: 8px;
 }
 
@@ -175,4 +185,13 @@
     color: @text-dim;
     font-size: 13px;
     gap: 8px;
+}
+
+@container redis-view (max-width: 690px) {
+    .viewerContainer { padding: 8px 10px; gap: 7px; }
+    .viewerToolbar { gap: 6px; }
+    .toolbarLeft, .toolbarRight { gap: 4px; }
+    .toolbarRight { margin-left: auto; }
+    .toolbarRight .actionLabel { display: none; }
+    .toolbarRight button:has(.actionLabel) { padding-inline: 6px; }
 }

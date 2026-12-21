@@ -5,411 +5,416 @@
     position: absolute;
     inset: 0;
     display: flex;
-    width: 100%;
-    height: 100%;
+    overflow: hidden;
     background: @stage-bg;
     color: @text;
-    overflow: hidden;
     user-select: none;
+    container-type: inline-size;
+    font-variant-numeric: tabular-nums;
+
+    svg { flex: none; }
+    button:focus-visible { outline: 2px solid @accent; outline-offset: -2px; }
 }
 
-/* ==================== LEFT SIDEBAR ==================== */
-.mqttSide {
-    width: 270px;
-    min-width: 240px;
-    max-width: 360px;
-    border-right: 1px solid @split-line;
-    display: flex;
-    flex-direction: column;
-    background: @stage-bg;
-    flex-shrink: 0;
-    height: 100%;
-}
-
-.connCard {
-    min-height: 44px;
-    padding: 8px 12px;
-    box-sizing: border-box;
-    background: @stage-bg;
-    border-bottom: none;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 8px;
-}
-
-.connHeader {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-}
-
-.connTitle {
-    font-weight: 600;
-    font-size: 13px;
-    color: @text;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.connMeta {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 11.5px;
-    color: @text-dim;
-}
-
-.statusPill {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 11px;
-    font-weight: 500;
-    padding: 1px 7px;
-    border-radius: 10px;
-
-    &.connected {
-        background: @ok-bg;
-        color: @ok-text;
-    }
-
-    &.disconnected {
-        background: @danger-bg;
-        color: @danger-text;
-    }
-}
-
-.statusDot {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: currentColor;
-
-    &.pulsing {
-        box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.7);
-        animation: pulseDot 2s infinite;
-    }
-}
-
-@keyframes pulseDot {
-    0% {
-        box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.7);
-    }
-    70% {
-        box-shadow: 0 0 0 6px rgba(34, 197, 94, 0);
-    }
-    100% {
-        box-shadow: 0 0 0 0 rgba(34, 197, 94, 0);
-    }
-}
-
-.subSection {
-    flex: 1;
+.mqttSide, .mqttMain {
     display: flex;
     flex-direction: column;
     min-height: 0;
+    min-width: 0;
 }
 
-.subSectionHeader {
+.mqttSide {
+    width: clamp(240px, 23%, 320px);
+    flex: none;
+    border-right: 1px solid @border-strong;
+}
+
+.mqttMain {
+    flex: 1;
+    container: stream / inline-size;
+}
+
+.connHeader, .subHeader, .streamToolbar, .publishBar, .controls, .editorControls,
+.filterBar, .errorBar, .msgHead, .messageActions, .subActions {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 8px 12px;
-    border-bottom: none;
-    background: @stage-bg;
-    font-size: 12.5px;
-    font-weight: 600;
+    gap: 8px;
+    flex: none;
 }
 
-.subAddInline {
-    padding: 8px 10px;
-    background: @stage-bg;
-    border-bottom: none;
+.connHeader {
+    min-height: 56px;
+    padding: 8px 13px;
+    border-bottom: 1px solid @border;
+}
+
+.brokerIcon, .emptyStream > span {
+    display: grid;
+    flex: none;
+    place-items: center;
+    color: @accent;
+    background: @accent-soft;
+    border-radius: 10px;
+    width: 34px;
+    height: 34px;
+}
+
+.broker {
+    flex: 1;
+    min-width: 0;
+    strong { display: block; .ellipsis(); font-size: 14px; }
+}
+
+.status {
     display: flex;
-    flex-direction: column;
+    align-items: center;
+    margin-top: 2px;
     gap: 6px;
+    font-size: 11.5px;
+    color: @danger-text;
+    &[data-connected='true'] { color: @ok-text; }
+    &::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+}
+
+.details {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 10px 16px;
+    margin: 4px 0;
+    dt { color: @text-dim; }
+    dd { text-align: right; margin: 0; overflow-wrap: anywhere; font: 12px/1.5 @font-mono; user-select: text; }
+}
+
+.endpoint {
+    padding: 11px 15px;
+    border-top: 1px solid @border;
+    font: 12px @font-mono;
+    color: @text-dim;
+    user-select: text;
+    .ellipsis();
+}
+
+.subHeader {
+    padding: 14px 13px 10px;
+    > span { font-size: 12px; color: @text-dim; }
+    button { margin-left: auto; }
+}
+
+.subForm {
+    padding: 0 12px 10px;
+    display: grid;
+    gap: 8px;
+    > div:last-child { display: flex; gap: 6px; }
 }
 
 .subList {
+    overflow: auto;
+    padding: 0 8px 10px;
     flex: 1;
-    overflow-y: auto;
-    padding: 8px 10px;
+}
+
+.noSubs, .emptyStream {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    align-items: center;
+    justify-content: safe center;
+    padding: 24px 12px;
+    text-align: center;
+    gap: 7px;
+    font-size: 12px;
+    line-height: 1.6;
+    color: @text-dim;
+    strong { color: @text; font-size: 13px; }
+}
+
+.allTopics, .subSelect, .summary, .dockTitle, .filterBar button {
+    border: none;
+    padding: 0;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.allTopics, .subItem {
+    border-radius: @radius;
+    width: 100%;
+    margin-bottom: 4px;
+    &:hover { background: @tonal-bg; }
+    &[aria-pressed='true'], &[data-active='true'] {
+        background: @accent-soft;
+        color: color-mix(in srgb, @accent 70%, @text);
+    }
+}
+
+.allTopics {
+    padding: 9px 11px;
+    font-weight: 600;
+    span { margin-left: auto; font-size: 12px; }
 }
 
 .subItem {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-    padding: 7px 9px;
-    background: @tonal-bg;
-    border: 1px solid transparent;
+    position: relative;
+    &:is(:hover, :focus-within) .subActions { opacity: 1; }
+}
+
+.subSelect {
+    width: 100%;
+    padding: 9px 11px;
+    display: grid;
+    grid-template-columns: 10px 1fr;
+    gap: 5px 8px;
     border-radius: @radius;
-    transition: border-color 0.15s ease, background 0.15s ease;
-    cursor: pointer;
+}
 
-    &:hover {
-        border-color: transparent;
-        background: @tonal-bg-hover;
+.topicName {
+    font: 600 13px/1.45 @font-mono;
+    min-width: 0;
+    .ellipsis();
+}
 
-        .subActions {
-            opacity: 1;
-            visibility: visible;
-        }
+.topicDot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.subDetails { grid-column: 2; color: @text-dim; font-size: 11.5px; padding-right: 48px; .ellipsis(); }
+.subActions {
+    position: absolute;
+    right: 6px;
+    bottom: 3px;
+    gap: 1px;
+    opacity: .68;
+}
+
+.streamToolbar {
+    min-height: 56px;
+    padding: 10px 16px;
+    border-bottom: 1px solid @border;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.search {
+    flex: 1;
+    min-width: 142px;
+    max-width: 340px;
+    svg { color: @text-dim; }
+}
+
+.controls {
+    gap: 3px;
+    margin-left: auto;
+    label { font-size: 12px; color: @text-dim; margin-right: 5px; }
+}
+
+.filterBar, .errorBar {
+    padding: 6px 16px;
+    font-size: 12px;
+    background: @accent-soft;
+    color: @text-dim;
+    border-bottom: 1px solid @border;
+    button {
+        color: @accent;
+        span { .ellipsis(); }
+        &:last-child { flex: none; margin-left: auto; }
     }
+    > span { white-space: nowrap; }
+}
 
-    &.active {
-        border-color: transparent;
+.errorBar {
+    color: @danger-text;
+    background: @danger-bg;
+    > span { white-space: normal; overflow-wrap: anywhere; max-height: 60px; overflow: auto; user-select: text; }
+}
+
+.stream {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+}
+
+.streamBody {
+    height: 100%;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 0 16px;
+}
+
+.emptyStream {
+    min-height: 100%;
+    > span { width: 48px; height: 48px; border-radius: 15px; margin-bottom: 6px; }
+    strong { font-size: 15px; }
+    p { max-width: 350px; margin: 0 0 6px; font-size: 13px; }
+}
+
+.limit {
+    text-align: center;
+    color: @text-dim;
+    padding: 10px;
+    font-size: 12px;
+}
+
+.message {
+    padding: 8px 0 9px;
+    border-bottom: 1px solid @border;
+    &:is(:hover, :focus-within) .messageActions { opacity: 1; }
+    &:last-child { border-bottom: 0; }
+}
+
+.summary {
+    flex: 1;
+    min-height: 28px;
+    border-radius: 5px;
+    > svg { color: @text-dim; }
+    &:hover .topicName { color: @accent; }
+}
+
+.direction {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: @ok-text;
+    background: @ok-bg;
+    padding: 3px 7px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    white-space: nowrap;
+    flex: none;
+    [data-dir='out'] & {
+        color: color-mix(in srgb, @accent 75%, @text);
         background: @accent-soft;
     }
 }
 
-.subTopicInfo {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.subTopicTitle {
-    font-size: 12px;
-    font-weight: 600;
-    font-family: @font-mono;
-    color: @text;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.subMetaRow {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-}
-
-.subActions {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    opacity: 0.8;
-    transition: opacity 0.15s ease;
-}
-
-/* ==================== MAIN CONTENT AREA ==================== */
-.mqttMain {
-    flex: 1;
-    min-width: 0;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    background: @stage-bg;
-    height: 100%;
-    overflow: hidden;
-}
-
-.streamToolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    min-height: 44px;
-    padding: 6px 14px;
-    box-sizing: border-box;
-    background: @stage-bg;
-    border-bottom: none;
-    gap: 10px;
-    flex-wrap: wrap;
-    flex-shrink: 0;
-}
-
-.streamLeftControls {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-    flex: 1;
-}
-
-.streamRightControls {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.filterBadge {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 1px 8px;
-    background: rgba(22, 119, 255, 0.12);
-    border: 1px solid rgba(22, 119, 255, 0.25);
-    color: @accent;
-    border-radius: 4px;
+.qos, .retained, .msgHead time {
     font-size: 11.5px;
-    font-family: @font-mono;
-}
-
-.streamBody {
-    flex: 1;
-    overflow-y: auto;
-    overflow-x: hidden;
-    padding: 12px 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    min-height: 0;
-    background: @stage-bg;
-}
-
-.emptyStream {
-    margin: auto;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    padding: 40px 20px;
-    color: @text-dim;
-    text-align: center;
-
-    .emptyTitle {
-        font-size: 14px;
-        font-weight: 500;
-        color: @text;
-    }
-
-    .emptySubtitle {
-        font-size: 12px;
-        color: @text-dim;
-        max-width: 320px;
-        line-height: 1.5;
-    }
-}
-
-/* ==================== MESSAGE CARDS ==================== */
-.msgCard {
-    flex-shrink: 0;
-    background: @tonal-bg;
-    border: none;
-    border-radius: @radius;
-    overflow: hidden;
-    box-shadow: none;
-    transition: background 0.15s ease;
-
-    &:hover {
-        background: @tonal-bg-hover;
-
-        .cardHoverActions {
-            opacity: 1;
-            visibility: visible;
-        }
-    }
-
-    &.msgIn {
-        border-left: 3px solid @ok;
-    }
-
-    &.msgOut {
-        border-left: 3px solid @accent;
-    }
-}
-
-.msgCardHeader {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 7px 12px 3px;
-    background: transparent;
-    border-bottom: none;
-    gap: 8px;
-    font-size: 12px;
-}
-
-.msgCardMetaLeft {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex: 1;
-    min-width: 0;
-}
-
-.msgCardTopic {
-    font-weight: 600;
-    font-family: @font-mono;
-    font-size: 12.5px;
-    color: @text;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.msgCardMetaRight {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
-}
-
-.msgTime {
-    font-size: 11px;
     color: @text-dim;
-    font-family: @font-mono;
+    flex: none;
 }
 
-.cardHoverActions {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    opacity: 0;
-    visibility: hidden;
-    transition: all 0.15s ease;
+.retained {
+    background: @warn-bg;
+    color: @warn-text;
+    padding: 1px 5px;
+    border-radius: 4px;
 }
 
-.msgCardPayload {
-    margin: 0;
-    padding: 4px 12px 9px;
-    font-family: @font-mono;
-    font-size: 12px;
-    line-height: 1.55;
-    color: @text;
+.preview {
+    .ellipsis();
+    max-width: 40%;
+    font: 12px @font-mono;
+    color: @text-dim;
+}
+
+.messageActions { gap: 0; opacity: .72; }
+.jsonToggle {
+    padding: 4px 5px;
     background: transparent;
-    max-height: 240px;
-    overflow-y: auto;
+    border: none;
+    color: @text-dim;
+    border-radius: 5px;
+    font: 600 11.5px @font-mono;
+    cursor: pointer;
+    &:hover, &[aria-pressed='true'] { color: @accent; background: @accent-soft; }
+}
+.msgHead time { font-family: @font-mono; }
+.payload {
+    margin: 3px 0 0 22px;
+    padding: 7px 11px;
+    background: color-mix(in srgb, @text 3.3%, transparent);
+    color: @text;
+    border-radius: 7px;
+    font: 13px/1.55 @font-mono;
     white-space: pre-wrap;
-    word-break: break-all;
+    overflow-wrap: anywhere;
+    max-height: 230px;
+    overflow: auto;
     user-select: text;
+    em { color: @text-dim; }
 }
 
-/* ==================== PUBLISH WORKSHOP ==================== */
+.stream .jump {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: @bg-1-solid;
+    color: @accent;
+    border: 1px solid @border-strong;
+    box-shadow: @shadow-menu;
+}
+
 .publishDock {
-    background: @stage-bg;
-    border-top: 1px solid @split-line;
     display: flex;
     flex-direction: column;
-    flex-shrink: 0;
-    box-shadow: none;
+    flex: none;
+    padding: 10px 16px 12px;
+    border-top: 1px solid @border-strong;
+    gap: 9px;
 }
 
-.publishControlsBar {
-    padding: 8px 12px 4px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    background: @stage-bg;
-    border-bottom: none;
+.publishBar {
+    flex-wrap: wrap;
+    label { font-size: 12px; }
 }
+
+.dockTitle {
+    font-weight: 600;
+    height: 28px;
+    &:hover { color: @accent; }
+}
+
+.pubTopic { flex: 1; min-width: 160px; }
 
 .publishEditorWrapper {
-    background: @stage-bg;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid @border-strong;
+    border-radius: @radius;
     overflow: hidden;
-    transition: height 0.2s ease;
+    height: clamp(120px, 20vh, 210px);
+    &:focus-within { border-color: @accent; }
+    :global(.cm-editor) { flex: 1; min-height: 0; }
+    :global(.cm-content) { font-size: 13px; }
+}
+
+.editorControls {
+    padding: 3px 9px;
+    background: @tonal-bg;
+    border-bottom: 1px solid @border;
+    gap: 4px;
+    font-size: 11.5px;
+    color: @text-dim;
+    span:first-child { margin-right: 6px; font-family: @font-mono; }
+    kbd { margin-left: auto; font: 11.5px @font-mono; }
+}
+
+@container (max-width: 810px) {
+    .mqttSide { width: 216px; }
+}
+
+@container stream (max-width: 660px) {
+    .streamToolbar { gap: 7px; padding: 8px 10px; }
+    .controls { gap: 0; }
+    .streamBody { padding: 0 10px; }
+    .publishDock { padding: 8px 10px; }
+    .publishBar { gap: 6px; }
+    .preview, .summary .topicDot { display: none; }
+    .msgHead { gap: 5px; }
+    .summary { gap: 6px; }
+    .msgHead time { font-size: 11px; }
+}
+
+@container stream (max-width: 535px) {
+    .search { order: 1; max-width: none; flex-basis: 100%; }
+    .msgHead { flex-wrap: wrap; }
+    .summary { flex-basis: 100%; }
+    .messageActions { margin-left: 20px; }
+    .msgHead time { margin-left: auto; }
+    .pubTopic { flex-basis: calc(100% - 108px); }
+    .publishBar > button:last-child { margin-left: auto; }
+    .editorControls kbd { display: none; }
 }

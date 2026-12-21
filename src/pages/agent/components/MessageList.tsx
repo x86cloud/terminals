@@ -174,7 +174,7 @@ export default function MessageList({
                 }}>
                     {turns.map((turn, idx) => {
                         if (turn.role === 'user') {
-                            return <MemoUserMessage key={turn.id} content={turn.content} />
+                            return <MemoUserMessage key={turn.id} content={turn.content} images={turn.images} />
                         }
                         let userQuestion = ''
                         for (let j = idx - 1; j >= 0; j--) {

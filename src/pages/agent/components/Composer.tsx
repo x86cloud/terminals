@@ -1,9 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Select, Tooltip, toast } from '@/components/ui'
-import { ArrowUp, AtSign, Check, Compass, Folder, Square, X } from 'lucide-react'
+import { AlertTriangle, ArrowUp, AtSign, Check, Compass, Folder, ImagePlus, Square, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import ClientIcon from '@/components/ClientIcon'
 import type { AgentMode, AiModelItem, SubAgentInfo } from '@/types'
+import {
+    MAX_COMPOSER_IMAGES,
+    extractClipboardImageFiles,
+    processImageFiles,
+} from '../imageUtils'
+import ImagePreviewModal from './ImagePreviewModal'
 import s from '../AgentPage.module.less'
 
 interface Props {
@@ -14,12 +20,13 @@ interface Props {
     modelId: string
     onModelChange: (id: string) => void
     models: AiModelItem[]
+    fallbackMultimodal?: boolean
     workspaceDir: string
     onPickWorkspace: () => void
     onClearWorkspace: () => void
     subagents: SubAgentInfo[]
     aiEnabled: boolean
-    onSend: (text: string, mentions: string[]) => void
+    onSend: (text: string, mentions: string[], images: string[]) => void
     onStop: () => void
     externalDraft?: string | null
     onExternalDraftConsumed?: () => void
@@ -63,6 +70,7 @@ export default function Composer({
     modelId,
     onModelChange,
     models,
+    fallbackMultimodal = false,
     workspaceDir,
     onPickWorkspace,
     onClearWorkspace,
@@ -75,11 +83,26 @@ export default function Composer({
 }: Props) {
     const { t } = useTranslation('agent')
     const [text, setText] = useState('')
+    const [images, setImages] = useState<string[]>([])
+    const [dragOver, setDragOver] = useState(false)
+    const [previewSrc, setPreviewSrc] = useState<string | null>(null)
     const [mentionMatch, setMentionMatch] = useState<MentionMatch | null>(null)
     const [mentionIdx, setMentionIdx] = useState(0)
     const [slashMatch, setSlashMatch] = useState<MentionMatch | null>(null)
     const [slashIdx, setSlashIdx] = useState(0)
     const textareaRef = useRef<HTMLTextAreaElement>(null)
+    const fileInputRef = useRef<HTMLInputElement>(null)
+    const imagesRef = useRef<string[]>(images)
+    imagesRef.current = images
+    const dragDepthRef = useRef(0)
+
+    const activeModel = useMemo(
+        () => models.find((m) => m.id === (modelId || models[0]?.id)) || models[0],
+        [models, modelId]
+    )
+    const multimodalEnabled = activeModel
+        ? !!activeModel.enableMultimodal
+        : fallbackMultimodal
 
     const slashCommands: SlashCommand[] = useMemo(
         () => [
@@ -196,19 +219,46 @@ export default function Composer({
         })
     }
 
+    const appendImageFiles = async (files: File[]) => {
+        if (files.length === 0) return
+        const result = await processImageFiles(files, imagesRef.current.length)
+        if (result.images.length > 0) {
+            setImages((prev) => [...prev, ...result.images].slice(0, MAX_COMPOSER_IMAGES))
+        }
+        if (result.limitReached) {
+            toast.warning(t('composer.imageLimitReached', { max: MAX_COMPOSER_IMAGES }))
+        }
+        if (result.oversized > 0) {
+            toast.warning(t('composer.imageTooLarge'))
+        }
+        if (result.skippedNonImage > 0) {
+            toast.warning(t('composer.imageUnsupported'))
+        }
+    }
+
+    const removeImage = (index: number) => {
+        setImages((prev) => prev.filter((_, idx) => idx !== index))
+    }
+
     const submit = () => {
         const clean = text.trim()
-        if (!clean || streaming || !aiEnabled) return
+        if ((!clean && images.length === 0) || streaming || !aiEnabled) return
+        if (!clean && images.length > 0 && !multimodalEnabled) {
+            toast.warning(t('composer.multimodalRequiredToSend'))
+            return
+        }
         const mentions: string[] = []
         let m: RegExpExecArray | null
         MENTION_EXTRACT_RE.lastIndex = 0
         while ((m = MENTION_EXTRACT_RE.exec(clean)) !== null) {
             if (!mentions.includes(m[1])) mentions.push(m[1])
         }
+        const outgoingImages = multimodalEnabled ? images : []
         setText('')
+        setImages([])
         setMentionMatch(null)
         setSlashMatch(null)
-        onSend(clean, mentions)
+        onSend(clean, mentions, outgoingImages)
     }
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -272,9 +322,53 @@ export default function Composer({
         }
     }
 
+    const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+        const imgFiles = extractClipboardImageFiles(e.clipboardData?.items)
+        if (imgFiles.length === 0) return
+        e.preventDefault()
+        void appendImageFiles(imgFiles)
+    }
+
+    const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+        if (!e.dataTransfer?.types?.includes('Files')) return
+        e.preventDefault()
+        dragDepthRef.current += 1
+        setDragOver(true)
+    }
+
+    const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+        if (!e.dataTransfer?.types?.includes('Files')) return
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'copy'
+    }
+
+    const handleDragLeave = () => {
+        dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+        if (dragDepthRef.current === 0) {
+            setDragOver(false)
+        }
+    }
+
+    const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+        e.preventDefault()
+        dragDepthRef.current = 0
+        setDragOver(false)
+        const files = Array.from(e.dataTransfer?.files || [])
+        if (files.length > 0) {
+            void appendImageFiles(files)
+        }
+    }
+
     return (
         <div className={`${s.composerOuter}${isHero ? ' ' + s.composerOuterHero : ''}`}>
-            <div className={`${s.composerBox}${isHero ? ' ' + s.composerBoxHero : ''}`}>
+            <div
+                className={`${s.composerBox}${isHero ? ' ' + s.composerBoxHero : ''}${dragOver ? ' ' + s.composerBoxDragOver : ''}`}
+                onPaste={handlePaste}
+                onDragEnter={handleDragEnter}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+            >
                 {slashMatch && filteredSlashCmds.length > 0 && (
                     <div className={s.mentionMenu}>
                         <div className={s.mentionHead}>
@@ -333,6 +427,44 @@ export default function Composer({
                     </div>
                 )}
 
+                {images.length > 0 && (
+                    <div className={s.composerImageSection}>
+                        <div className={s.composerImageStrip}>
+                            {images.map((src, idx) => (
+                                <div key={`${idx}_${src.length}`} className={s.composerThumbWrap}>
+                                    <button
+                                        type="button"
+                                        className={s.composerThumbBtn}
+                                        onClick={() => setPreviewSrc(src)}
+                                        title={t('composer.imagePreviewTitle')}
+                                    >
+                                        <img
+                                            src={src}
+                                            alt={t('composer.imageAlt', { index: idx + 1 })}
+                                            className={s.composerThumbImg}
+                                        />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={s.composerThumbRemove}
+                                        onClick={() => removeImage(idx)}
+                                        aria-label={t('composer.removeImage')}
+                                        title={t('composer.removeImage')}
+                                    >
+                                        <X size={11} />
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                        {!multimodalEnabled && (
+                            <div className={s.composerMultimodalWarn}>
+                                <AlertTriangle size={12} />
+                                <span>{t('composer.multimodalDisabledHint')}</span>
+                            </div>
+                        )}
+                    </div>
+                )}
+
                 <textarea
                     ref={textareaRef}
                     rows={1}
@@ -361,9 +493,32 @@ export default function Composer({
 
                 <div className={s.composerBar}>
                     <div className={s.composerLeft}>
+                        <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            style={{ display: 'none' }}
+                            onChange={(e) => {
+                                const files = Array.from(e.target.files || [])
+                                e.target.value = ''
+                                void appendImageFiles(files)
+                            }}
+                        />
                         <Tooltip content={t('composer.mentionHeader')}>
                             <button type="button" className={s.modeBtn} aria-label={t('composer.mentionHeader')} onClick={startMention}>
                                 <AtSign size={16} />
+                            </button>
+                        </Tooltip>
+                        <Tooltip content={t('composer.addImageTip', { max: MAX_COMPOSER_IMAGES })}>
+                            <button
+                                type="button"
+                                className={s.modeBtn}
+                                disabled={!aiEnabled || streaming || images.length >= MAX_COMPOSER_IMAGES}
+                                aria-label={t('composer.addImage')}
+                                onClick={() => fileInputRef.current?.click()}
+                            >
+                                <ImagePlus size={16} />
                             </button>
                         </Tooltip>
                         {mode !== 'planning' && <Tooltip content={t('composer.planningTitle')}>
@@ -453,7 +608,7 @@ export default function Composer({
                             <button
                                 type="button"
                                 className={s.sendBtn}
-                                disabled={!aiEnabled || !text.trim()}
+                                disabled={!aiEnabled || (!text.trim() && images.length === 0)}
                                 onClick={submit}
                                 title={t('composer.send')}
                             >
@@ -463,6 +618,7 @@ export default function Composer({
                     </div>
                 </div>
             </div>
+            <ImagePreviewModal src={previewSrc} onClose={() => setPreviewSrc(null)} />
         </div>
     )
 }

@@ -1,3 +1,4 @@
+import { emit } from '@tauri-apps/api/event'
 import { createRoot } from 'react-dom/client'
 import { mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import '../../src/styles/global.css'
@@ -9,7 +10,14 @@ const calls: { cmd: string; args: any }[] = []
 const tables = [{name:'orders',type:'table'}, {name:'products',type:'table'}, {name:'order_summary',type:'view'}]
 const names = ['shop','archive','private']
 const fixture = { render: () => {}, calls, count: 365, textOnly: false, failure: '', insert: 0, active: true }
-Object.assign(window, { fixture })
+const keys = [
+    ['cache:catalog', 'string'], ['cache:region', 'hash'], ['cache:featured', 'list'], ['cache:pricing', 'hash'],
+    ['orders:pending', 'list'], ['orders:events', 'stream'], ['orders:completed', 'set'], ['users:online', 'set'],
+    ['users:profiles', 'hash'], ['users:activity', 'zset'], ['cart:items', 'hash'], ['config', 'string'],
+    ['inventory', 'hash'], ['leaderboard', 'zset'], ['notifications', 'stream'], ['recent', 'list'],
+].map(([key, type], i) => ({key, type, ttl: i % 3 ? -1 : 1260}))
+let subscriptions = config.has('sample') ? ['factory/+/metrics', 'devices/door/state', 'alerts/#'].map((topic, qos) => ({topic, qos})) : []
+Object.assign(window, { fixture, emit })
 mockWindows('main')
 mockIPC((cmd, args: any) => {
     calls.push({ cmd, args })
@@ -56,7 +64,16 @@ mockIPC((cmd, args: any) => {
         case 'db_search_objects':
             if (args.database === 'private') throw Error('permission denied')
             return [{ name:'orders',schema:'public',view:false }]
-        case 'redis_keys': return {keys:[],cursor:'0'}
+        case 'redis_keys': {
+            if (!config.has('sample')) return {keys:[],cursor:'0'}
+            const matches = keys.filter(k => k.key.includes(args.pattern.replaceAll('*', '')))
+            return {keys:args.cursor === '0' ? matches.slice(0, 13) : matches.slice(13), cursor:matches.length > 13 && args.cursor === '0' ? '1' : '0'}
+        }
+        case 'redis_get': return {...keys.find(k=>k.key === args.key), value: JSON.stringify({region:'cn-east', enabled:true, currency:'CNY', items:[{id:1001, stock:240}, {id:1002, stock:72}]}, null, 2)}
+        case 'redis_monitor': return {version:'7.2.5', memoryUsed:'8.56M', connectedClients:12, uptimeDays:0, hits:16240, misses:1760, timeouts:0, totalConns:16, idleConns:4, staleConns:0, mode:'single', breaker:'closed', serialization:'json'}
+        case 'mqtt_subscriptions': return subscriptions
+        case 'mqtt_subscribe': subscriptions = [...subscriptions, {topic:args.topic, qos:args.qos}]; return
+        case 'mqtt_unsubscribe': subscriptions = subscriptions.filter(s=>s.topic !== args.topic); return
         default: return []
     }
 }, { shouldMockEvents:true })
@@ -77,8 +94,10 @@ async function mount() {
         numeric(null) !== null || numeric('') !== null || numeric('1.25') !== 1.25) throw Error('Metric regression')
     const root = createRoot(document.querySelector('#root')!)
     const session = {id:'demo',serverId:'demo',database:'shop',title:'shop',connected:true,db:0,path:'shop.db',host:'localhost',port:5432}
+    if (kind === 'redis') Object.assign(session, {title:'Cache', port:6379, dbSize:keys.length, mode:'single', breaker:'closed'})
+    if (kind === 'mqtt') Object.assign(session, {title:'Gateway', host:'broker.example.com', port:1883, clientId:'desktop-01'})
     Object.assign(fixture, { session })
-    fixture.render = () => root.render(<Client session={session} active={fixture.active} onClose={() => {}} />)
+    fixture.render = () => root.render(<Client session={session} onDbChange={() => {}} active={fixture.active} onClose={() => {}} />)
     fixture.render()
 }
 mount()

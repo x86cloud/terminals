@@ -174,25 +174,25 @@ export default function StringViewer({ session, selected, value, onReload, flash
                     {format === 'json' && (
                         <Inline gap={4}>
                             <Tooltip content={t('viewers.string.beautifyTooltip')}>
-                                <Button size="sm" variant="ghost" icon={<Sparkles size={13} />} onClick={beautifyJson}>
-                                    {t('viewers.string.beautify')}
+                                <Button size="sm" aria-label={t('viewers.string.beautify')} variant="ghost" icon={<Sparkles size={13} />} onClick={beautifyJson}>
+                                    <span className={s.actionLabel}>{t('viewers.string.beautify')}</span>
                                 </Button>
                             </Tooltip>
                             <Tooltip content={t('viewers.string.compressTooltip')}>
-                                <Button size="sm" variant="ghost" icon={<Minimize2 size={13} />} onClick={minifyJson}>
-                                    {t('viewers.string.compress')}
+                                <Button size="sm" aria-label={t('viewers.string.compress')} variant="ghost" icon={<Minimize2 size={13} />} onClick={minifyJson}>
+                                    <span className={s.actionLabel}>{t('viewers.string.compress')}</span>
                                 </Button>
                             </Tooltip>
                         </Inline>
                     )}
                     <Tooltip content={t('viewers.string.appendTooltip')}>
-                        <Button size="sm" icon={<Plus size={13} />} onClick={() => setAppendModal(true)}>
-                            {t('viewers.string.append')}
+                        <Button size="sm" aria-label={t('viewers.string.append')} icon={<Plus size={13} />} onClick={() => setAppendModal(true)}>
+                            <span className={s.actionLabel}>{t('viewers.string.append')}</span>
                         </Button>
                     </Tooltip>
                     <Tooltip content={t('viewers.string.copyTooltip')}>
-                        <Button size="sm" icon={copied ? <Check size={13} /> : <Copy size={13} />} onClick={handleCopy}>
-                            {copied ? t('viewers.common.copied') : t('viewers.common.copy')}
+                        <Button size="sm" aria-label={t('viewers.common.copy')} icon={copied ? <Check size={13} /> : <Copy size={13} />} onClick={handleCopy}>
+                            <span className={s.actionLabel}>{copied ? t('viewers.common.copied') : t('viewers.common.copy')}</span>
                         </Button>
                     </Tooltip>
                     <Button

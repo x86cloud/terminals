@@ -29,23 +29,25 @@ export default function BatchPanel({
 
     return (
         <div className={b.panel}>
-            <div className={b.subHead}>{title}</div>
-            {showWatch && (
-                <div className={b.row} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                    <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{t('batch.watchKeys', 'WATCH 键(逗号分隔):')}</span>
-                    <Input size="sm" style={{ flex: 1 }} value={watch} onChange={(e) => setWatch(e.target.value)} placeholder="key1,key2" />
+            <div className={b.sectionCard}>
+                <div className={b.subHead}>{title}</div>
+                {showWatch && (
+                    <div className={b.row} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{t('batch.watchKeys', 'WATCH 键(逗号分隔):')}</span>
+                        <Input size="sm" style={{ flex: 1 }} value={watch} onChange={(e) => setWatch(e.target.value)} placeholder="key1,key2" />
+                    </div>
+                )}
+                <CodeEditor
+                    value={cmds}
+                    onChange={setCmds}
+                    lang="json"
+                    lineNumbers={false}
+                    height="168px"
+                    placeholder={t('batch.placeholder', '每行一条命令，例如：\nSET foo bar\nINCR counter\nHSET h k v')}
+                />
+                <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
+                    <Button size="sm" variant="primary" onClick={onRun}>{runLabel}</Button>
                 </div>
-            )}
-            <CodeEditor
-                value={cmds}
-                onChange={setCmds}
-                lang="json"
-                lineNumbers={false}
-                height="168px"
-                placeholder={t('batch.placeholder', '每行一条命令，例如：\nSET foo bar\nINCR counter\nHSET h k v')}
-            />
-            <div style={{ marginTop: 8 }}>
-                <Button size="sm" variant="primary" onClick={onRun}>{runLabel}</Button>
             </div>
             {result && (
                 <div className={b.msgList}>

@@ -104,7 +104,18 @@
     "workspaceUnsetTip": "选择本地工作目录（绑定后主 Agent 可读写该目录）",
     "workspaceClearTip": "清除当前对话的工作目录绑定",
     "slashHeader": "对话模式",
-    "planSelected": "已切换至计划模式"
+    "planSelected": "已切换至计划模式",
+    "addImage": "添加图片",
+    "addImageTip": "添加图片（最多 {{max}} 张，支持 Ctrl+V 粘贴或拖拽）",
+    "removeImage": "移除图片",
+    "imageAlt": "已附带图片 {{index}}",
+    "imagePreviewTitle": "图片预览",
+    "imagePreviewAlt": "放大预览图片",
+    "imageLimitReached": "单条消息最多附带 {{max}} 张图片",
+    "imageTooLarge": "部分图片压缩后仍超过 2MB，已跳过",
+    "imageUnsupported": "已忽略非图片或无法解析的文件",
+    "multimodalDisabledHint": "当前模型未开启多模态，发送时将忽略图片（请在设置中开启或切换多模态模型）",
+    "multimodalRequiredToSend": "当前模型未开启多模态，无法仅发送图片；请切换支持多模态的模型或输入文字描述"
   },
   "subPanel": {
     "title": "子 Agent",

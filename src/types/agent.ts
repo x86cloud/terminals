@@ -195,6 +195,7 @@ export interface AgentMessageRecord {
     sessionId: string
     role: 'user' | 'assistant' | (string & {})
     content: string
+    images?: string[]
     reasoningContent: string
     steps: StepNode[]
     createdAt: number
@@ -208,6 +209,7 @@ export interface ConversationDetail {
 export interface ChatSendRequest {
     conversationId?: string | null
     text: string
+    images?: string[]
     modelId?: string | null
     mode?: AgentMode
     workspaceDir?: string | null

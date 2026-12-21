@@ -1,21 +1,31 @@
 @import (reference) '../../styles/variables.less';
 @import (reference) '../../styles/mixins.less';
 
+.treeDropdown {
+    display: block;
+    width: 100%;
+    min-width: 0;
+}
+
 .treeRow {
     display: flex;
     align-items: center;
-    gap: 4px;
-    height: 26px;
+    gap: 5px;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    height: 31px;
+    &:focus-visible { outline: 2px solid @accent; outline-offset: -2px; }
     padding-right: 6px;
     border-radius: @radius-sm;
     cursor: pointer;
     user-select: none;
-    font-size: 12px;
+    font-size: 13px;
     color: @text;
-    transition: all 0.12s ease;
+    transition: background 0.12s ease, color 0.12s ease;
 
     &:hover {
-        background: color-mix(in srgb, @bg-1 70%, transparent);
+        background: color-mix(in srgb, @text 6%, transparent);
 
         .treeDelBtn {
             opacity: 1;
@@ -33,9 +43,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex-shrink: 0;
     width: 14px;
     height: 14px;
-    font-size: 8px;
     color: @text-dim;
     transition: transform 0.15s ease;
 
@@ -44,14 +54,21 @@
     }
 }
 
+.treeLeafSpacer {
+    width: 14px;
+    flex-shrink: 0;
+}
+
 .treeIcon {
     display: inline-flex;
     align-items: center;
-    color: @text-dim;
+    flex-shrink: 0;
+    color: @accent;
 }
 
 .treeLabel {
     flex: 1;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -59,8 +76,12 @@
 }
 
 .treeCount {
+    flex-shrink: 0;
     font-size: 11px;
-    color: @text-faint;
+    color: @text-dim;
+    background: @tonal-bg;
+    padding: 1px 6px;
+    border-radius: 8px;
     font-variant-numeric: tabular-nums;
     margin-left: 2px;
 }
@@ -69,10 +90,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 9.5px;
+    font-size: 10.5px;
     font-weight: 600;
     font-family: @font-mono;
-    padding: 1px 4px;
+    padding: 2px 5px;
     border-radius: 3px;
     line-height: 1.1;
     letter-spacing: 0.2px;
@@ -82,17 +103,23 @@
 
 .treeDelBtn {
     opacity: 0;
+    flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 18px;
-    height: 18px;
+    width: 22px;
+    height: 22px;
+    padding: 0;
     border: none;
     background: transparent;
     color: @text-dim;
     cursor: pointer;
-    border-radius: 3px;
-    transition: all 0.15s ease;
+    border-radius: 4px;
+    transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
+
+    &:focus-visible {
+        opacity: 1;
+    }
 
     &:hover {
         background: rgba(255, 77, 79, 0.15);

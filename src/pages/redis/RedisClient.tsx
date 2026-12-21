@@ -1,5 +1,5 @@
 import { DbContextBar } from '@/components/db/Workspace'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from '@/components/ui'
 import { Database, Zap, ShieldCheck, Radio, Bell, ListOrdered, Activity } from 'lucide-react'
 import { API } from '@/api'
@@ -21,7 +21,6 @@ import {
     Tab,
     TABS,
     TAB_LABEL,
-    buildKeyTree,
     collectLeafKeys,
     formatValue,
     quoteRedisArg,
@@ -58,7 +57,9 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
     const [createKeyOpen, setCreateKeyOpen] = useState(false)
 
     // ---- 键值浏览 ----
-    const [pattern, setPattern] = useState('*')
+    const [pattern, setPattern] = useState('')
+    const [scanning, setScanning] = useState(false)
+    const [reading, setReading] = useState(false)
     const [data, setData] = useState<RedisKeysResult>({ cursor: '0', keys: [] })
     const [selected, setSelected] = useState('')
     const [value, setValue] = useState<RedisValue | null>(null)
@@ -85,34 +86,6 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
             return next
         })
     }, [])
-
-    const keyTree = useMemo(() => buildKeyTree(data.keys, ':'), [data.keys])
-
-    useEffect(() => {
-        if (!pattern.trim() || pattern === '*') return
-        const searchLower = pattern.toLowerCase().trim().replace(/\*/g, '')
-        if (!searchLower) return
-        const expanded = new Set<string>()
-
-        function traverse(node: KeyTreeNode): boolean {
-            if (node.isLeaf) {
-                return (node.fullKey || node.name).toLowerCase().includes(searchLower)
-            }
-            let hasMatch = false
-            for (const child of node.children) {
-                if (traverse(child)) hasMatch = true
-            }
-            if (hasMatch) expanded.add(node.key)
-            return hasMatch
-        }
-
-        for (const rootNode of keyTree) {
-            traverse(rootNode)
-        }
-        if (expanded.size > 0) {
-            setExpandedKeys((prev) => new Set([...prev, ...expanded]))
-        }
-    }, [pattern, keyTree])
 
     // ---- 监控 ----
     const [monitor, setMonitor] = useState<RedisMonitorInfo | null>(null)
@@ -178,11 +151,13 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
     }, [])
 
     const loadKeys = useCallback(
-        async (reset = true) => {
+        async (reset = true, query = pattern) => {
             const cur = reset ? '0' : cursorRef.current
             const reqId = ++keysReqIdRef.current
+            setScanning(true)
             try {
-                const res = await API.redisKeys(session.id, pattern, cur)
+                const match = !query ? '*' : /[*?\[]/.test(query) ? query : '*' + query + '*'
+                const res = await API.redisKeys(session.id, match, cur)
                 if (reqId !== keysReqIdRef.current) return
                 const rawKeys = Array.isArray(res?.keys) ? res.keys : []
                 const keys: RedisKeyItem[] = rawKeys
@@ -200,13 +175,19 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
                     .filter(Boolean) as RedisKeyItem[]
                 const nextCursor = String(res?.cursor ?? '0')
                 cursorRef.current = nextCursor
-                setData((d) => ({
-                    cursor: nextCursor,
-                    keys: reset ? keys : [...(Array.isArray(d?.keys) ? (d.keys as any) : []), ...keys],
-                }))
+                setPattern(query)
+                setData(previous => {
+                    // SCAN may return a key more than once, even across pages.
+                    const unique = new Map<string, RedisKeyItem | string>()
+                    if (!reset) for (const item of previous.keys) unique.set(typeof item === 'string' ? item : item.key, item)
+                    for (const item of keys) unique.set(item.key, item)
+                    return { cursor: nextCursor, keys: Array.from(unique.values()) }
+                })
             } catch (e: any) {
                 if (reqId !== keysReqIdRef.current) return
                 flash(t('client.loadKeysFail', { defaultValue: '加载键失败: {{error}}', error: e?.message || e }))
+            } finally {
+                if (reqId === keysReqIdRef.current) setScanning(false)
             }
         },
         [session.id, pattern, flash, t]
@@ -216,6 +197,7 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
         async (key: string) => {
             if (!key) return
             setSelected(key)
+            setReading(true)
             const reqId = ++activeValReqIdRef.current
             try {
                 const v = await API.redisGet(session.id, key)
@@ -227,6 +209,8 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
                 if (reqId !== activeValReqIdRef.current) return
                 flash(t('client.readFail', { defaultValue: '读取失败: {{error}}', error: e?.message || e }))
                 setValue(null)
+            } finally {
+                if (reqId === activeValReqIdRef.current) setReading(false)
             }
         },
         [session.id, flash, t]
@@ -242,7 +226,10 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
         setValue(null)
         setDb(session.db)
         setDbInput(String(session.db))
-        loadKeys(true)
+        setReading(false)
+        setExpandedKeys(new Set())
+        setPattern('')
+        loadKeys(true, '')
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [session.id])
 
@@ -255,6 +242,9 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
             if (reqId !== dbReqIdRef.current) return
             const size = await API.redisDBSize(session.id).catch(() => 0)
             if (reqId !== dbReqIdRef.current) return
+            activeValReqIdRef.current++
+            setReading(false)
+            setExpandedKeys(new Set())
             setDb(n)
             setDbInput(String(n))
             setSelected('')
@@ -508,14 +498,16 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
             <div className={r.tabBar}>
                 <div className={r.tabList}>
                     {TABS.map((item) => (
-                        <div
+                        <button
+                            type="button"
+                            aria-pressed={tab === item}
                             key={item}
                             className={`${r.tabItem} ${tab === item ? r.active : ''}`}
                             onClick={() => setTab(item)}
                         >
                             {TAB_ICONS[item]}
                             <span>{getTabLabel(item)}</span>
-                        </div>
+                        </button>
                     ))}
                 </div>
                 <div className={r.tabRight}>
@@ -525,24 +517,9 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
                         </span>
                     )}
                     {session.breaker && (
-                        <span
-                            className={r.statusTag}
-                            style={{
-                                color:
-                                    session.breaker === 'closed'
-                                        ? 'var(--success)'
-                                        : session.breaker === 'half_open'
-                                          ? 'var(--warning)'
-                                          : 'var(--danger)',
-                                borderColor:
-                                    session.breaker === 'closed'
-                                        ? 'color-mix(in srgb, var(--success) 35%, transparent)'
-                                        : session.breaker === 'half_open'
-                                          ? 'color-mix(in srgb, var(--warning) 35%, transparent)'
-                                          : 'color-mix(in srgb, var(--danger) 35%, transparent)',
-                            }}
-                        >
-                            {session.breaker}
+                        <span className={r.statusTag} data-state={session.breaker} title={t('monitor.breaker')}>
+                            <ShieldCheck size={13} />
+                            {session.breaker === 'closed' ? t('monitor.healthy') : session.breaker}
                         </span>
                     )}
                 </div>
@@ -551,9 +528,11 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
             <div className={r.contentArea}>
                 {tab === 'keys' && (
                 <KeysTab
+                    key={session.id}
                     session={session}
                     pattern={pattern}
-                    setPattern={setPattern}
+                    scanning={scanning}
+                    reading={reading}
                     data={data}
                     selected={selected}
                     value={value}
@@ -568,7 +547,7 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
                     setViewMode={setViewMode}
                     expandedKeys={expandedKeys}
                     toggleExpand={toggleExpand}
-                    keyTree={keyTree}
+                    setExpandedKeys={setExpandedKeys}
                     cliInput={cliInput}
                     setCliInput={setCliInput}
                     cliResult={cliResult}

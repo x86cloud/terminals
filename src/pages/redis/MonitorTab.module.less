@@ -4,29 +4,37 @@
 .panel {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
     padding: 16px;
     flex: 1;
     overflow-y: auto;
+    > * { flex: none; }
     background: @stage-bg;
+}
+
+.toolbarRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 10px;
+    border-bottom: 1px solid @border;
 }
 
 .monitorGrid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
     gap: 12px;
-    margin-top: 4px;
 }
 
 .metric {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 12px 14px;
-    background: @stage-bg;
-    border: 1px solid color-mix(in srgb, @border 75%, transparent);
-    border-radius: @radius-sm;
-    transition: border-color 0.15s ease;
+    padding: 14px 16px;
+    background: @tonal-bg;
+    border: 1px solid @border;
+    border-radius: @radius-md;
+    transition: border-color 0.15s ease, background 0.15s ease;
 
     &:hover {
         border-color: @accent;
@@ -44,4 +52,69 @@
     color: @text;
     font-family: @font-mono;
     font-variant-numeric: tabular-nums;
+}
+
+.panel h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 14px;
+    svg { color: @accent; }
+}
+
+.sections {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+    gap: 14px;
+    section {
+        border: 1px solid @border;
+        padding: 16px;
+        border-radius: @radius-md;
+        h3 { margin-bottom: 10px; }
+    }
+    .metric {
+        padding: 9px 0;
+        flex-direction: row;
+        justify-content: space-between;
+        background: transparent;
+        border: none;
+        border-bottom: 1px solid @border;
+        border-radius: 0;
+        &:last-child { border-bottom: none; }
+    }
+    .metricValue { font-size: 14px; }
+    .metricLabel { font-size: 13px; }
+}
+
+.chart {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    padding: 10px 0;
+    flex-wrap: wrap;
+    > div:last-child { flex: 1; min-width: 108px; }
+    .metric:first-child .metricValue { color: @accent; }
+}
+
+.ring {
+    display: grid;
+    place-items: center;
+    width: 126px;
+    height: 126px;
+    border-radius: 50%;
+    background: @bg-3;
+    > div {
+        display: grid;
+        align-content: center;
+        text-align: center;
+        color: @text-dim;
+        gap: 4px;
+        width: 104px;
+        height: 104px;
+        border-radius: 50%;
+        background: @stage-bg;
+        font-size: 12px;
+        b { color: @text; font-size: 21px; }
+    }
 }

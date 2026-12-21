@@ -250,7 +250,6 @@ pub(crate) async fn connect_redis_entry(
 
     let conn_token = next_conn_token();
     let dc_flag = Arc::new(AtomicBool::new(false));
-    let mut single_driver: Option<std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>> = None;
 
     let (conn, single_client) = if mode == "cluster" {
         let mut urls = Vec::new();
@@ -285,10 +284,13 @@ pub(crate) async fn connect_redis_entry(
             .await
             .map_err(|_| "连接 Redis 集群超时".to_string())?
             .map_err(|e| format!("连接 Redis 集群失败: {}", e))?;
-        let _: redis::Value = redis::cmd("PING")
-            .query_async(&mut c)
-            .await
-            .map_err(|e| format!("连接 Redis 失败: {}", e))?;
+        let _: redis::Value = tokio::time::timeout(
+            resp_timeout,
+            redis::cmd("PING").query_async(&mut c),
+        )
+        .await
+        .map_err(|_| "连接 Redis 集群超时".to_string())?
+        .map_err(|e| format!("连接 Redis 失败: {}", e))?;
         (RedisConnection::Cluster(c), None)
     } else {
         let addr = if mode == "sentinel" {
@@ -310,7 +312,8 @@ pub(crate) async fn connect_redis_entry(
             mc.set_response_timeout(resp_timeout);
             let sid = id.clone();
             let flag_clone = dc_flag.clone();
-            single_driver = Some(Box::pin(async move {
+            // Driver must be spawned before issuing PING; otherwise query_async deadlocks waiting for an unpolled driver.
+            tokio::spawn(async move {
                 driver.await;
                 if flag_clone.swap(true, Ordering::SeqCst) {
                     return;
@@ -328,23 +331,31 @@ pub(crate) async fn connect_redis_entry(
                         .await;
                     }
                 }
-            }));
+            });
             mc
         } else {
             cli.get_multiplexed_tokio_connection_with_response_timeouts(resp_timeout, dial_timeout)
                 .await
                 .map_err(|e| format!("连接 Redis 失败: {}", e))?
         };
-        let _: redis::Value = redis::cmd("PING")
-            .query_async(&mut c)
-            .await
-            .map_err(|e| format!("连接 Redis 失败: {}", e))?;
+        let ping_res = tokio::time::timeout(
+            resp_timeout,
+            redis::cmd("PING").query_async::<redis::Value>(&mut c),
+        )
+        .await;
+        match ping_res {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => {
+                dc_flag.store(true, Ordering::SeqCst);
+                return Err(format!("连接 Redis 失败: {}", e));
+            }
+            Err(_) => {
+                dc_flag.store(true, Ordering::SeqCst);
+                return Err("连接 Redis 超时".to_string());
+            }
+        }
         (RedisConnection::Single(c), Some(cli))
     };
-
-    if let Some(drv) = single_driver {
-        tokio::spawn(drv);
-    }
 
     let cur_db = AtomicI32::new(cfg.db);
     Ok(Arc::new(RedisClientEntry {

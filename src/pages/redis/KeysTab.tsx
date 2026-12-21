@@ -1,9 +1,9 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react'
 import { Input, Button, Segmented, Select, Tooltip, Dropdown, toast, type DropdownItem } from '@/components/ui'
-import { Folder, Table as TableIcon, Search, RotateCw, Download, Plus, Database, Trash2, Copy } from 'lucide-react'
+import { Folder, Table as TableIcon, Search, RotateCw, CornerDownLeft, Loader2, Plus, Database, Trash2, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { RedisKeysResult, RedisSessionInfo, RedisValue } from '@/types'
-import { KeyTreeNode, TYPE_COLOR, TYPE_SHORT_LABEL, buildKeyTree } from '@/pages/redis/redisTypes'
+import { RedisKeysResult, RedisSessionInfo, RedisValue, RedisValueType } from '@/types'
+import { KeyTreeNode, TYPE_COLOR, TYPE_LABEL, TYPE_SHORT_LABEL, buildKeyTree } from '@/pages/redis/redisTypes'
 import KeyItemTree from '@/pages/redis/KeyItemTree'
 import KeyHeader from '@/pages/redis/KeyHeader'
 import RedisCliDrawer from '@/pages/redis/RedisCliDrawer'
@@ -20,7 +20,8 @@ import k from '@/pages/redis/KeysTab.module.less'
 interface KeysTabProps {
     session: RedisSessionInfo
     pattern: string
-    setPattern: (p: string) => void
+    scanning: boolean
+    reading: boolean
     data: RedisKeysResult
     selected: string
     value: RedisValue | null
@@ -35,12 +36,12 @@ interface KeysTabProps {
     setViewMode: (v: 'tree' | 'flat') => void
     expandedKeys: Set<string>
     toggleExpand: (nodeKey: string) => void
-    keyTree: KeyTreeNode[]
+    setExpandedKeys: React.Dispatch<React.SetStateAction<Set<string>>>
     cliInput: string
     setCliInput: (v: string) => void
     cliResult: string
     setCliResult: (v: string) => void
-    loadKeys: (reset?: boolean) => Promise<void>
+    loadKeys: (reset?: boolean, query?: string) => Promise<void>
     loadValue: (key: string) => Promise<void>
     switchDb: (target?: number) => Promise<void>
     saveValue: () => Promise<void>
@@ -55,7 +56,8 @@ interface KeysTabProps {
 function KeysTabInner({
     session,
     pattern,
-    setPattern,
+    scanning,
+    reading,
     data,
     selected,
     value,
@@ -65,7 +67,7 @@ function KeysTabInner({
     setViewMode,
     expandedKeys,
     toggleExpand,
-    keyTree,
+    setExpandedKeys,
     loadKeys,
     loadValue,
     delKey,
@@ -88,9 +90,8 @@ function KeysTabInner({
     currentWidthRef.current = sidebarWidth
 
     // Local filter state
-    const [localFilter, setLocalFilter] = useState('')
-    const [loadingMore, setLoadingMore] = useState(false)
-    const loadingMoreRef = useRef(false)
+    const [localFilter, setLocalFilter] = useState(pattern)
+    const [keyType, setKeyType] = useState('')
     const [flatLimit, setFlatLimit] = useState(200)
 
     useEffect(() => {
@@ -121,25 +122,62 @@ function KeysTabInner({
         isDraggingRef.current = true
         setIsDragging(true)
         startXRef.current = e.clientX
-        startWidthRef.current = sidebarWidth
+        startWidthRef.current = e.currentTarget.previousElementSibling?.clientWidth ?? sidebarWidth
     }
 
-    // Filter keys locally
-    const filteredKeyItems = useMemo(() => {
-        const list = Array.isArray(data.keys) ? data.keys : []
-        if (!localFilter.trim()) return list
-        const query = localFilter.toLowerCase().trim()
-        return list.filter((item) => {
-            const keyName = typeof item === 'string' ? item : item?.key || ''
-            return keyName.toLowerCase().includes(query)
-        })
-    }, [data.keys, localFilter])
+    const query = localFilter.trim()
+    const pendingPattern = query !== pattern && /[*?\[]/.test(query)
+    const counts = useMemo(() => {
+        const byType = new Map<RedisValueType, number>()
+        for (const item of data.keys) {
+            if (typeof item !== 'string' && TYPE_LABEL[item.type]) {
+                byType.set(item.type, (byType.get(item.type) ?? 0) + 1)
+            }
+        }
+        return Array.from(byType).sort((a, b) => b[1] - a[1])
+    }, [data.keys])
 
-    // Filtered tree when localFilter is present
-    const displayTree = useMemo(() => {
-        if (!localFilter.trim()) return keyTree
-        return buildKeyTree(filteredKeyItems, ':')
-    }, [keyTree, localFilter, filteredKeyItems])
+    const filteredKeyItems = useMemo(() => {
+        // Redis handles glob syntax. Never re-filter its results as a literal substring.
+        const text = query === pattern || pendingPattern ? '' : query.toLowerCase()
+        return data.keys.filter(item => {
+            if (keyType && (typeof item === 'string' || item.type !== keyType)) return false
+            const name = typeof item === 'string' ? item : item.key
+            return !text || name.toLowerCase().includes(text)
+        })
+    }, [data.keys, keyType, query, pattern, pendingPattern])
+
+    const displayTree = useMemo(() => buildKeyTree(filteredKeyItems), [filteredKeyItems])
+    useEffect(() => {
+        setFlatLimit(200)
+        if ((!query && !keyType) || pendingPattern) return
+        const expand = (nodes: KeyTreeNode[], keys: Set<string>) => {
+            for (const node of nodes) {
+                if (node.isLeaf) continue
+                keys.add(node.key)
+                expand(node.children, keys)
+            }
+        }
+        setExpandedKeys(previous => {
+            const next = new Set(previous)
+            expand(displayTree, next)
+            return next
+        })
+    }, [displayTree, query, pendingPattern, keyType, setExpandedKeys])
+
+    const updateQuery = (next: string) => {
+        setLocalFilter(next)
+        if (!next && (pattern || scanning)) void loadKeys(true, '')
+    }
+
+    const resetFilters = () => {
+        setKeyType('')
+        updateQuery('')
+    }
+
+    const scan = () => { if (!scanning) void loadKeys(true, query) }
+    const filtering = !!(query || pattern || keyType)
+    const more = String(data.cursor) !== '0'
 
     const copyKeyName = async (keyName: string) => {
         if (await copyText(keyName)) {
@@ -153,60 +191,22 @@ function KeysTabInner({
                 {/* Left Sidebar */}
                 <div className={k.redisSide} style={{ width: sidebarWidth }}>
                     <div className={k.redisSideHead}>
-                        <div className={k.dbRow}>
-                            <Select
-                                size="sm"
-                                value={db}
-                                onValueChange={(v) => switchDb(v)}
-                                options={Array.from({ length: 16 }, (_, i) => ({ value: i, label: `DB ${i}` }))}
-                                className={k.dbSelect}
-                            />
-                            <span className={k.redisDbCount} title={`${data.keys.length} / ${session.dbSize || 0}`}>
-                                {data.keys.length} / {session.dbSize || 0}
-                            </span>
-                        </div>
+                        <Select
+                            size="sm"
+                            value={db}
+                            onValueChange={v => switchDb(v)}
+                            options={Array.from({ length: 16 }, (_, i) => ({ value: i, label: 'DB ' + i }))}
+                            className={k.dbSelect}
+                        />
                         <div className={k.sideActions}>
-                            {onOpenCreateKey && (
-                                <Tooltip content={t('keys.addKey')}>
-                                    <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        icon={<Plus size={13} />}
-                                        onClick={onOpenCreateKey}
-                                    />
-                                </Tooltip>
-                            )}
                             <Tooltip content={t('keys.reload')}>
-                                <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    icon={<RotateCw size={13} />}
-                                    onClick={() => loadKeys(true)}
-                                />
+                                <Button size="sm" variant="ghost" icon={<RotateCw size={14} />}
+                                    aria-label={t('keys.reload')} loading={scanning} onClick={scan} />
                             </Tooltip>
-                            {String(data.cursor) !== '0' && (
-                                <Tooltip content={t('keys.more')}>
-                                    <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        loading={loadingMore}
-                                        disabled={loadingMore}
-                                        icon={<Download size={13} />}
-                                        onClick={async () => {
-                                            if (loadingMoreRef.current) return
-                                            loadingMoreRef.current = true
-                                            setLoadingMore(true)
-                                            try {
-                                                await loadKeys(false)
-                                            } finally {
-                                                loadingMoreRef.current = false
-                                                setLoadingMore(false)
-                                            }
-                                        }}
-                                    >
-                                        {t('keys.more')}
-                                    </Button>
-                                </Tooltip>
+                            {onOpenCreateKey && (
+                                <Button size="sm" variant="primary" icon={<Plus size={14} />} onClick={onOpenCreateKey}>
+                                    {t('keys.addKey')}
+                                </Button>
                             )}
                         </div>
                     </div>
@@ -215,26 +215,47 @@ function KeysTabInner({
                         <Input
                             size="sm"
                             placeholder={t('keys.searchPlaceholder')}
-                            value={localFilter || (pattern !== '*' ? pattern : '')}
-                            prefix={<Search size={12} style={{ color: 'var(--text-dim)' }} />}
+                            aria-label={t('keys.search')}
+                            value={localFilter}
+                            prefix={<Search size={14} />}
                             allowClear
-                            onChange={(e) => {
-                                const val = e.target.value
-                                setLocalFilter(val)
-                                setPattern(val ? (val.includes('*') ? val : `*${val}*`) : '*')
-                            }}
-                            onPressEnter={() => loadKeys(true)}
+                            onValueChange={updateQuery}
+                            onPressEnter={scan}
+                            onKeyDown={e => { if (e.key === 'Escape') resetFilters() }}
                             className={k.searchInput}
+                            suffix={<button type="button" className={k.scan} title={t('keys.scanHint')}
+                                aria-label={t('keys.scanHint')} onClick={scan} disabled={scanning}>
+                                <CornerDownLeft size={13} />
+                            </button>}
                         />
-                        <Segmented
-                            size="sm"
-                            value={viewMode}
-                            onValueChange={(v) => setViewMode(v as 'tree' | 'flat')}
-                            options={[
-                                { value: 'tree', label: <Folder size={12} /> },
-                                { value: 'flat', label: <TableIcon size={12} /> },
-                            ]}
-                        />
+                        <div className={k.filterLine}>
+                            <Select<string>
+                                size="sm"
+                                value={keyType || 'all'}
+                                onValueChange={v => setKeyType(v === 'all' ? '' : v)}
+                                style={{ width: 'min(55%, 145px)' }}
+                                options={[
+                                    {value: 'all', label: t('keys.allTypes')},
+                                    ...Object.entries(TYPE_LABEL).map(([type, label]) => ({
+                                        value: type, label: label + ' · ' + (counts.find(([key]) => key === type)?.[1] ?? 0),
+                                    })),
+                                ]}
+                            />
+                            <Segmented
+                                size="sm"
+                                value={viewMode}
+                                onValueChange={v => setViewMode(v as 'tree' | 'flat')}
+                                options={[
+                                    { value: 'tree', label: <Folder size={14} aria-label={t('keys.tree')} /> },
+                                    { value: 'flat', label: <TableIcon size={14} aria-label={t('keys.flat')} /> },
+                                ]}
+                            />
+                        </div>
+                        {query !== pattern && (
+                            <button type="button" className={k.scanHint} onClick={scan}>
+                                {pendingPattern ? t('keys.globHint') : t('keys.scanHint')}
+                            </button>
+                        )}
                     </div>
 
                     <div
@@ -249,12 +270,8 @@ function KeysTabInner({
                     >
                         {filteredKeyItems.length === 0 && (
                             <div className={k.redisEmpty}>
-                                <span>{data.keys.length === 0 ? t('keys.noKeys') : t('keys.noMatches')}</span>
-                                {data.keys.length === 0 && onOpenCreateKey && (
-                                    <Button size="sm" variant="primary" icon={<Plus size={12} />} onClick={onOpenCreateKey}>
-                                        {t('keys.addKey')}
-                                    </Button>
-                                )}
+                                <span>{scanning ? t('common:loading') : filtering ? t('keys.noMatches') : t('keys.noKeys')}</span>
+                                {filtering && <Button size="sm" onClick={resetFilters}>{t('keys.reset')}</Button>}
                             </div>
                         )}
                         {filteredKeyItems.length > 0 && (
@@ -287,9 +304,16 @@ function KeysTabInner({
                                     ]
 
                                     return (
-                                        <Dropdown key={keyName} items={contextMenu} trigger="contextMenu">
+                                        <Dropdown key={keyName} items={contextMenu} trigger="contextMenu" triggerClassName={k.keyDropdown}>
                                             <div
                                                 className={`${k.redisKey} ${isSelected ? k.active : ''}`}
+                                                tabIndex={0}
+                                                onKeyDown={e => {
+                                                    if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                                                        e.preventDefault()
+                                                        loadValue(keyName)
+                                                    }
+                                                }}
                                                 onClick={() => loadValue(keyName)}
                                                 title={keyName}
                                             >
@@ -309,13 +333,14 @@ function KeysTabInner({
                                                 <Tooltip content={t('keys.deleteKeyTooltip', { key: keyName })}>
                                                     <button
                                                         type="button"
+                                                        aria-label={t('keys.deleteKey')}
                                                         className={k.keyDelBtn}
                                                         onClick={(e) => {
                                                             e.stopPropagation()
                                                             delKey(keyName)
                                                         }}
                                                     >
-                                                        <Trash2 size={12} />
+                                                        <Trash2 size={13} />
                                                     </button>
                                                 </Tooltip>
                                             </div>
@@ -343,6 +368,15 @@ function KeysTabInner({
                             )
                         )}
                     </div>
+                    <div className={k.keyFooter} aria-live="polite">
+                        <span>{filtering
+                            ? t('keys.matches', {count:filteredKeyItems.length, total:data.keys.length})
+                            : t('keys.loaded', {count:data.keys.length})}</span>
+                        {filtering && <Button size="sm" variant="link" onClick={resetFilters}>{t('keys.reset')}</Button>}
+                        {more && <Button size="sm" disabled={scanning} onClick={() => loadKeys(false)}>
+                            {t('keys.more')}
+                        </Button>}
+                    </div>
                 </div>
 
                 {/* Resizable Divider */}
@@ -353,7 +387,7 @@ function KeysTabInner({
 
                 {/* Right Main Content */}
                 <div className={k.redisMain}>
-                    {selected && value ? (
+                    {selected && value && !reading ? (
                         <>
                             <KeyHeader
                                 session={session}
@@ -427,18 +461,47 @@ function KeysTabInner({
                                 />
                             )}
                         </>
+                    ) : reading ? (
+                        <div className={k.emptyMain} role="status"><Loader2 size={22} className={k.spinner} />{selected}</div>
                     ) : (
                         <div className={k.emptyMain}>
-                            <Database size={52} style={{ color: 'var(--text-faint)', opacity: 0.6 }} />
-                            <div className={k.emptyTitle}>{t('keys.noKeySelectedTitle')}</div>
-                            <div className={k.emptySubtitle}>
-                                {t('keys.noKeySelectedDesc')}
+                            <div className={k.overview}>
+                                <div className={k.overviewTitle}>
+                                    <span className={k.dbIcon}><Database size={21} /></span>
+                                    <div>
+                                        <strong>DB {db}</strong>
+                                        <div>{t('keys.keyCount')} · {session.dbSize?.toLocaleString() ?? '—'}</div>
+                                    </div>
+                                </div>
+                                {counts.length > 0 && (
+                                    <>
+                                        <div className={k.distributionHeading}>
+                                            <strong>{t('keys.distribution')}</strong>
+                                            <span>{t('keys.loaded', { count: data.keys.length })}</span>
+                                        </div>
+                                        <div className={k.distribution} aria-hidden>
+                                            {counts.map(([type, count]) => (
+                                                <span key={type} style={{flex:count, background:TYPE_COLOR[type].solid}} />
+                                            ))}
+                                        </div>
+                                        <div className={k.legend}>
+                                            {counts.map(([type, count]) => (
+                                                <button type="button" key={type} aria-pressed={type === keyType}
+                                                    onClick={() => setKeyType(type === keyType ? '' : type)}>
+                                                    <i style={{background:TYPE_COLOR[type].solid}} />
+                                                    {TYPE_LABEL[type]} <b>{count}</b>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </>
+                                )}
+                                <p>{t('keys.noKeySelectedDesc')}</p>
+                                {onOpenCreateKey && (
+                                    <Button size="sm" icon={<Plus size={14} />} onClick={onOpenCreateKey}>
+                                        {t('keys.addKey')}
+                                    </Button>
+                                )}
                             </div>
-                            {onOpenCreateKey && (
-                                <Button variant="primary" icon={<Plus size={13} />} onClick={onOpenCreateKey}>
-                                    {t('keys.createKeyBtn')}
-                                </Button>
-                            )}
                         </div>
                     )}
                 </div>

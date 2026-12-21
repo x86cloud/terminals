@@ -219,10 +219,10 @@ export default function KeyHeader({
                     }}
                 >
                     <Tooltip content={t('header.ttlTooltip')}>
-                        <span className={h.ttlTag}>
+                        <button type="button" className={h.ttlTag}>
                             <Clock size={11} style={{ color: ttlInfo.isPermanent ? 'var(--ok)' : 'var(--warn)' }} />
                             TTL: {ttlInfo.text}
-                        </span>
+                        </button>
                     </Tooltip>
                 </Popover>
 
@@ -237,7 +237,7 @@ export default function KeyHeader({
                     cancelText={t('viewers.common.cancel')}
                     danger
                 >
-                    <Button size="sm" variant="danger" icon={<Trash2 size={13} />}>
+                    <Button size="sm" variant="danger-ghost" icon={<Trash2 size={13} />}>
                         {t('viewers.common.delete')}
                     </Button>
                 </Popconfirm>

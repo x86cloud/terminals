@@ -192,12 +192,13 @@ export default function AgentPage({
                                         modelId={modelId}
                                         onModelChange={setModelId}
                                         models={settings.aiModels || []}
+                                        fallbackMultimodal={!!settings.aiEnableMultimodal}
                                         workspaceDir={workspaceDir}
                                         onPickWorkspace={() => void handlePickWorkspace()}
                                         onClearWorkspace={handleClearWorkspace}
                                         subagents={subagents}
                                         aiEnabled={!!settings.aiEnabled}
-                                        onSend={(txt, mentions) => void sendMessage(txt, mentions)}
+                                        onSend={(txt, mentions, imgs) => void sendMessage(txt, mentions, imgs)}
                                         onStop={() => void stopRun()}
                                         externalDraft={draft}
                                         onExternalDraftConsumed={() => setDraft(null)}
@@ -238,12 +239,13 @@ export default function AgentPage({
                                 modelId={modelId}
                                 onModelChange={setModelId}
                                 models={settings.aiModels || []}
+                                fallbackMultimodal={!!settings.aiEnableMultimodal}
                                 workspaceDir={workspaceDir}
                                 onPickWorkspace={() => void handlePickWorkspace()}
                                 onClearWorkspace={handleClearWorkspace}
                                 subagents={subagents}
                                 aiEnabled={!!settings.aiEnabled}
-                                onSend={(txt, mentions) => void sendMessage(txt, mentions)}
+                                onSend={(txt, mentions, imgs) => void sendMessage(txt, mentions, imgs)}
                                 onStop={() => void stopRun()}
                                 externalDraft={draft}
                                 onExternalDraftConsumed={() => setDraft(null)}

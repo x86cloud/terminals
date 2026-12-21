@@ -104,7 +104,18 @@
     "workspaceUnsetTip": "Select a local workspace folder for the Main Agent",
     "workspaceClearTip": "Clear workspace binding for this conversation",
     "slashHeader": "Conversation mode",
-    "planSelected": "Switched to plan mode"
+    "planSelected": "Switched to plan mode",
+    "addImage": "Add image",
+    "addImageTip": "Add images (up to {{max}}, supports Ctrl+V paste & drag-drop)",
+    "removeImage": "Remove image",
+    "imageAlt": "Attached image {{index}}",
+    "imagePreviewTitle": "Image Preview",
+    "imagePreviewAlt": "Zoomed preview image",
+    "imageLimitReached": "Up to {{max}} images per message",
+    "imageTooLarge": "Some images still exceed 2MB after compression and were skipped",
+    "imageUnsupported": "Ignored non-image or unreadable files",
+    "multimodalDisabledHint": "Current model does not have multimodal enabled; images will be ignored on send (switch model or enable in Settings)",
+    "multimodalRequiredToSend": "Current model is not multimodal and cannot send images alone; switch to a multimodal model or enter text"
   },
   "subPanel": {
     "title": "Agents",

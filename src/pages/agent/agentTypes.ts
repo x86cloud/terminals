@@ -114,6 +114,7 @@ export interface ChatTurn {
     id: string
     role: 'user' | 'assistant'
     content: string
+    images?: string[]
     items: TimelineItem[]
     streaming?: boolean
     error?: string

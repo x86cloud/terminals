@@ -13,14 +13,13 @@
 }
 
 .tabBar {
-    height: 40px;
-    min-height: 40px;
+    .db-toolbar();
+    container-type: inline-size;
     background: @stage-bg;
-    border-bottom: none;
+    border-bottom: 1px solid @border-strong;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 10px;
     flex-shrink: 0;
     box-sizing: border-box;
     user-select: none;
@@ -31,6 +30,7 @@
     align-items: center;
     gap: 4px;
     height: 100%;
+    min-width: 0;
     overflow-x: auto;
     overflow-y: hidden;
     scrollbar-width: none;
@@ -45,7 +45,8 @@
     align-items: center;
     gap: 6px;
     padding: 0 11px;
-    font-size: 12.5px;
+    font: inherit;
+    font-size: 13px;
     font-weight: 500;
     color: @text-dim;
     background: transparent;
@@ -75,7 +76,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 0 12px;
+    padding-left: 8px;
     flex-shrink: 0;
 }
 
@@ -111,7 +112,14 @@
     border-bottom: 1px solid @border;
 }
 
-.tabBar { .db-toolbar(); }
-.tabList { min-width: 0; }
-.tabItem.active { background: var(--accent-soft); color: var(--accent); }
-.tabRight { flex: none; padding: 0; }
+.statusTag[data-state] { color: @warn-text; background: @warn-bg; }
+.statusTag[data-state='closed'] { color: @ok-text; background: @ok-bg; }
+.statusTag[data-state='open'] { color: @danger-text; background: @danger-bg; }
+
+@container (max-width: 850px) {
+    .tabItem { padding: 0 7px; }
+    .tabRight { display: none; }
+}
+@container (max-width: 670px) {
+    .tabItem svg { display: none; }
+}

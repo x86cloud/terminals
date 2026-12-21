@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { Button, Tooltip, Dropdown, toast, type DropdownItem } from '@/components/ui'
-import { FileText, Folder, Trash2, Copy } from 'lucide-react'
+import { FileText, Folder, FolderOpen, ChevronRight, Trash2, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { copyText } from '@/utils'
 import { KeyTreeNode, TYPE_COLOR, TYPE_SHORT_LABEL } from './redisTypes'
@@ -73,10 +73,21 @@ export default function KeyItemTree({
 
                 return (
                     <React.Fragment key={node.key}>
-                        <Dropdown items={menuItems} trigger="contextMenu">
+                        <Dropdown items={menuItems} trigger="contextMenu" triggerClassName={t.treeDropdown}>
                             <div
                                 className={`${t.treeRow} ${isSelected ? t.active : ''}`}
-                                style={{ paddingLeft: `${level * 14 + 6}px` }}
+                                style={{ paddingLeft: Math.min(level * 15 + 6, 98) }}
+                                tabIndex={0}
+                                onKeyDown={e => {
+                                    if (e.target !== e.currentTarget) return
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault()
+                                        e.currentTarget.click()
+                                    } else if (!node.isLeaf && e.key === (isExpanded ? 'ArrowLeft' : 'ArrowRight')) {
+                                        e.preventDefault()
+                                        onToggleExpand(node.key)
+                                    }
+                                }}
                                 onClick={() => {
                                     if (node.isLeaf && node.fullKey) {
                                         onSelectKey(node.fullKey)
@@ -93,13 +104,19 @@ export default function KeyItemTree({
                                             onToggleExpand(node.key)
                                         }}
                                     >
-                                        ▶
+                                        <ChevronRight size={12} />
                                     </span>
                                 ) : (
-                                    <span style={{ width: 14 }} />
+                                    <span className={t.treeLeafSpacer} />
                                 )}
-                                <span className={t.treeIcon}>
-                                    {node.isLeaf ? <FileText size={13} /> : <Folder size={13} />}
+                                <span className={t.treeIcon} style={{ color: node.isLeaf ? typeStyle?.solid : undefined }}>
+                                    {node.isLeaf ? (
+                                        <FileText size={15} />
+                                    ) : isExpanded ? (
+                                        <FolderOpen size={15} />
+                                    ) : (
+                                        <Folder size={15} />
+                                    )}
                                 </span>
                                 <span className={t.treeLabel} title={node.fullKey || node.name}>
                                     {node.name}
@@ -118,31 +135,35 @@ export default function KeyItemTree({
                                     </span>
                                 )}
 
-                                {!node.isLeaf && <span className={t.treeCount}>({node.count})</span>}
+                                {!node.isLeaf && <span className={t.treeCount}>{node.count}</span>}
 
                                 {!node.isLeaf ? (
                                     <Tooltip content={tr('keys.deleteFolderTooltip', { name: node.name, count: node.count })}>
-                                        <Button
-                                            size="sm"
-                                            variant="danger-ghost"
-                                            icon={<Trash2 size={12} />}
+                                        <button
+                                            type="button"
+                                            className={t.treeDelBtn}
+                                            aria-label={tr('keys.deleteFolder', { count: node.count })}
                                             onClick={(e) => {
                                                 e.stopPropagation()
                                                 onDeleteFolder(node)
                                             }}
-                                        />
+                                        >
+                                            <Trash2 size={13} />
+                                        </button>
                                     </Tooltip>
                                 ) : (
                                     <Tooltip content={tr('keys.deleteKeyTooltip', { key: node.fullKey })}>
-                                        <Button
-                                            size="sm"
-                                            variant="danger-ghost"
-                                            icon={<Trash2 size={12} />}
+                                        <button
+                                            type="button"
+                                            className={t.treeDelBtn}
+                                            aria-label={tr('keys.deleteKey')}
                                             onClick={(e) => {
                                                 e.stopPropagation()
                                                 if (node.fullKey) onDeleteKey(node.fullKey)
                                             }}
-                                        />
+                                        >
+                                            <Trash2 size={13} />
+                                        </button>
                                     </Tooltip>
                                 )}
                             </div>

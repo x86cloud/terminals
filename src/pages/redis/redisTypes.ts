@@ -180,13 +180,22 @@ export const TYPE_SHORT_LABEL: Record<RedisValueType, string> = {
     stream: 'STRM',
 }
 
-export const TYPE_COLOR: Record<RedisValueType, { bg: string; text: string; border: string }> = {
-    string: { bg: 'rgba(16, 185, 129, 0.1)', text: '#10b981', border: 'rgba(16, 185, 129, 0.2)' },
-    hash: { bg: 'rgba(245, 158, 11, 0.1)', text: '#f59e0b', border: 'rgba(245, 158, 11, 0.2)' },
-    list: { bg: 'rgba(59, 130, 246, 0.1)', text: '#3b82f6', border: 'rgba(59, 130, 246, 0.2)' },
-    set: { bg: 'rgba(139, 92, 246, 0.1)', text: '#8b5cf6', border: 'rgba(139, 92, 246, 0.2)' },
-    zset: { bg: 'rgba(6, 182, 212, 0.1)', text: '#06b6d4', border: 'rgba(6, 182, 212, 0.2)' },
-    stream: { bg: 'rgba(236, 72, 153, 0.1)', text: '#ec4899', border: 'rgba(236, 72, 153, 0.2)' },
+function typeColors(solid: string) {
+    return {
+        solid,
+        text: 'color-mix(in srgb, ' + solid + ' 65%, var(--text))',
+        bg: 'color-mix(in srgb, ' + solid + ' 11%, transparent)',
+        border: 'color-mix(in srgb, ' + solid + ' 17%, transparent)',
+    }
+}
+
+export const TYPE_COLOR: Record<RedisValueType, ReturnType<typeof typeColors>> = {
+    string: typeColors('#12a77b'),
+    hash: typeColors('#e28b23'),
+    list: typeColors('#4682ef'),
+    set: typeColors('#905aea'),
+    zset: typeColors('#0ca6c0'),
+    stream: typeColors('#db5388'),
 }
 
 export function formatTtl(ttlSec: number | undefined | null): { text: string; isPermanent: boolean; isExpired: boolean } {

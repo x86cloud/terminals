@@ -4,17 +4,27 @@
 .panel {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
     padding: 16px;
     flex: 1;
     overflow-y: auto;
     background: @stage-bg;
 }
 
+.sectionCard {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    background: @tonal-bg;
+    border: 1px solid @border;
+    border-radius: @radius-md;
+}
+
 .subHead {
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 600;
-    color: @text-dim;
+    color: @text;
 }
 
 .row {
@@ -47,10 +57,10 @@
     gap: 6px;
     max-height: 280px;
     overflow-y: auto;
-    background: @stage-bg;
-    border: 1px solid color-mix(in srgb, @border 75%, transparent);
-    border-radius: @radius-sm;
-    padding: 8px;
+    background: @tonal-bg;
+    border: 1px solid @border;
+    border-radius: @radius-md;
+    padding: 10px 12px;
 }
 
 .msgItem {

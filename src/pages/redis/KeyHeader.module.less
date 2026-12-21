@@ -6,11 +6,12 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    height: 40px;
-    min-height: 40px;
-    padding: 0 12px;
+    min-height: 48px;
+    flex-wrap: wrap;
+    padding: 8px 14px;
     background: @stage-bg;
     border: none;
+    border-bottom: 1px solid @border;
     border-radius: 0;
     flex-shrink: 0;
     box-sizing: border-box;
@@ -21,7 +22,7 @@
     align-items: center;
     gap: 8px;
     flex: 1;
-    min-width: 0;
+    min-width: min(100%, 210px);
 }
 
 .typeBadge {
@@ -40,7 +41,7 @@
 
 .keyName {
     font-family: @font-mono;
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 600;
     color: @text;
     .ellipsis();
@@ -61,7 +62,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    flex-shrink: 0;
+    flex-wrap: wrap;
 }
 
 .ttlTag {
@@ -69,7 +70,7 @@
     align-items: center;
     gap: 4px;
     cursor: pointer;
-    font-size: 11px;
+    font-size: 12px;
     padding: 2px 8px;
     border-radius: @radius-sm;
     background: @tonal-bg;
@@ -87,10 +88,18 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 11px;
+    font-size: 12px;
     padding: 2px 8px;
     border-radius: @radius-sm;
     background: @tonal-bg;
     border: none;
     color: @text-dim;
+}
+
+@container redis-view (max-width: 590px) {
+    .header { gap: 5px; padding: 6px 9px; }
+    .leftSection { gap: 4px; min-width: min(100%, 170px); }
+    .rightSection { gap: 3px; }
+    .keyName { font-size: 13px; }
+    .sizeTag, .ttlTag { padding-inline: 4px; }
 }

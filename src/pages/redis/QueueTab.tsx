@@ -35,48 +35,50 @@ export default function QueueTab({
 
     return (
         <div className={q.panel}>
-            <div className={q.row} style={{ gap: 8, alignItems: 'center' }}>
-                <Input
-                    style={{ flex: 1 }}
-                    placeholder={t('queue.queueName')}
-                    value={qName}
-                    onChange={(e) => setQName(e.target.value)}
-                />
-                <Select
-                    style={{ width: 190 }}
-                    value={qMode}
-                    onValueChange={(v) => setQMode(v)}
-                    options={[
-                        { value: 'list', label: 'List (RPUSH/BLPOP)' },
-                        { value: 'stream', label: 'Stream (XADD/XREAD)' },
-                    ]}
-                />
-                <span style={{ fontSize: 12, opacity: 0.85, whiteSpace: 'nowrap' }}>
-                    {t('queue.length', { len: qLen })}
-                </span>
-            </div>
-            <div className={q.row} style={{ gap: 8, alignItems: 'center', marginTop: 8 }}>
-                <Input
-                    style={{ flex: 1 }}
-                    placeholder={t('queue.msgContent')}
-                    value={qPayload}
-                    onChange={(e) => setQPayload(e.target.value)}
-                />
-                <Button variant="primary" onClick={enqueue}>
-                    {t('queue.enqueue')}
-                </Button>
-                <span style={{ fontSize: 12, opacity: 0.85 }}>{t('queue.timeoutSec')}</span>
-                <InputNumber
-                    min={0}
-                    style={{ width: 80 }}
-                    value={qTimeout}
-                    onValueChange={(v) => setQTimeout(v || 0)}
-                />
-                <Button onClick={dequeue}>{t('queue.dequeue')}</Button>
+            <div className={q.sectionCard}>
+                <div className={q.row} style={{ gap: 8, alignItems: 'center' }}>
+                    <Input
+                        style={{ flex: 1 }}
+                        placeholder={t('queue.queueName')}
+                        value={qName}
+                        onChange={(e) => setQName(e.target.value)}
+                    />
+                    <Select
+                        style={{ width: 190 }}
+                        value={qMode}
+                        onValueChange={(v) => setQMode(v)}
+                        options={[
+                            { value: 'list', label: 'List (RPUSH/BLPOP)' },
+                            { value: 'stream', label: 'Stream (XADD/XREAD)' },
+                        ]}
+                    />
+                    <span style={{ fontSize: 12, opacity: 0.85, whiteSpace: 'nowrap' }}>
+                        {t('queue.length', { len: qLen })}
+                    </span>
+                </div>
+                <div className={q.row} style={{ gap: 8, alignItems: 'center' }}>
+                    <Input
+                        style={{ flex: 1 }}
+                        placeholder={t('queue.msgContent')}
+                        value={qPayload}
+                        onChange={(e) => setQPayload(e.target.value)}
+                    />
+                    <Button variant="primary" onClick={enqueue}>
+                        {t('queue.enqueue')}
+                    </Button>
+                    <span style={{ fontSize: 12, opacity: 0.85 }}>{t('queue.timeoutSec')}</span>
+                    <InputNumber
+                        min={0}
+                        style={{ width: 80 }}
+                        value={qTimeout}
+                        onValueChange={(v) => setQTimeout(v || 0)}
+                    />
+                    <Button onClick={dequeue}>{t('queue.dequeue')}</Button>
+                </div>
             </div>
             {qOut && (
-                <div className={q.msgItem} style={{ marginTop: 12 }}>
-                    <span className={q.msgChan}>[{qOut.id}]</span>
+                <div className={q.msgItem}>
+                    <span className={q.msgId}>[{qOut.id}]</span>
                     <span className={q.msgPayload}>{fmtFields(qOut.payload)}</span>
                 </div>
             )}
