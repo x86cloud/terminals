@@ -109,7 +109,7 @@
     "agent": "AI 智能体页面渲染异常",
     "aiAgent": "AI 智能体渲染异常"
   },
-  "resizeColTooltip": "拖动调整列宽，双击自适应最佳宽度",
+  "resizeColTooltip": "拖动或按左右方向键调整列宽，双击或按 Enter 自适应",
   "copiedSelected": "已复制选中终端内容",
   "selectTextFirst": "请先用鼠标划选终端文本内容",
   "containerTerminal": "容器终端 (Exec)",

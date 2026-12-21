@@ -14,6 +14,11 @@
     box-sizing: border-box;
 }
 
+.db-table-fonts() {
+    --table-font-size: 14px;
+    --table-header-font-size: 13px;
+}
+
 .db-workspace() {
     .sideTree { .db-navigation(); }
     .sideHead, .tabBar { .db-toolbar(); }
@@ -21,5 +26,8 @@
     .sideTitle svg { color: var(--accent); }
     .treeWrap { padding: 8px 10px; scrollbar-width: thin; }
     .treeWrap::-webkit-scrollbar { display: block; width: 5px; }
-    .mainArea { min-width: 0; }
+    .mainArea {
+        min-width: 0;
+        .db-table-fonts();
+    }
 }

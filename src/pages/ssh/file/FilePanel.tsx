@@ -55,12 +55,14 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
             {
                 key: 'name',
                 label: t('common:name'),
+                width: 160,
                 minWidth: 160,
             },
             {
                 key: 'size',
                 label: t('common:size'),
                 width: 86,
+                autoExpand: false,
                 minWidth: 70,
                 align: 'right',
             },
@@ -69,7 +71,8 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
             list.push({
                 key: 'modTime',
                 label: t('file:modTime'),
-                width: 140,
+                width: 148,
+                autoExpand: false,
                 minWidth: 110,
             })
         }
@@ -77,7 +80,8 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
             list.push({
                 key: 'mode',
                 label: t('file:permissions'),
-                width: 96,
+                width: 104,
+                autoExpand: false,
                 minWidth: 80,
             })
         }
@@ -540,7 +544,7 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
             >
                 <ResizableTable
                     cols={cols}
-                    wrapperClassName={fp.sftpTableWrapper}
+                    data={visible}
                     className={fp.sftpTable}
                 >
                     <tbody>
@@ -561,10 +565,12 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
                         {!loading &&
                             visible.map((item, index) => {
                                 const isSelected = selected.includes(item.path)
+                                const modified = showTime ? formatTime(item.modTime) : ''
                                 return (
                                     <tr
                                         key={item.path}
-                                        className={`${fp.fileTr}${isSelected ? ' ' + fp.selected : ''}`}
+                                        className={fp.fileTr}
+                                        aria-selected={isSelected}
                                         onClick={(e) => onRowClick(e, item, index)}
                                         onDoubleClick={() => open(item)}
                                         onContextMenu={(e) => {
@@ -585,16 +591,16 @@ export default function FilePanel({ sessionId, homeDir, nativeDrop, reconnectSeq
                                                 </span>
                                             </div>
                                         </td>
-                                        <td className={fp.cellSize}>
+                                        <td className={fp.cellSize} data-numeric>
                                             {item.isDir ? '-' : formatSize(item.size)}
                                         </td>
                                         {showTime && (
-                                            <td className={fp.cellTime}>
-                                                {formatTime(item.modTime)}
+                                            <td className={fp.cellTime} title={modified}>
+                                                {modified}
                                             </td>
                                         )}
                                         {showMode && (
-                                            <td className={fp.cellMode}>
+                                            <td className={fp.cellMode} title={item.mode}>
                                                 {item.mode}
                                             </td>
                                         )}

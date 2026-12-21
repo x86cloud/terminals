@@ -219,32 +219,17 @@
 }
 
 .headerColText {
+    flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-weight: 600;
-    font-size: 12px;
-}
-
-.pkBadge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 10px;
-    font-weight: 700;
-    color: #eab308;
-    background: rgba(234, 179, 8, 0.15);
-    border: 1px solid rgba(234, 179, 8, 0.35);
-    padding: 0 4px;
-    height: 16px;
-    border-radius: 3px;
-    flex-shrink: 0;
-    line-height: 1;
 }
 
 .cellText {
+    vertical-align: middle;
     font-family: @font-mono;
-    font-size: 12px;
+    font-size: 13px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -252,9 +237,8 @@
     max-width: 100%;
 }
 
-.nullCell {
-    color: @text-faint;
-    font-style: italic;
+[data-align='right'] .headerColText {
+    text-align: right;
 }
 
 .jsonCell {
@@ -262,7 +246,7 @@
     cursor: pointer;
     font-family: @font-mono;
     font-weight: 500;
-    font-size: 11.5px;
+    font-size: 12.5px;
     padding: 1px 6px;
     border-radius: 4px;
     background: rgba(59, 130, 246, 0.08);

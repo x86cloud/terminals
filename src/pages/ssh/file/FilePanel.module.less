@@ -169,86 +169,18 @@
     overflow: hidden;
 }
 
-.sftpTableWrapper {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    border: none !important;
-    border-radius: 0 !important;
-    background: @stage-bg !important;
-    position: relative;
-}
-
 .sftpTable {
-    table-layout: fixed;
-    border-collapse: separate;
-    border-spacing: 0;
-    font-size: 12px;
-    min-width: 100%;
-    background: @stage-bg;
-
-    th {
-        background: @table-head-bg !important;
-        color: @text-dim !important;
-        font-weight: 600 !important;
-        font-size: 11.5px !important;
-        position: sticky !important;
-        top: 0;
-        z-index: 5;
-        border-bottom: none !important;
-        border-right: none !important;
-        user-select: none;
-        padding: 5px 10px !important;
-        box-shadow: none !important;
-        box-sizing: border-box;
-
-        &:first-child {
-            border-top-left-radius: @radius;
-            border-bottom-left-radius: @radius;
-        }
-
-        &:last-child {
-            border-top-right-radius: @radius;
-            border-bottom-right-radius: @radius;
-        }
-    }
-
-    td {
-        border-right: none !important;
-        border-bottom: 1px solid @split-line !important;
-        padding: 4px 10px !important;
-        height: 28px !important;
-        line-height: 20px !important;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        vertical-align: middle;
-        box-sizing: border-box;
-    }
+    --table-row-height: 29px;
+    --table-head-height: 32px;
+    --table-font-size: 13.5px;
 }
 
 .fileTr {
-    background: @stage-bg;
-    transition: background 0.1s ease;
     cursor: default;
     user-select: none;
 
-    &:hover {
-        background: color-mix(in srgb, @text 4%, @stage-bg) !important;
-    }
-
-    &.selected {
-        background: color-mix(in srgb, @accent 12%, @stage-bg) !important;
-
-        td {
-            color: @accent !important;
-        }
-
-        .cellSize,
-        .cellTime,
-        .cellMode {
-            color: color-mix(in srgb, @accent 80%, @text-dim) !important;
-        }
+    &[aria-selected='true'] .fileName {
+        color: @accent-dim;
     }
 }
 
@@ -282,14 +214,13 @@
 .cellTime,
 .cellMode {
     color: @text-dim;
-    font-size: 11.5px;
+    font-size: 12.5px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 
 .cellSize {
-    text-align: right;
     font-family: @font-mono;
 }
 
@@ -302,7 +233,6 @@
     padding: 36px 12px !important;
     text-align: center !important;
     color: @text-dim !important;
-    font-size: 12.5px !important;
     border-right: none !important;
 }
 

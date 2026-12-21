@@ -1,0 +1,77 @@
+html, body {
+    background: transparent;
+    user-select: none;
+}
+
+body {
+    padding: 8px 10px 12px;
+}
+
+#tray-menu {
+    display: grid;
+    grid-template-rows: 1fr 1px 1fr;
+    gap: 4px;
+    height: 100%;
+    padding: 5px;
+    background: var(--bg-1-solid);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08);
+
+    [role='separator'] {
+        margin-inline: 8px;
+        background: var(--border);
+    }
+
+    button {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        padding: 0 11px;
+        color: var(--text);
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        font: inherit;
+        font-size: 13.5px;
+        font-weight: 500;
+        text-align: left;
+        cursor: pointer;
+        white-space: nowrap;
+
+        &:hover, &:focus-visible {
+            background: var(--accent-soft);
+            color: color-mix(in srgb, var(--accent) 68%, var(--text));
+        }
+
+        &:focus-visible {
+            outline: 1px solid currentColor;
+            outline-offset: -1px;
+        }
+
+        &:active { background: var(--accent-dim-2); }
+    }
+
+    svg {
+        width: 17px;
+        height: 17px;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        fill: none;
+        flex: none;
+    }
+
+    #show svg { color: var(--accent); }
+
+    #quit {
+        svg { color: var(--text-dim); }
+
+        &:hover, &:focus-visible {
+            color: var(--danger-text);
+            background: var(--danger-bg);
+            svg { color: inherit; }
+        }
+    }
+}

@@ -53,7 +53,7 @@
     width: 100%;
     border-collapse: separate;
     border-spacing: 0;
-    font-size: @font-size;
+    font-size: var(--table-font-size, @font-size);
     color: @text;
 
     &.fixedLayout {
@@ -73,7 +73,7 @@
     background: @table-head-bg;
     color: @text-dim;
     font-weight: 600;
-    font-size: 12px;
+    font-size: var(--table-header-font-size, 12px);
     padding: 8px 10px;
     border-bottom: none;
     text-align: left;

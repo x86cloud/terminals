@@ -1,174 +1,187 @@
-/* ResizableTable 可拖宽列表格组件样式 */
 @import (reference) '../styles/variables.less';
 @import (reference) '../styles/mixins.less';
 
 .tableWrapper {
     flex: 1;
     .fill();
-    min-height: 0;
-    overflow: auto;
-    border: none;
-    margin: 0;
-    border-radius: 0;
-    background: @stage-bg;
     position: relative;
-
-    &.isResizing {
-        cursor: col-resize;
-        user-select: none;
-
-        /* 拖拽中禁用平滑过渡，确保 60fps 极速跟手 */
-        * {
-            transition: none !important;
-        }
-    }
+    overflow: auto;
+    isolation: isolate;
+    background: @stage-bg;
 }
 
 .table {
     table-layout: fixed;
     border-collapse: separate;
     border-spacing: 0;
-    font-size: 12.5px;
     min-width: 100%;
+    font-size: var(--table-font-size, 14px);
+    font-variant-numeric: tabular-nums;
+    line-height: 20px;
+    color: @text;
 
-    th,
-    td {
-        border-right: none;
-        border-bottom: 1px solid @split-line;
-        padding: 7px 10px;
+    th, td {
+        box-sizing: border-box;
+        padding: 3px 12px;
         text-align: left;
         white-space: nowrap;
+        vertical-align: middle;
+        border-bottom: 1px solid @split-line;
+    }
+
+    td {
+        height: var(--table-row-height, 33px);
         overflow: hidden;
         text-overflow: ellipsis;
-        box-sizing: border-box;
-        vertical-align: middle;
+
+        &:not(:last-child) {
+            border-right: 1px solid @split-line;
+        }
     }
 
     th {
+        position: sticky;
+        top: 0;
+        z-index: 3;
+        height: var(--table-head-height, 36px);
         background: @table-head-bg;
-        color: @text-dim;
+        border-bottom-color: @border-strong;
+        font-size: var(--table-header-font-size, 13px);
         font-weight: 600;
-        font-size: 12px;
-        position: sticky !important;
-        top: 0;
-        z-index: 5;
-        overflow: visible;
-        box-shadow: none;
         user-select: none;
-        border-bottom: none;
 
-        &:first-child {
-            border-top-left-radius: @radius;
-            border-bottom-left-radius: @radius;
+        &[data-align='center'] .thInner { justify-content: center; }
+        &[data-align='right'] .thInner { justify-content: flex-end; }
+        &:hover, &:focus-within { z-index: 4; }
+
+        &[aria-sort], &.thResizing {
+            background: color-mix(in srgb, @accent 7%, @table-head-bg);
+            color: color-mix(in srgb, @accent 72%, @text);
+            border-bottom-color: @accent;
         }
 
-        &:last-child {
-            border-top-right-radius: @radius;
-            border-bottom-right-radius: @radius;
+        &.thResizing { z-index: 6; }
+    }
+
+    > tbody > tr {
+        &:nth-child(even) {
+            background: color-mix(in srgb, @text 2.3%, @stage-bg);
         }
 
-        &.thResizing {
-            background: color-mix(in srgb, @accent 8%, @table-head-bg);
-            color: @accent;
+        &:hover:not(:has(> td[colspan])), &:focus-within {
+            background: color-mix(in srgb, @accent 7%, @stage-bg);
+        }
+
+        &[aria-selected='true'] {
+            background: color-mix(in srgb, @accent 13%, @stage-bg);
+            box-shadow: inset 2px 0 @accent;
         }
     }
 
-    .thFiller {
-        position: sticky !important;
-        top: 0;
-        z-index: 5;
+    [data-numeric] { text-align: right; }
+
+    [data-null] {
+        font-size: 12.5px;
+        font-style: italic;
+        color: @text-dim;
+    }
+}
+
+// 行号栏需要不透明底色，横向滚动时遮挡经过下方的单元格。
+.indexed {
+    > thead > tr > th:first-child,
+    > tbody > tr > td:first-child:not([colspan]) {
+        position: sticky;
+        left: 0;
+        text-align: center;
+        padding-inline: 4px;
+        color: @text-dim;
         background: @table-head-bg;
-        box-shadow: none;
-        pointer-events: none;
+        border-right: 1px solid @border-strong;
+        user-select: none;
     }
 
-    th:first-child,
-    td:first-child {
-        border-left: none;
+    > thead > tr > th:first-child { z-index: 5; }
+
+    > tbody > tr > td:first-child:not([colspan]) {
+        z-index: 1;
+        cursor: default;
+        font-size: 12.5px;
+        background: color-mix(in srgb, @table-head-bg 72%, @stage-bg);
     }
 
-    th:last-child,
-    td:last-child {
-        border-right: none;
-    }
-
-    tbody tr:nth-child(even) {
-        background: @stage-bg;
-    }
-
-    tbody tr:hover {
-        background: @tonal-bg;
+    > tbody > tr:is(:hover, :focus-within, [aria-selected='true']) > td:first-child:not([colspan]) {
+        background: color-mix(in srgb, @accent 13%, @stage-bg);
+        color: color-mix(in srgb, @accent 72%, @text);
     }
 }
 
 .thInner {
     display: flex;
     align-items: center;
+    gap: 5px;
+    min-width: 0;
+}
+
+.label {
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
-    gap: 4px;
-    line-height: 1.4;
+}
+
+.keyIcon {
+    display: inline-flex;
+    color: @accent;
+    flex-shrink: 0;
 }
 
 .resizeHandle {
     position: absolute;
-    right: -4px;
+    right: 0;
     top: 0;
-    width: 9px;
+    width: 11px;
     height: 100%;
     cursor: col-resize;
-    z-index: 10;
     user-select: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    &::after {
-        content: '';
-        display: block;
-        width: 2px;
-        height: 100%;
-        background: transparent;
-        transition: background 0.15s ease;
-    }
-
-    &:hover::after {
-        background: @accent-dim;
-    }
-
-    &.activeHandle::after {
-        background: @accent;
-        width: 2px;
-        box-shadow: 0 0 6px @accent;
-    }
-}
-
-.widthTooltip {
-    position: absolute;
-    top: -24px;
-    left: 50%;
-    transform: translateX(-50%);
-    background: @text;
-    color: @bg-1-solid;
-    font-size: 10.5px;
-    font-weight: 600;
-    font-family: @font-mono;
-    padding: 2px 6px;
-    border-radius: 4px;
-    white-space: nowrap;
-    pointer-events: none;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
-    z-index: 20;
+    outline: none;
 
     &::after {
         content: '';
         position: absolute;
-        bottom: -3px;
-        left: 50%;
-        transform: translateX(-50%);
-        border-left: 3px solid transparent;
-        border-right: 3px solid transparent;
-        border-top: 3px solid @text;
+        top: 24%;
+        right: 0;
+        width: 1px;
+        height: 52%;
+        background: color-mix(in srgb, @text 22%, transparent);
+        pointer-events: none;
     }
+
+    &:hover::after, &:focus-visible::after, .thResizing &::after {
+        top: 0;
+        width: 2px;
+        height: 100%;
+        background: @accent;
+    }
+
+    .thResizing &::after {
+        height: var(--table-height);
+    }
+}
+
+.isResizing {
+    cursor: col-resize;
+    user-select: none;
+    .table * { cursor: col-resize; }
+}
+
+.widthTooltip {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 6px;
+    background: @text;
+    color: @stage-bg;
+    font: 600 11px/18px @font-mono;
+    padding: 2px 7px;
+    border-radius: 5px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+    pointer-events: none;
 }

@@ -1,5 +1,6 @@
-import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react'
+import React, { useRef, useState, useEffect, useLayoutEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { KeyRound } from 'lucide-react'
 import s from './ResizableTable.module.less'
 
 export interface ColDef {
@@ -11,6 +12,8 @@ export interface ColDef {
     resizable?: boolean
     autoExpand?: boolean // 是否参与未占满 100% 时的自动等额放大，默认为 true（排除特殊固定列）
     align?: 'left' | 'center' | 'right'
+    isRowNumber?: boolean
+    sort?: 'ascending' | 'descending'
     isPk?: boolean
     isFk?: boolean
     hasFilter?: boolean
@@ -33,12 +36,12 @@ interface Props {
 
 const DEFAULT_GLOBAL_MIN_W = 70
 const DEFAULT_GLOBAL_MAX_W = 450
-const CELL_HORIZONTAL_PADDING = 28 // 10px padding * 2 + border + buffer
+const CELL_HORIZONTAL_PADDING = 28 // 12px padding * 2 + border + buffer
 
 let measurementCanvas: HTMLCanvasElement | null = null
 let measurementCtx: CanvasRenderingContext2D | null = null
 
-function measureCellTextWidth(text: string, font = '12.5px Consolas, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace'): number {
+function measureCellTextWidth(text: string, font = '14px "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif'): number {
     if (!text) return 0
     if (typeof window === 'undefined') return text.length * 8
     try {
@@ -53,10 +56,10 @@ function measureCellTextWidth(text: string, font = '12.5px Consolas, -apple-syst
     } catch {
         /* fallback */
     }
-    // 纯字符长度估算降级（中文字符约 12px，英文字符约 8px）
+    // 纯字符长度估算降级（中文字符约 14px，英文字符约 8px）
     let est = 0
     for (let i = 0; i < text.length; i++) {
-        est += text.charCodeAt(i) > 255 ? 12 : 8
+        est += text.charCodeAt(i) > 255 ? 14 : 8
     }
     return est
 }
@@ -80,10 +83,11 @@ function extractCellValueString(val: any): string {
  * 判断列是否可参与 100% 自动均分扩展
  */
 export function isExpandableCol(col: ColDef): boolean {
-    if (col.autoExpand === false) return false
-    if (col.resizable === false) return false
-    if (col.key === '__rownum__' || col.key === '__rowact__' || col.key === '__act__') return false
-    return true
+    return col.autoExpand !== false && canResize(col)
+}
+
+function canResize(col: ColDef) {
+    return col.resizable !== false && !col.isRowNumber && !['__rownum__', '__rowact__', '__act__'].includes(col.key)
 }
 
 /**
@@ -106,11 +110,11 @@ export function calcColWidthFromName(
 
     const textW = measureCellTextWidth(
         colName,
-        '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+        '600 13px "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif'
     )
 
     let extraBuffer = 50
-    if (options?.isPk) extraBuffer += 10
+    if (options?.isPk) extraBuffer += 18
     if (options?.isFk) extraBuffer += 27
     if (options?.hasFilter) extraBuffer += 26
 
@@ -124,6 +128,7 @@ export function calculateColumnOptimalWidth(
     defaultMinW = DEFAULT_GLOBAL_MIN_W,
     defaultMaxW = DEFAULT_GLOBAL_MAX_W
 ): number {
+    if (col.resizable === false && col.width) return col.width
     // 固定的行号列和操作列
     if (col.key === '__rownum__') {
         return col.width || 46
@@ -133,7 +138,7 @@ export function calculateColumnOptimalWidth(
     }
 
     const minW = col.minWidth ?? (col.hasFilter ? 95 : defaultMinW)
-    const maxW = col.maxWidth ?? defaultMaxW
+    const maxW = Math.max(minW, col.maxWidth ?? defaultMaxW)
 
     let maxWFound = 0
     let labelStr = ''
@@ -181,6 +186,70 @@ export function calculateColumnOptimalWidth(
     return Math.min(maxW, Math.max(minW, Math.ceil(maxWFound)))
 }
 
+export function rowNumberColumn(key: string, lastRow: number): ColDef {
+    const width = Math.max(46, String(lastRow).length * 8 + 14)
+    return { key, label: '#', isRowNumber: true, width, resizable: false, align: 'center' }
+}
+
+// 部分驱动以字符串返回数值，保留带前导零的编号和混合列的文本排版。
+export function numericColumns(keys: string[], rows: Record<string, unknown>[]) {
+    const sample = rows.slice(0, 200)
+    return new Set(keys.filter(key => {
+        let found = false
+        for (const row of sample) {
+            const value = row?.[key]
+            if (value == null) continue
+            if (typeof value !== 'number' && !(typeof value === 'string' && /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value))) {
+                return false
+            }
+            found = true
+        }
+        return found
+    }))
+}
+
+function minimum(col: ColDef, fallback: number) {
+    return col.minWidth ?? (col.hasFilter ? 95 : fallback)
+}
+
+function total(widths: number[]) {
+    return widths.reduce((sum, w) => sum + w, 0)
+}
+
+// 只把空余空间分给可扩展列，达到显式上限的列退出分配。
+function fillWidths(cols: ColDef[], base: number[], available: number) {
+    const widths = [...base]
+    let space = available - total(widths)
+    let flexible = cols.map((_, i) => i).filter(i => isExpandableCol(cols[i]))
+    while (space > 0 && flexible.length) {
+        const share = Math.ceil(space / flexible.length)
+        for (const i of flexible) {
+            const extra = Math.min(share, space, (cols[i].maxWidth ?? Infinity) - widths[i])
+            widths[i] += extra
+            space -= extra
+        }
+        flexible = flexible.filter(i => widths[i] < (cols[i].maxWidth ?? Infinity))
+    }
+    return widths
+}
+
+// 从按下时的列宽出发，只让右侧列吸收差值，避免拖动中左侧边界漂移。
+function resizeWidths(cols: ColDef[], base: number[], index: number, width: number, available: number, min: number) {
+    const widths = [...base]
+    widths[index] = width
+    if (!available) return widths
+    let space = available - total(widths)
+    if (total(base) > available && space < 0) return widths
+    for (let i = index + 1; i < cols.length && space !== 0; i++) {
+        const col = cols[i]
+        if (!canResize(col)) continue
+        const next = Math.max(minimum(col, min), Math.min(col.maxWidth ?? Infinity, widths[i] + space))
+        space -= next - widths[i]
+        widths[i] = next
+    }
+    return widths
+}
+
 export default function ResizableTable({
     cols,
     data,
@@ -189,7 +258,7 @@ export default function ResizableTable({
     children,
     extraHead,
     defaultMinWidth = DEFAULT_GLOBAL_MIN_W,
-    defaultMaxWidth = DEFAULT_GLOBAL_MAX_W,
+    defaultMaxWidth,
     className,
     wrapperClassName,
     style,
@@ -198,314 +267,174 @@ export default function ResizableTable({
     const { t } = useTranslation('common')
     const wrapperRef = useRef<HTMLDivElement>(null)
     const [wrapperWidth, setWrapperWidth] = useState<number>(0)
-    const [resizingCol, setResizingCol] = useState<{ key: string; width: number } | null>(null)
-    const [computedWidths, setComputedWidths] = useState<Record<string, number>>({})
-    const manualWidthsRef = useRef<Record<string, number>>({})
-
-    const dragRef = useRef<{
-        key: string
-        startX: number
-        startW: number
-        minW: number
-        maxW: number
-        rafId: number | null
-        cleanup?: () => void
-    } | null>(null)
+    const signature = useMemo(() => JSON.stringify(cols.map(col => col.key)), [cols])
+    const [manual, setManual] = useState<{ signature: string; widths: number[] } | null>(null)
+    const [preview, setPreview] = useState<{ index: number; widths: number[] } | null>(null)
+    const stopDrag = useRef<(() => void) | null>(null)
+    const effectiveRows = data ?? rows
 
     useEffect(() => {
-        return () => {
-            if (dragRef.current?.rafId) {
-                cancelAnimationFrame(dragRef.current.rafId)
-            }
-            dragRef.current?.cleanup?.()
-            document.body.style.cursor = ''
-            document.body.style.userSelect = ''
+        setManual(null)
+        return () => stopDrag.current?.()
+    }, [signature])
+
+    useLayoutEffect(() => {
+        const el = wrapperRef.current!
+        const measure = () => {
+            setWrapperWidth(el.clientWidth)
+            el.style.setProperty('--table-height', el.clientHeight + 'px')
         }
+        measure()
+        const observer = new ResizeObserver(measure)
+        observer.observe(el)
+        return () => observer.disconnect()
     }, [])
 
-    const effectiveRows = useMemo(() => data ?? rows ?? [], [data, rows])
+    const available = fillContainer ? wrapperWidth : 0
+    const optimal = useMemo(() => cols.map(col =>
+        calculateColumnOptimalWidth(col, effectiveRows, defaultMinWidth, defaultMaxWidth)
+    ), [cols, effectiveRows, defaultMinWidth, defaultMaxWidth])
 
-    const colsKeySignature = useMemo(() => cols.map((c) => c.key).join(','), [cols])
-    const prevColsSignatureRef = useRef(colsKeySignature)
-    if (prevColsSignatureRef.current !== colsKeySignature) {
-        prevColsSignatureRef.current = colsKeySignature
-        manualWidthsRef.current = {}
+    const layout = useMemo(() => {
+        const base = cols.map((col, i) => {
+            if (!canResize(col)) return optimal[i]
+            const saved = manual?.signature === signature ? manual.widths[i] : undefined
+            const initial = saved ?? (typeof col.width === 'number' ? col.width : optimal[i])
+            return Math.min(col.maxWidth ?? Infinity, Math.max(minimum(col, defaultMinWidth), initial))
+        })
+        return fillWidths(cols, base, available)
+    }, [cols, manual, signature, optimal, defaultMinWidth, available])
+
+    const widths = preview?.widths ?? layout
+    const contentWidth = total(widths)
+    const tableWidth = Math.max(contentWidth, wrapperWidth, 1)
+    const showFiller = contentWidth < wrapperWidth
+    const minAt = (i: number) => minimum(cols[i], defaultMinWidth)
+    // 默认上限只限制自动测量，手动调整可用到整个可视区域。
+    const resizeLimit = defaultMaxWidth ?? Math.max(DEFAULT_GLOBAL_MAX_W, wrapperWidth)
+    const maxAt = (i: number) => cols[i].maxWidth ?? Math.max(resizeLimit, layout[i])
+    const resize = (i: number, width: number) => {
+        const target = Math.min(maxAt(i), Math.max(minAt(i), Math.round(width)))
+        return resizeWidths(cols, layout, i, target, available, defaultMinWidth)
+    }
+    const commit = (i: number, next: number[]) => {
+        if (next[i] === layout[i]) return
+        setManual({ signature, widths: next })
+        onColResize?.(cols[i].key, next[i])
     }
 
-    // Compute optimal widths whenever cols or data changes
-    useEffect(() => {
-        const newWidths: Record<string, number> = {}
-        for (const c of cols) {
-            const colMin = c.minWidth ?? (c.hasFilter ? 95 : defaultMinWidth)
-            if (manualWidthsRef.current[c.key] !== undefined) {
-                newWidths[c.key] = Math.max(colMin, manualWidthsRef.current[c.key])
-            } else {
-                newWidths[c.key] = calculateColumnOptimalWidth(c, effectiveRows, defaultMinWidth, defaultMaxWidth)
-            }
+    function startResize(e: React.MouseEvent, i: number) {
+        if (e.button !== 0) return
+        e.preventDefault()
+        e.stopPropagation()
+        stopDrag.current?.()
+        const startX = e.clientX
+        const { cursor, userSelect } = document.body.style
+        let frame = 0
+        const at = (x: number) => resize(i, layout[i] + x - startX)
+        const move = (event: MouseEvent) => {
+            cancelAnimationFrame(frame)
+            frame = requestAnimationFrame(() => setPreview({ index: i, widths: at(event.clientX) }))
         }
-        setComputedWidths(newWidths)
-    }, [cols, effectiveRows, defaultMinWidth, defaultMaxWidth])
-
-    useEffect(() => {
-        if (!wrapperRef.current) return
-        const el = wrapperRef.current
-        setWrapperWidth(el.clientWidth)
-
-        const ro = new ResizeObserver(() => {
-            if (wrapperRef.current) {
-                setWrapperWidth(wrapperRef.current.clientWidth)
-            }
-        })
-        ro.observe(el)
-        return () => ro.disconnect()
-    }, [])
-
-    const getBaseWidth = useCallback(
-        (c: ColDef): number => {
-            const colMin = c.minWidth ?? (c.hasFilter ? 95 : defaultMinWidth)
-            const colMax = c.maxWidth ?? defaultMaxWidth
-            if (resizingCol && resizingCol.key === c.key) {
-                return Math.min(colMax, Math.max(colMin, resizingCol.width))
-            }
-            if (manualWidthsRef.current[c.key] !== undefined) {
-                return Math.min(colMax, Math.max(colMin, manualWidthsRef.current[c.key]))
-            }
-            if (computedWidths[c.key] !== undefined) {
-                return Math.min(colMax, Math.max(colMin, computedWidths[c.key]))
-            }
-            if (c.width && c.width > 0) {
-                return Math.min(colMax, Math.max(colMin, c.width))
-            }
-            return colMin
-        },
-        [resizingCol, computedWidths, defaultMinWidth, defaultMaxWidth]
-    )
-
-    const renderWidths = useMemo<Record<string, number>>(() => {
-        const baseMap: Record<string, number> = {}
-        let totalBase = 0
-        for (const col of cols) {
-            const bw = getBaseWidth(col)
-            baseMap[col.key] = bw
-            totalBase += bw
+        const finish = (event: MouseEvent) => {
+            cancel()
+            commit(i, at(event.clientX))
         }
-
-        if (!fillContainer || !wrapperWidth || totalBase >= wrapperWidth) {
-            return baseMap
+        const keydown = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape') return
+            event.preventDefault()
+            event.stopPropagation()
+            cancel()
         }
-
-        const remaining = wrapperWidth - totalBase
-        const expandable = cols.filter(isExpandableCol)
-        if (expandable.length === 0) {
-            return baseMap
+        const cancel = () => {
+            cancelAnimationFrame(frame)
+            document.removeEventListener('mousemove', move)
+            document.removeEventListener('mouseup', finish)
+            document.removeEventListener('keydown', keydown, true)
+            window.removeEventListener('blur', cancel)
+            document.body.style.cursor = cursor
+            document.body.style.userSelect = userSelect
+            stopDrag.current = null
+            setPreview(null)
         }
+        stopDrag.current = cancel
+        setPreview({ index: i, widths: layout })
+        document.body.style.cursor = 'col-resize'
+        document.body.style.userSelect = 'none'
+        document.addEventListener('mousemove', move)
+        document.addEventListener('mouseup', finish)
+        document.addEventListener('keydown', keydown, true)
+        window.addEventListener('blur', cancel)
+    }
 
-        // 联动吸收模式（正在拖拽某一列时）
-        if (resizingCol) {
-            const resizingKey = resizingCol.key
-            const targetCol = cols.find((c) => c.key === resizingKey)
-            const isResizingExpandable = targetCol && isExpandableCol(targetCol)
+    function resizeByKey(e: React.KeyboardEvent, i: number) {
+        if (preview || !['ArrowLeft', 'ArrowRight', 'Enter'].includes(e.key)) return
+        e.preventDefault()
+        e.stopPropagation()
+        const step = (e.shiftKey ? 32 : 8) * (e.key === 'ArrowLeft' ? -1 : 1)
+        commit(i, resize(i, e.key === 'Enter' ? optimal[i] : layout[i] + step))
+    }
 
-            if (isResizingExpandable) {
-                const targetW = baseMap[resizingKey]
-                const fixedTotal = cols
-                    .filter((c) => !isExpandableCol(c))
-                    .reduce((sum, c) => sum + baseMap[c.key], 0)
-
-                const otherExpandable = expandable.filter((c) => c.key !== resizingKey)
-                if (otherExpandable.length > 0) {
-                    const remainingForOthers = wrapperWidth - fixedTotal - targetW
-                    const minOthers = otherExpandable.reduce(
-                        (sum, c) => sum + (c.minWidth ?? (c.hasFilter ? 95 : defaultMinWidth)),
-                        0
-                    )
-
-                    const result: Record<string, number> = { ...baseMap }
-                    result[resizingKey] = targetW
-
-                    if (remainingForOthers >= minOthers) {
-                        const extraPool = remainingForOthers - minOthers
-                        const perCol = Math.floor(extraPool / otherExpandable.length)
-                        const remainder = extraPool % otherExpandable.length
-
-                        otherExpandable.forEach((col, idx) => {
-                            const minW = col.minWidth ?? (col.hasFilter ? 95 : defaultMinWidth)
-                            const extra = perCol + (idx === otherExpandable.length - 1 ? remainder : 0)
-                            result[col.key] = minW + extra
-                        })
-                        return result
-                    } else {
-                        otherExpandable.forEach((col) => {
-                            result[col.key] = col.minWidth ?? (col.hasFilter ? 95 : defaultMinWidth)
-                        })
-                        return result
-                    }
-                }
-            }
-        }
-
-        // 常态展示：所有可扩展列均摊剩余空间
-        const perCol = Math.floor(remaining / expandable.length)
-        const remainder = remaining % expandable.length
-
-        const result: Record<string, number> = { ...baseMap }
-        expandable.forEach((col, idx) => {
-            const extra = perCol + (idx === expandable.length - 1 ? remainder : 0)
-            result[col.key] = baseMap[col.key] + extra
-        })
-        return result
-    }, [cols, getBaseWidth, fillContainer, wrapperWidth, resizingCol, defaultMinWidth])
-
-    const latestRenderWidthsRef = useRef(renderWidths)
-    latestRenderWidthsRef.current = renderWidths
-
-    const startResize = useCallback(
-        (e: React.MouseEvent, col: ColDef) => {
-            e.preventDefault()
-            e.stopPropagation()
-
-            const currentW = renderWidths[col.key] ?? getBaseWidth(col)
-            const minW = col.minWidth ?? (col.hasFilter ? 95 : defaultMinWidth)
-            const maxW = col.maxWidth ?? defaultMaxWidth
-            const onMove = (me: MouseEvent) => {
-                if (!dragRef.current) return
-                const delta = me.clientX - dragRef.current.startX
-                const newW = Math.min(
-                    dragRef.current.maxW,
-                    Math.max(dragRef.current.minW, dragRef.current.startW + delta)
-                )
-
-                if (dragRef.current.rafId) {
-                    cancelAnimationFrame(dragRef.current.rafId)
-                }
-
-                dragRef.current.rafId = requestAnimationFrame(() => {
-                    if (dragRef.current) {
-                        const targetKey = dragRef.current.key
-                        setResizingCol({ key: targetKey, width: newW })
-                    }
-                })
-            }
-
-            const cleanup = () => {
-                document.removeEventListener('mousemove', onMove)
-                document.removeEventListener('mouseup', onUp)
-            }
-
-            const onUp = () => {
-                if (dragRef.current?.rafId) {
-                    cancelAnimationFrame(dragRef.current.rafId)
-                }
-                if (dragRef.current) {
-                    const targetKey = dragRef.current.key
-                    const finalRenderWidths = latestRenderWidthsRef.current
-                    const targetCol = cols.find((c) => c.key === targetKey)
-                    for (const c of cols) {
-                        if (isExpandableCol(c) && finalRenderWidths[c.key] !== undefined) {
-                            manualWidthsRef.current[c.key] = finalRenderWidths[c.key]
-                        }
-                    }
-                    if (targetCol && !isExpandableCol(targetCol)) {
-                        manualWidthsRef.current[targetKey] = finalRenderWidths[targetKey]
-                    }
-                    setComputedWidths((prev) => ({ ...prev, ...finalRenderWidths }))
-                    onColResize?.(targetKey, finalRenderWidths[targetKey])
-                }
-                dragRef.current = null
-                setResizingCol(null)
-                cleanup()
-                document.body.style.cursor = ''
-                document.body.style.userSelect = ''
-            }
-
-            dragRef.current = {
-                key: col.key,
-                startX: e.clientX,
-                startW: currentW,
-                minW,
-                maxW,
-                rafId: null,
-                cleanup,
-            }
-            setResizingCol({ key: col.key, width: currentW })
-
-            document.body.style.cursor = 'col-resize'
-            document.body.style.userSelect = 'none'
-            document.addEventListener('mousemove', onMove)
-            document.addEventListener('mouseup', onUp)
-        },
-        [renderWidths, getBaseWidth, cols, defaultMinWidth, defaultMaxWidth, onColResize]
-    )
-
-    const handleDoubleClick = useCallback(
-        (col: ColDef) => {
-            delete manualWidthsRef.current[col.key]
-            const optimalW = calculateColumnOptimalWidth(col, effectiveRows, defaultMinWidth, defaultMaxWidth)
-            setComputedWidths((prev) => ({ ...prev, [col.key]: optimalW }))
-            onColResize?.(col.key, optimalW)
-        },
-        [effectiveRows, defaultMinWidth, defaultMaxWidth, onColResize]
-    )
-
-    const totalRenderWidth = cols.reduce((sum, c) => sum + (renderWidths[c.key] ?? getBaseWidth(c)), 0)
-    const tableWidth = Math.max(totalRenderWidth, wrapperWidth || 0, 1)
-    const showFiller = !fillContainer && totalRenderWidth < (wrapperWidth || 0)
-
+    const hint = t('resizeColTooltip')
     return (
         <div
             ref={wrapperRef}
-            className={`${s.tableWrapper}${resizingCol ? ' ' + s.isResizing : ''}${
-                wrapperClassName ? ' ' + wrapperClassName : ''
-            }`}
+            className={[s.tableWrapper, preview && s.isResizing, wrapperClassName].filter(Boolean).join(' ')}
             style={style}
         >
             <table
-                className={`${s.table}${className ? ' ' + className : ''}`}
-                style={{ width: tableWidth, minWidth: '100%' }}
+                className={[s.table, cols[0]?.isRowNumber && s.indexed, className].filter(Boolean).join(' ')}
+                style={{ width: tableWidth }}
             >
                 <colgroup>
-                    {cols.map((col) => {
-                        const w = renderWidths[col.key] ?? getBaseWidth(col)
-                        return <col key={col.key} style={{ width: w }} />
-                    })}
-                    {showFiller && <col style={{ width: 'auto' }} />}
+                    {cols.map((col, i) => <col key={col.key} style={{ width: widths[i] }} />)}
+                    {showFiller && <col />}
                 </colgroup>
                 <thead>
                     <tr>
-                        {cols.map((col, idx) => {
-                            const isLast = idx === cols.length - 1
-                            const isResizable = col.resizable !== false && col.key !== '__act__' && col.key !== '__rowact__'
-                            const isResizingThis = resizingCol?.key === col.key
-                            const currentW = renderWidths[col.key] ?? getBaseWidth(col)
-
+                        {cols.map((col, i) => {
+                            const active = preview?.index === i
+                            const label = typeof col.label === 'string' ? col.label : col.key
                             return (
                                 <th
                                     key={col.key}
-                                    style={{
-                                        textAlign: col.align || 'left',
-                                    }}
-                                    className={`${isResizingThis ? s.thResizing : ''}`}
+                                    scope="col"
+                                    data-align={col.align}
+                                    aria-sort={col.sort}
+                                    className={active ? s.thResizing : undefined}
                                 >
-                                    <div className={s.thInner} title={typeof col.label === 'string' ? col.label : undefined}>
-                                        {col.label}
+                                    <div className={s.thInner}>
+                                        {col.isPk && (
+                                            <span className={s.keyIcon} title={t('db:dataTab.pkTooltip')}>
+                                                <KeyRound size={13} aria-hidden />
+                                            </span>
+                                        )}
+                                        {typeof col.label === 'string'
+                                            ? <span className={s.label} title={label}>{label}</span>
+                                            : col.label}
                                     </div>
-
-                                    {isResizable && !isLast && (
+                                    {canResize(col) && i < cols.length - 1 && (
                                         <div
-                                            className={`${s.resizeHandle}${isResizingThis ? ' ' + s.activeHandle : ''}`}
-                                            onMouseDown={(e) => startResize(e, col)}
-                                            onDoubleClick={() => handleDoubleClick(col)}
-                                            title={t('resizeColTooltip', '拖动调整列宽，双击自适应最佳宽度')}
+                                            role="separator"
+                                            tabIndex={0}
+                                            aria-label={label}
+                                            aria-orientation="vertical"
+                                            aria-valuemin={minAt(i)}
+                                            aria-valuemax={maxAt(i)}
+                                            aria-valuenow={widths[i]}
+                                            className={s.resizeHandle}
+                                            onMouseDown={e => startResize(e, i)}
+                                            onDoubleClick={() => commit(i, resize(i, optimal[i]))}
+                                            onKeyDown={e => resizeByKey(e, i)}
+                                            title={hint}
                                         >
-                                            {isResizingThis && (
-                                                <div className={s.widthTooltip}>{Math.round(currentW)}px</div>
-                                            )}
+                                            {active && <span className={s.widthTooltip}>{widths[i]} px</span>}
                                         </div>
                                     )}
                                 </th>
                             )
                         })}
-                        {showFiller && <th className={s.thFiller} />}
+                        {showFiller && <th aria-hidden />}
                     </tr>
                     {extraHead}
                 </thead>

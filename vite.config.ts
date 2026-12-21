@@ -44,6 +44,10 @@ export default defineConfig(() => ({
   build: {
     chunkSizeWarningLimit: 1200,
     rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL("./index.html", import.meta.url)),
+        tray: fileURLToPath(new URL("./tray.html", import.meta.url)),
+      },
       output: {
         manualChunks(id) {
           if (id.includes("node_modules")) {

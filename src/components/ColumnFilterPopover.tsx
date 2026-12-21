@@ -305,29 +305,20 @@ export default function ColumnFilterPopover({
             onOpenChange={(v) => setOpen(v)}
             placement="bottom-start"
         >
-            <Tooltip content={tooltipTitle} delay={400}>
-                <span
-                    onClick={(e) => {
-                        e.stopPropagation()
-                        setOpen(!open)
-                    }}
+            <Tooltip key={String(open)} content={tooltipTitle} disabled={open} delay={400}>
+                <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={<Filter size={12} fill={isFiltered ? 'currentColor' : 'none'} />}
+                    aria-label={tooltipTitle}
+                    aria-expanded={open}
                     style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        width: 18,
-                        height: 18,
-                        borderRadius: 3,
-                        cursor: 'pointer',
-                        color: isFiltered ? 'var(--accent, #1677ff)' : 'var(--text-dim, rgba(255, 255, 255, 0.45))',
-                        background: isFiltered ? 'rgba(22, 119, 255, 0.12)' : 'transparent',
-                        transition: 'all 0.15s ease',
-                        marginLeft: 2,
-                        flexShrink: 0,
+                        width: 22,
+                        height: 22,
+                        color: isFiltered || open ? 'var(--accent)' : undefined,
+                        background: isFiltered || open ? 'var(--accent-soft)' : undefined,
                     }}
-                >
-                    <Filter size={11} fill={isFiltered ? 'currentColor' : 'none'} />
-                </span>
+                />
             </Tooltip>
         </Popover>
     )

@@ -14,6 +14,8 @@
   "restore": "向下还原",
   "maximise": "最大化",
   "close": "关闭",
+  "trayShow": "显示主界面",
+  "trayQuit": "退出程序",
   "closeConfirm": {
     "minimize": "最小化到系统托盘，后台继续运行 (推荐)",
     "quit": "直接退出程序",

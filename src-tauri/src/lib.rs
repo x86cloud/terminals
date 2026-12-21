@@ -16,6 +16,8 @@ pub use ssh::tunnel;
 pub use core::storage;
 pub mod system;
 pub mod wiki;
+#[cfg(windows)]
+mod tray_menu;
 
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -97,7 +99,7 @@ pub fn run() {
             let quit_item = MenuItem::with_id(app, "quit", "退出程序", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_item, &sep, &quit_item])?;
 
-            let mut tray_builder = TrayIconBuilder::new()
+            let mut tray_builder = TrayIconBuilder::with_id("main")
                 .tooltip("xTerminal")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
@@ -113,8 +115,8 @@ pub fn run() {
                     }
                     _ => {}
                 })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
+                .on_tray_icon_event(|tray, event| match event {
+                    TrayIconEvent::Click {
                         button: MouseButton::Left,
                         button_state: MouseButtonState::Up,
                         ..
@@ -122,21 +124,42 @@ pub fn run() {
                     | TrayIconEvent::DoubleClick {
                         button: MouseButton::Left,
                         ..
-                    } = event
-                    {
-                        restore_main_window(tray.app_handle());
-                    }
+                    } => restore_main_window(tray.app_handle()),
+                    #[cfg(windows)]
+                    TrayIconEvent::Click {
+                        button: MouseButton::Right,
+                        button_state: MouseButtonState::Up,
+                        position,
+                        ..
+                    } => tray_menu::open(tray.app_handle(), position),
+                    _ => {}
                 });
 
             if let Some(icon) = app.default_window_icon().cloned() {
                 tray_builder = tray_builder.icon(icon);
             }
-            let _ = tray_builder.build(app);
+            match tray_builder.build(app) {
+                #[cfg(windows)]
+                Ok(_) => tray_menu::prepare(app.handle(), menu),
+                #[cfg(not(windows))]
+                Ok(_) => {}
+                Err(err) => storage::log_warn(format!("托盘图标初始化失败: {err}")),
+            }
             Ok(())
         })
         .on_window_event(|window, event| match event {
+            #[cfg(windows)]
+            WindowEvent::Focused(false) if window.label() == tray_menu::LABEL => {
+                let _ = window.hide();
+            }
             WindowEvent::CloseRequested { api, .. } => {
                 if core::is_app_quitting() {
+                    return;
+                }
+                #[cfg(windows)]
+                if window.label() == tray_menu::LABEL {
+                    api.prevent_close();
+                    let _ = window.hide();
                     return;
                 }
                 if window.label() != "main" {
@@ -187,6 +210,8 @@ pub fn run() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(windows)]
+            tray_menu::tray_menu_action,
             // 1. System & Config
             system::get_app_version,
             system::check_for_updates,

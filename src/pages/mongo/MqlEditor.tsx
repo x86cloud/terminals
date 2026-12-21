@@ -27,7 +27,7 @@ import { API } from '@/api'
 import { errorMessage, copyText } from '@/utils'
 import { MongoSessionInfo } from '@/types'
 import CodeEditor from '@/components/CodeEditor'
-import ResizableTable, { ColDef, calcColWidthFromName } from '@/components/ResizableTable'
+import ResizableTable, { ColDef, calcColWidthFromName, numericColumns, rowNumberColumn } from '@/components/ResizableTable'
 import e from './MqlEditor.module.less'
 
 interface Props {
@@ -257,14 +257,8 @@ export default function MqlEditor({ session, databases, currentDb, onChangeDb, c
             keys.unshift('_id')
         }
 
-        const indexCol: ColDef = {
-            key: '__idx',
-            label: '#',
-            width: 46,
-            minWidth: 42,
-            resizable: false,
-            align: 'center',
-        }
+        const indexCol = rowNumberColumn('__idx', resultRows.length)
+        const numeric = numericColumns(keys, resultRows)
 
         const cols: ColDef[] = keys.map((k) => {
             const isPk = k === '_id'
@@ -272,7 +266,7 @@ export default function MqlEditor({ session, databases, currentDb, onChangeDb, c
             return {
                 key: k,
                 label: k,
-                width: minW,
+                align: numeric.has(k) ? 'right' : 'left',
                 minWidth: minW,
                 resizable: true,
                 isPk,
@@ -423,7 +417,7 @@ export default function MqlEditor({ session, databases, currentDb, onChangeDb, c
                                 <tbody>
                                     {pagedResultRows.map((r, rIdx) => (
                                         <tr key={(tablePage - 1) * tablePageSize + rIdx}>
-                                            <td style={{ textAlign: 'center', color: 'var(--text-faint)', fontSize: 11 }}>
+                                            <td>
                                                 {(tablePage - 1) * tablePageSize + rIdx + 1}
                                             </td>
                                             {resultCols
@@ -437,8 +431,8 @@ export default function MqlEditor({ session, databases, currentDb, onChangeDb, c
                                                                 ? JSON.stringify(val)
                                                                 : String(val)
                                                     return (
-                                                        <td key={c.key} title={str}>
-                                                            {str}
+                                                        <td key={c.key} title={str} data-numeric={c.align === 'right' || undefined}>
+                                                            {val == null ? <span data-null>{str}</span> : str}
                                                         </td>
                                                     )
                                                 })}

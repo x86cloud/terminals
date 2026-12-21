@@ -61,11 +61,11 @@ export function DbIndexesView({
                                         <Tag tone="blue">{idx.type || 'INDEX'}</Tag>
                                     )}
                                 </td>
-                                <td style={{ fontFamily: 'monospace', fontSize: 12 }}>
+                                <td style={{ fontFamily: 'monospace', fontSize: 13 }}>
                                     {idx.columns && idx.columns.length > 0 ? idx.columns.join(', ') : '-'}
                                 </td>
                                 <td>{idx.size || '-'}</td>
-                                <td style={{ fontFamily: 'monospace', fontSize: 12, maxWidth: 500, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                <td style={{ fontFamily: 'monospace', fontSize: 13, maxWidth: 500, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                     {idx.def || idx.comment || '-'}
                                 </td>
                                 <td style={{ textAlign: 'center' }}>
@@ -164,8 +164,8 @@ export function DbConstraintsView({
                                         {c.type}
                                     </Tag>
                                 </td>
-                                <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{c.column || '-'}</td>
-                                <td style={{ fontFamily: 'monospace', fontSize: 12 }}>
+                                <td style={{ fontFamily: 'monospace', fontSize: 13 }}>{c.column || '-'}</td>
+                                <td style={{ fontFamily: 'monospace', fontSize: 13 }}>
                                     {c.foreignTable ? (
                                         <span>
                                             REFERENCES <strong>{(c.foreignSchema ? c.foreignSchema + '.' : '') + c.foreignTable}</strong>

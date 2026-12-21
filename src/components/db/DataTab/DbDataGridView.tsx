@@ -5,19 +5,23 @@ import { Pagination, Modal, Button, Inline, type DropdownItem, toast } from '@/c
 import dropdownStyles from '@/components/ui/Dropdown.module.less'
 import { Copy, Code, Slash, CopyPlus, Trash2, Loader2, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react'
 import { copyText } from '@/utils'
-import ResizableTable, { ColDef, calcColWidthFromName } from '@/components/ResizableTable'
+import ResizableTable, { ColDef, calcColWidthFromName, numericColumns, rowNumberColumn } from '@/components/ResizableTable'
 import ColumnFilterPopover, { ColumnFilterState } from '@/components/ColumnFilterPopover'
 import { buildInsertSql, buildUpdateSql } from '@/utils/sqlExport'
 import CellEditorInline from '@/components/common/CellEditorInline'
 import { DbAdapter } from '../types'
 import s from './DbDataTab.module.less'
 
-const ROW_NUM_W = 46
+function cellTitle(value: string, hint: string) {
+    if (!value) return hint
+    return (value.length > 1000 ? value.slice(0, 1000) + '…' : value) + '\n' + hint
+}
 
 interface DbNewRowProps {
     nIdx: number
     newRow: Record<string, any>
     columns: string[]
+    numeric: ReadonlySet<string>
     editingCol: string | null
     onStartEdit: (rowIdx: number, col: string) => void
     onCommitCell: (rowIdx: number, col: string, val: any, isNull: boolean) => void
@@ -31,6 +35,7 @@ const DbNewRow = React.memo(function DbNewRow({
     nIdx,
     newRow,
     columns,
+    numeric,
     editingCol,
     onStartEdit,
     onCommitCell,
@@ -42,8 +47,6 @@ const DbNewRow = React.memo(function DbNewRow({
     return (
         <tr className={s.rowNew} onContextMenu={(e) => onContextMenu(e, nIdx, undefined, true)}>
             <td
-                className={s.rownum}
-                style={{ color: '#52c41a', fontWeight: 700 }}
                 onContextMenu={(e) => onContextMenu(e, nIdx, undefined, true)}
             >
                 +
@@ -54,9 +57,10 @@ const DbNewRow = React.memo(function DbNewRow({
                 return (
                     <td
                         key={c}
+                        data-numeric={numeric.has(c) || undefined}
                         onClick={() => !isEditing && onStartEdit(nIdx, c)}
                         onContextMenu={(e) => onContextMenu(e, nIdx, c, true)}
-                        title={cellEditTooltip}
+                        title={isEditing ? undefined : cellTitle(String(val ?? ''), cellEditTooltip)}
                     >
                         {isEditing ? (
                             <CellEditorInline
@@ -67,11 +71,11 @@ const DbNewRow = React.memo(function DbNewRow({
                                 onCancel={onCancelEdit}
                             />
                         ) : val === null ? (
-                            <span className={s.cellNull}>NULL</span>
+                            <span data-null>NULL</span>
                         ) : val !== undefined ? (
                             String(val)
                         ) : (
-                            <span className={s.cellNull}>DEFAULT</span>
+                            <span data-null>DEFAULT</span>
                         )}
                     </td>
                 )
@@ -86,6 +90,7 @@ interface DbDataRowProps {
     row: Record<string, any>
     rowDraft?: Record<string, any>
     columns: string[]
+    numeric: ReadonlySet<string>
     editingCol: string | null
     onStartEdit: (rowIdx: number, col: string) => void
     onCommitCell: (rowIdx: number, col: string, val: any, isNull: boolean) => void
@@ -101,6 +106,7 @@ const DbDataRow = React.memo(function DbDataRow({
     row,
     rowDraft,
     columns,
+    numeric,
     editingCol,
     onStartEdit,
     onCommitCell,
@@ -111,7 +117,7 @@ const DbDataRow = React.memo(function DbDataRow({
 }: DbDataRowProps) {
     return (
         <tr onContextMenu={(e) => onContextMenu(e, rIdx, undefined, false)}>
-            <td className={s.rownum} onContextMenu={(e) => onContextMenu(e, rIdx, undefined, false)}>
+            <td onContextMenu={(e) => onContextMenu(e, rIdx, undefined, false)}>
                 {rowNum}
             </td>
             {columns.map((c) => {
@@ -119,14 +125,16 @@ const DbDataRow = React.memo(function DbDataRow({
                 const isCellDirty = rowDraft !== undefined && rowDraft[c] !== undefined
                 const val = isCellDirty ? rowDraft[c] : row[c]
                 const isNull = val === null || val === undefined
+                const display = isNull ? '' : typeof val === 'object' ? JSON.stringify(val) : String(val)
 
                 return (
                     <td
                         key={c}
-                        className={(isCellDirty ? s.cellDirty : '') + (isNull ? ' ' + s.cellNull : '')}
+                        data-numeric={numeric.has(c) || undefined}
+                        className={isCellDirty ? s.cellDirty : undefined}
                         onClick={() => !isEditing && onStartEdit(rIdx, c)}
                         onContextMenu={(e) => onContextMenu(e, rIdx, c, false)}
-                        title={cellEditTooltip}
+                        title={isEditing ? undefined : cellTitle(display, cellEditTooltip)}
                     >
                         {isEditing ? (
                             <CellEditorInline
@@ -137,11 +145,9 @@ const DbDataRow = React.memo(function DbDataRow({
                                 onCancel={onCancelEdit}
                             />
                         ) : isNull ? (
-                            <span className={s.nullText}>NULL</span>
-                        ) : typeof val === 'object' ? (
-                            JSON.stringify(val)
+                            <span data-null>NULL</span>
                         ) : (
-                            String(val)
+                            display
                         )}
                     </td>
                 )
@@ -187,7 +193,7 @@ interface DbDataGridViewProps {
 
 export default function DbDataGridView({
     adapter, tableName, loading, countingRows, rows, newRows, setNewRows, columns, pkList, fkList,
-    totalRows, page, pageSize, activeWhere, filters, sortCol, sortOrder, colWidths, rowDrafts,
+    totalRows, page, pageSize, filters, sortCol, sortOrder, colWidths, rowDrafts,
     editingCell, setEditingCell, editingNewCell, setEditingNewCell,
     onColResize, onHeaderSort, onFilterChange, onCommitCell, onSaveCellInline,
     onCommitNewCell, onSaveNewCellInline, onDeleteRow, onPageChange,
@@ -352,56 +358,48 @@ export default function DbDataGridView({
         return items
     }
 
+    const numeric = useMemo(() => numericColumns(columns, rows), [columns, rows])
     const dataCols: ColDef[] = useMemo(() => {
         return [
-            {
-                key: '__rownum__',
-                label: '#',
-                width: ROW_NUM_W,
-                minWidth: 38,
-                resizable: false,
-                align: 'center',
-            },
-            ...columns.map((c) => {
+            rowNumberColumn('__rownum__', page * pageSize),
+            ...columns.map((c): ColDef => {
                 const isPk = pkList.includes(c)
                 const isFk = fkList.includes(c)
                 const isSorted = sortCol === c
                 const activeFilter = filters[c]
                 const headerMinW = calcColWidthFromName(c, { isPk, isFk, hasFilter: true, minWidth: 95 })
-                const width = colWidths[c] !== undefined ? Math.max(headerMinW, colWidths[c]) : headerMinW
                 return {
                     key: c,
+                    align: numeric.has(c) ? 'right' : 'left',
+                    sort: isSorted ? (sortOrder === 'ASC' ? 'ascending' : 'descending') : undefined,
                     isPk,
                     isFk,
                     hasFilter: true,
                     label: (
-                        <div
-                            className={s.headerCol}
-                            onClick={() => onHeaderSort(c)}
-                            title={
-                                isSorted
+                        <div className={s.headerCol}>
+                            <button
+                                type="button"
+                                className={s.sortButton}
+                                onClick={() => onHeaderSort(c)}
+                                title={isSorted
                                     ? t('db:dataTab.sortAscDesc', { col: c, order: sortOrder === 'ASC' ? t('db:dataTab.asc') : t('db:dataTab.desc') })
-                                    : t('db:dataTab.sortClick', { col: c })
-                            }
-                        >
-                            {isPk ? (
-                                <span className={s.pkBadge} title={t('db:dataTab.pkTooltip')}>{c}</span>
-                            ) : (
+                                    : t('db:dataTab.sortClick', { col: c })}
+                            >
                                 <span className={s.headerColText}>{c}</span>
-                            )}
-                            {isFk && <span className={s.fkBadge}>FK</span>}
-                            <span className={`${s.sortIconWrap} ${isSorted ? s.sortActive : s.sortIdle}`}>
-                                {isSorted ? (sortOrder === 'ASC' ? <ArrowUp size={12} /> : <ArrowDown size={12} />) : <ArrowUpDown size={12} />}
-                            </span>
+                                {isFk && <span className={s.fkBadge}>FK</span>}
+                                <span className={isSorted ? s.sortActive : s.sortIdle}>
+                                    {isSorted ? (sortOrder === 'ASC' ? <ArrowUp size={12} /> : <ArrowDown size={12} />) : <ArrowUpDown size={12} />}
+                                </span>
+                            </button>
                             <ColumnFilterPopover col={c} activeFilter={activeFilter} onApply={(f) => onFilterChange(c, f)} />
                         </div>
                     ),
-                    width,
+                    width: colWidths[c],
                     minWidth: headerMinW,
                 }
             }),
         ]
-    }, [columns, pkList, fkList, colWidths, sortCol, sortOrder, filters, pageSize, activeWhere, onHeaderSort, onFilterChange, t])
+    }, [columns, pkList, fkList, colWidths, sortCol, sortOrder, filters, page, pageSize, numeric, onHeaderSort, onFilterChange, t])
 
     const cellEditTooltip = t('db:dataTab.cellEditTooltip')
 
@@ -415,6 +413,7 @@ export default function DbDataGridView({
                             nIdx={nIdx}
                             newRow={newRow}
                             columns={columns}
+                            numeric={numeric}
                             editingCol={editingNewCell?.rowIdx === nIdx ? editingNewCell.col : null}
                             onStartEdit={handleStartNewEdit}
                             onCommitCell={onCommitNewCell}
@@ -433,6 +432,7 @@ export default function DbDataGridView({
                             row={row}
                             rowDraft={rowDrafts[rIdx]}
                             columns={columns}
+                            numeric={numeric}
                             editingCol={editingCell?.rowIdx === rIdx ? editingCell.col : null}
                             onStartEdit={handleStartEdit}
                             onCommitCell={onCommitCell}

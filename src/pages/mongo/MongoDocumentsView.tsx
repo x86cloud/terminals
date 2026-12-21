@@ -4,7 +4,7 @@ import { Alert, Button, Inline, Pagination, Tag, Tooltip } from '@/components/ui
 import { Copy, Edit, Search, Trash2 } from 'lucide-react'
 import { copyText } from '@/utils'
 import CodeEditor from '@/components/CodeEditor'
-import ResizableTable, { ColDef, calcColWidthFromName } from '@/components/ResizableTable'
+import ResizableTable, { ColDef, calcColWidthFromName, numericColumns, rowNumberColumn } from '@/components/ResizableTable'
 import ColumnFilterPopover, { ColumnFilterState } from '@/components/ColumnFilterPopover'
 import type { ParsedMongoRow } from './useMongoDocuments'
 import d from './DataTab.module.less'
@@ -106,6 +106,7 @@ const DocumentTableRow = React.memo(function DocumentTableRow({
     rowNumber,
     isSelected,
     dynamicColumns,
+    numeric,
     inspectHint,
     onSelect,
     onDoubleClick,
@@ -117,6 +118,7 @@ const DocumentTableRow = React.memo(function DocumentTableRow({
     rowNumber: number
     isSelected: boolean
     dynamicColumns: string[]
+    numeric: ReadonlySet<string>
     inspectHint: string
     onSelect: (idx: number) => void
     onDoubleClick: (raw: string) => void
@@ -125,10 +127,8 @@ const DocumentTableRow = React.memo(function DocumentTableRow({
 }) {
     return (
         <tr
-            style={{
-                background: isSelected ? 'var(--bg-active, rgba(59,130,246,0.08))' : undefined,
-                cursor: 'pointer',
-            }}
+            aria-selected={isSelected}
+            style={{ cursor: 'pointer' }}
             onClick={() => onSelect(rIdx)}
             onDoubleClick={() => onDoubleClick(row.__raw)}
             onContextMenu={(e) => {
@@ -137,14 +137,13 @@ const DocumentTableRow = React.memo(function DocumentTableRow({
                 onContextMenu(e.clientX, e.clientY, rIdx)
             }}
         >
-            <td style={{ textAlign: 'center', color: 'var(--text-faint)', fontSize: 11, userSelect: 'none' }}>
-                {rowNumber}
-            </td>
+            <td>{rowNumber}</td>
             {dynamicColumns.map((colKey) => {
                 const cellVal = row[colKey]
                 return (
                     <td
                         key={colKey}
+                        data-numeric={numeric.has(colKey) || undefined}
                         onContextMenu={(e) => {
                             e.preventDefault()
                             e.stopPropagation()
@@ -153,11 +152,9 @@ const DocumentTableRow = React.memo(function DocumentTableRow({
                         }}
                     >
                         {cellVal === null || cellVal === undefined ? (
-                            <span className={d.nullCell}>null</span>
+                            <span data-null>null</span>
                         ) : typeof cellVal === 'boolean' ? (
                             <Tag tone={cellVal ? 'green' : 'default'}>{String(cellVal)}</Tag>
-                        ) : typeof cellVal === 'number' ? (
-                            <span className={d.cellText} style={{ color: '#0ea5e9' }}>{String(cellVal)}</span>
                         ) : typeof cellVal === 'object' ? (
                             <ObjectCellPreview
                                 val={cellVal}
@@ -167,7 +164,7 @@ const DocumentTableRow = React.memo(function DocumentTableRow({
                                 onOpenCellModal={onOpenCellModal}
                             />
                         ) : (
-                            <span className={d.cellText}>{String(cellVal)}</span>
+                            <span className={d.cellText} title={String(cellVal)}>{String(cellVal)}</span>
                         )}
                     </td>
                 )
@@ -262,23 +259,23 @@ export default function MongoDocumentsView({
     const { t } = useTranslation(['db', 'common'])
     const inspectHint = t('mongo.data.actions.inspectFull', '\n... 点击查看完整内容与编辑')
 
+    const numeric = useMemo(() => numericColumns(dynamicColumns, parsedRows), [dynamicColumns, parsedRows])
     const dataCols: ColDef[] = useMemo(() => {
-        const indexCol: ColDef = { key: '__index', label: '#', width: 48, minWidth: 44, resizable: false, align: 'center' }
+        const indexCol = rowNumberColumn('__index', page * pageSize)
         const cols: ColDef[] = dynamicColumns.map((colKey) => {
             const isPk = colKey === '_id'
             const activeFilter = filters[colKey]
             const minW = calcColWidthFromName(colKey, { isPk, hasFilter: true, minWidth: 95 })
-            const currentW = colWidths[colKey] ? Math.max(minW, colWidths[colKey]) : minW
             return {
                 key: colKey,
-                width: currentW,
+                width: colWidths[colKey],
+                align: numeric.has(colKey) ? 'right' : 'left',
                 minWidth: minW,
                 resizable: true,
                 isPk,
                 hasFilter: true,
                 label: (
                     <div className={d.headerCol}>
-                        {isPk && <span className={d.pkBadge}>_id</span>}
                         <span className={d.headerColText} title={colKey}>{colKey}</span>
                         <ColumnFilterPopover
                             col={colKey}
@@ -297,7 +294,7 @@ export default function MongoDocumentsView({
             }
         })
         return [indexCol, ...cols]
-    }, [colWidths, dynamicColumns, filters, setFilters])
+    }, [colWidths, dynamicColumns, filters, setFilters, page, pageSize, numeric])
 
     return (
         <>
@@ -358,6 +355,7 @@ export default function MongoDocumentsView({
                                         rowNumber={(page - 1) * pageSize + rIdx + 1}
                                         isSelected={selectedIdx === rIdx}
                                         dynamicColumns={dynamicColumns}
+                                        numeric={numeric}
                                         inspectHint={inspectHint}
                                         onSelect={setSelectedIdx}
                                         onDoubleClick={openUpdate}
