@@ -1,8 +1,8 @@
 {
   "parentDir": "Parent Directory",
   "homeDir": "Home Directory",
-  "filterPlaceholder": "Filter...",
-  "showHidden": "Hidden Files",
+  "filterPlaceholder": "Filter by name",
+  "showHidden": "Show hidden files",
   "modTime": "Modified Time",
   "permissions": "Permissions",
   "emptyDir": "Empty folder, drag and drop files here to upload",
@@ -36,13 +36,18 @@
   "transfers": {
     "title": "Transfers",
     "inProgress": "{{count}} in progress",
-    "totalCount": "{{count}} item(s)",
+    "totalCount": "Transfers ({{count}})",
     "running": "Transferring",
     "done": "Completed",
     "error": "Failed",
     "canceled": "Canceled",
     "cancelTip": "Cancel transfer",
-    "clear": "Clear"
+    "clear": "Clear history",
+    "clearAll": "Clear finished transfers for all sessions",
+    "close": "Collapse transfers",
+    "failedCount": "{{count}} failed",
+    "download": "Download",
+    "upload": "Upload"
   },
   "editor": {
     "title": "File Editor",
@@ -56,8 +61,18 @@
     "modified": "Modified",
     "readingRemote": "Reading remote file content..."
   },
-  "itemsCount": "{{count}} item(s)",
+  "itemsCount": "{{count}} items",
   "selectedCount": "{{count}} selected",
   "viewOptions": "View Options",
-  "dropToUpload": "Drop to upload to {{path}}"
+  "dropToUpload": "Drop to upload to {{path}}",
+  "editPath": "Edit path",
+  "clearSelection": "Clear selection",
+  "invalidName": "Enter a name without slashes, other than . or ..",
+  "nameExists": "An item with this name already exists.",
+  "deleteOne": "Delete “{{name}}”?",
+  "fileList": "Remote files",
+  "noMatches": "No matching files or folders",
+  "resetFilter": "Clear filter",
+  "onlyHidden": "Only hidden items in this directory",
+  "hiddenCount": "{{count}} hidden"
 }

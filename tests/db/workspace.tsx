@@ -71,6 +71,26 @@ mockIPC((cmd, args: any) => {
         }
         case 'redis_get': return {...keys.find(k=>k.key === args.key), value: JSON.stringify({region:'cn-east', enabled:true, currency:'CNY', items:[{id:1001, stock:240}, {id:1002, stock:72}]}, null, 2)}
         case 'redis_monitor': return {version:'7.2.5', memoryUsed:'8.56M', connectedClients:12, uptimeDays:0, hits:16240, misses:1760, timeouts:0, totalConns:16, idleConns:4, staleConns:0, mode:'single', breaker:'closed', serialization:'json'}
+        case 'sftp_list_dir': {
+            const path = args.dir
+            const files = ['assets/', 'config/', 'logs/', 'releases/', 'current/', 'app.config.json', 'backup.tar.gz',
+                'deploy.sh', 'index.html', 'logo.svg', 'nginx.conf', 'README.md', 'report-2026-12-20-production-summary.csv', '.env']
+            const items = path === '/srv/web/app' ? files.map((entry, i) => {
+                const isDir = entry.endsWith('/')
+                const name = entry.replace(/\/$/, '')
+                return {name, path:path+'/'+name, isDir, isLink:name==='current', mode:isDir?'drwxr-xr-x':'-rw-r--r--',
+                    size:i === 6 ? 42278530 : 3100*i, modTime:1797724020-i*40860}
+            }) : []
+            return {path, items}
+        }
+        case 'sftp_choose_local_files': return ['report.txt']
+        case 'sftp_choose_local_folder': return 'dist'
+        case 'sftp_estimate_upload': return {isInsufficient:false}
+        case 'sftp_read_remote_file': return 'Hello'
+        case 'sftp_list_transfers': return config.has('sample') ? ['done','running','error'].map((status,i) => ({
+            id:String(i), sessionId:'demo', kind:i===1?'upload':'download', name:['deploy.sh','build-2026-12.tar.gz','backup.tar.gz'][i],
+            size:i===1? 104857600 : 31000, transferred:[31000, 65011712, 0][i], status, error:i===2?'Permission denied':'',
+        })) : []
         case 'mqtt_subscriptions': return subscriptions
         case 'mqtt_subscribe': subscriptions = [...subscriptions, {topic:args.topic, qos:args.qos}]; return
         case 'mqtt_unsubscribe': subscriptions = subscriptions.filter(s=>s.topic !== args.topic); return
@@ -81,6 +101,14 @@ mockIPC((cmd, args: any) => {
 async function mount() {
     document.documentElement.dataset.theme = config.get('theme') || 'light'
     await i18n.changeLanguage(config.get('lang') || 'zh-CN')
+    if (kind === 'sftp') {
+        const {default: FilePanel} = await import('../../src/pages/ssh/file/FilePanel')
+        const {ToastContainer} = await import('../../src/components/ui/Toast')
+        createRoot(document.querySelector('#root')!).render(
+            <><FilePanel sessionId="demo" homeDir="/srv/web/app" nativeDrop={false} onPathChange={() => {}} /><ToastContainer /></>
+        )
+        return
+    }
     const modules = import.meta.glob('../../src/pages/*/*Client.tsx')
     const path = Object.keys(modules).find(file => file.includes('/' + kind + '/') && file.toLowerCase().endsWith(kind + 'client.tsx'))
     const Client = (await modules[path!]() as any).default

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Input, Button, Switch, DataTable, Modal, Alert, Inline, Tooltip, toast, type DataTableColumn } from '@/components/ui'
-import { Plus, Search, RotateCw, Play, Edit, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Button, Switch, DataTable, Modal, Alert, Inline, Tooltip, toast, type DataTableColumn } from '@/components/ui'
+import { Plus, RotateCw, Play, Edit, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { ConfirmModal, ConfirmState } from '@/components/Modal'
 import CronModal, { explainCron } from '@/pages/ssh/cron/CronModal'
@@ -21,7 +21,6 @@ export default function CronPanel({ sessionId, active, reconnectSeq = 0 }: Props
     const [busy, setBusy] = useState(false)
     const [loaded, setLoaded] = useState(false)
     const [error, setError] = useState('')
-    const [keyword, setKeyword] = useState('')
     const [lastUpdate, setLastUpdate] = useState<string>('')
 
     // Modal 开关
@@ -81,17 +80,6 @@ export default function CronPanel({ sessionId, active, reconnectSeq = 0 }: Props
             void fetchCrons()
         }
     }, [active, loaded, busy, fetchCrons])
-
-    const filteredItems = useMemo(() => {
-        if (!keyword.trim()) return items
-        const kw = keyword.trim().toLowerCase()
-        return items.filter(
-            (it) =>
-                it.expression.toLowerCase().includes(kw) ||
-                it.command.toLowerCase().includes(kw) ||
-                it.comment.toLowerCase().includes(kw)
-        )
-    }, [items, keyword])
 
     const handleSaveList = async (nextList: SSHCronItem[]) => {
         setBusy(true)
@@ -261,16 +249,6 @@ export default function CronPanel({ sessionId, active, reconnectSeq = 0 }: Props
                     {t('ssh:cron.add')}
                 </Button>
 
-                <Input
-                    size="sm"
-                    className={c.searchInput}
-                    value={keyword}
-                    placeholder="Search command / expression..."
-                    prefix={<Search size={13} />}
-                    allowClear
-                    onChange={(e) => setKeyword(e.target.value)}
-                />
-
                 <div className={c.toolbarActions}>
                     {lastUpdate && <span className={c.lastUpdate}>{t('ssh:cron.updatedAt', { time: lastUpdate })}</span>}
                     <Button
@@ -302,7 +280,7 @@ export default function CronPanel({ sessionId, active, reconnectSeq = 0 }: Props
                     rowKey="id"
                     size="sm"
                     columns={columns}
-                    dataSource={filteredItems}
+                    dataSource={items}
                     loading={busy}
                     pagination={{ pageSize: 50, showSizeChanger: true, pageSizeOptions: ['20', '50', '100', '200'] }}
                     scroll={{ x: 'max-content', y: 'flex' }}

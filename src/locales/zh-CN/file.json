@@ -1,8 +1,8 @@
 {
   "parentDir": "上级目录",
   "homeDir": "主目录",
-  "filterPlaceholder": "过滤...",
-  "showHidden": "隐藏文件",
+  "filterPlaceholder": "筛选文件名",
+  "showHidden": "显示隐藏文件",
   "modTime": "修改时间",
   "permissions": "权限",
   "emptyDir": "空目录，拖入文件即可上传",
@@ -36,13 +36,18 @@
   "transfers": {
     "title": "传输任务",
     "inProgress": "{{count}} 进行中",
-    "totalCount": "{{count}} 条",
+    "totalCount": "传输记录 ({{count}})",
     "running": "传输中",
     "done": "已完成",
     "error": "失败",
     "canceled": "已取消",
     "cancelTip": "取消传输",
-    "clear": "清除"
+    "clear": "清理记录",
+    "clearAll": "清理所有会话中已结束的传输记录",
+    "close": "收起传输任务",
+    "failedCount": "{{count}} 项失败",
+    "download": "下载",
+    "upload": "上传"
   },
   "editor": {
     "title": "文件编辑器",
@@ -59,5 +64,15 @@
   "itemsCount": "{{count}} 项",
   "selectedCount": "已选 {{count}} 项",
   "viewOptions": "视图选项",
-  "dropToUpload": "释放以上传到 {{path}}"
+  "dropToUpload": "释放以上传到 {{path}}",
+  "editPath": "编辑路径",
+  "clearSelection": "取消选择",
+  "invalidName": "名称不能包含 /，也不能是 . 或 ..",
+  "nameExists": "当前目录已存在同名文件或文件夹",
+  "deleteOne": "确定要删除“{{name}}”吗？",
+  "fileList": "远程文件",
+  "noMatches": "没有匹配的文件或文件夹",
+  "resetFilter": "清除筛选",
+  "onlyHidden": "当前目录仅包含隐藏项",
+  "hiddenCount": "已隐藏 {{count}} 项"
 }

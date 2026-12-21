@@ -1,219 +1,92 @@
 @import (reference) '../styles/variables.less';
-@import (reference) '../styles/mixins.less';
 
-.capsuleWrapper {
-    position: relative;
-    display: inline-flex;
+.capsuleWrapper { display: contents; }
+
+.capsuleBtn, .drawerHead, .transferItem, .titleLine, .subtitle, .kind {
+    display: flex;
     align-items: center;
 }
 
 .capsuleBtn {
-    display: inline-flex;
-    align-items: center;
     gap: 6px;
-    padding: 2px 8px;
-    height: 22px;
-    border-radius: @radius-pill;
-    background: color-mix(in srgb, @accent 12%, transparent);
+    height: 24px;
+    margin-left: auto;
+    padding: 0 8px;
+    border-radius: @radius-sm;
+    background: @accent-soft;
     color: @accent;
     cursor: pointer;
-    font-size: 11px;
-    font-weight: 500;
-    user-select: none;
-    transition: all 0.15s ease;
-    border: none;
-    outline: none;
-
-    &:hover {
-        background: color-mix(in srgb, @accent 20%, transparent);
-        color: @accent-dim;
-    }
-
-    &.hasRunning {
-        background: color-mix(in srgb, @accent 16%, transparent);
-        box-shadow: 0 0 0 1px color-mix(in srgb, @accent 30%, transparent);
-    }
-}
-
-.capsuleLabel {
-    line-height: 1;
+    font: 500 12px @font-family;
     white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    border: none;
+
+    &:hover, &[aria-expanded=true] { background: @select-bg; }
+    &[data-failed=true] { color: @danger-text; background: @danger-bg; }
 }
 
-.capsuleProgress {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-}
-
-.percentNum {
-    font-size: 10.5px;
-    font-family: @font-mono;
-    font-weight: 600;
-    color: @accent;
-}
-
-.chevron {
-    font-size: 10px;
-    opacity: 0.7;
-    margin-left: 1px;
-}
-
-/* 浮动传输抽屉面板 (浮现在状态栏正上方，不撕裂底部边框) */
 .transferDrawer {
-    position: absolute;
-    bottom: 28px;
-    right: 0;
-    width: 480px;
-    max-width: calc(100vw - 32px);
+    order: -1;
+    width: 100%;
+    box-sizing: border-box;
     background: @stage-bg;
-    border: 1px solid @border;
-    border-radius: @radius-md;
-    box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.18);
-    z-index: 100;
+    border-bottom: 1px solid @border;
     overflow: hidden;
-    display: flex;
-    flex-direction: column;
+    color: @text;
 }
 
 .drawerHead {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 6px 12px;
+    padding: 4px 0;
     border-bottom: 1px solid @border;
-    background: @stage-bg;
-    gap: 8px;
-}
-
-.drawerTitle {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 12px;
-    font-weight: 600;
-    color: @text;
-    min-width: 0;
-}
-
-.drawerBadge {
-    padding: 1px 6px;
-    background: @bg-3;
-    border-radius: 10px;
-    font-size: 10.5px;
-    font-weight: normal;
-    color: @text-dim;
+    gap: 6px;
     white-space: nowrap;
-}
 
-.drawerMeta {
-    font-size: 11px;
-    color: @text-dim;
-    font-weight: normal;
-    font-family: @font-mono;
-    white-space: nowrap;
-}
-
-.drawerActions {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    flex-shrink: 0;
+    strong { font-size: 13px; }
+    > span {
+        color: @text-dim;
+        margin-right: auto;
+        padding: 1px 6px;
+        background: @tonal-bg;
+        border-radius: @radius-pill;
+    }
 }
 
 .transferList {
-    max-height: 190px;
-    overflow-y: auto;
-    overflow-x: hidden;
-    padding: 4px 6px;
-    background: @stage-bg;
+    max-height: min(260px, 35vh);
+    overflow: auto;
+    padding-inline: 2px;
 }
 
 .transferItem {
-    display: grid;
-    grid-template-columns: 16px minmax(80px, 1.2fr) minmax(90px, 1.4fr) auto auto;
-    align-items: center;
-    gap: 8px;
-    padding: 5px 8px;
-    border-radius: @radius-sm;
-    min-width: 0;
-    transition: background 0.12s ease;
+    gap: 10px;
+    padding-block: 10px;
 
-    &:hover {
-        background: color-mix(in srgb, @text 4%, @stage-bg);
-    }
-
-    &.done .tBarInner {
-        background: @ok;
-    }
-
-    &.error .tBarInner,
-    &.canceled .tBarInner {
-        background: @danger;
-    }
-
-    &.error .tStatus {
-        color: @danger;
-    }
+    & + & { border-top: 1px solid @split-line; }
+    &[data-status=running] .status { color: @accent; }
+    &[data-status=done] .status { color: @ok-text; }
+    &[data-status=error] .status, &[data-status=error] .error { color: @danger-text; }
 }
 
-.tKind {
-    display: flex;
-    align-items: center;
+.kind {
+    width: 28px;
+    height: 28px;
+    border-radius: @radius;
     justify-content: center;
-    color: @text-dim;
-    flex-shrink: 0;
+    background: @ok-bg;
+    color: @ok-text;
+    &[data-upload=true] { background: @accent-soft; color: @accent; }
 }
 
-.tName {
+.details { flex: 1; min-width: 0; }
+.titleLine, .subtitle { gap: 6px; justify-content: space-between; }
+.titleLine { margin-bottom: 4px; }
+
+.name, .error {
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
-    min-width: 0;
-    font-size: 11.5px;
-    color: @text;
 }
 
-.tProgress {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-}
-
-.tBar {
-    flex: 1;
-    height: 4px;
-    background: @bg-3;
-    border-radius: 2px;
-    overflow: hidden;
-}
-
-.tBarInner {
-    display: block;
-    height: 100%;
-    background: @accent;
-    transition: width .15s linear;
-}
-
-.tSize {
-    font-size: 10.5px;
-    color: @text-dim;
-    white-space: nowrap;
-    flex-shrink: 0;
-    font-family: @font-mono;
-}
-
-.tStatus {
-    font-size: 11px;
-    color: @text-dim;
-    white-space: nowrap;
-    flex-shrink: 0;
-}
-
-.tAction {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-}
+.name { font-size: 13px; font-weight: 500; }
+.status { flex: none; color: @text-dim; }
+.subtitle { margin-top: 3px; color: @text-dim; font-variant-numeric: tabular-nums; }

@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
-import { Button, Progress, Tag, Tooltip } from '@/components/ui'
-import { Upload, Download, X } from 'lucide-react'
+import { Button, Progress, toast } from '@/components/ui'
+import { Upload, Download, X, ArrowDownUp, ChevronDown, ChevronUp, CircleAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API, emitEvent, subscribe } from '@/api'
 import { Transfer } from '@/types'
-import { formatSize } from '@/utils'
+import { errorMessage, formatSize } from '@/utils'
 import tb from '@/components/TransferBar.module.less'
 
 interface Props {
@@ -18,6 +18,8 @@ export default function TransferBar({ sessionId }: Props) {
     const prevRunningCount = useRef(0)
 
     useEffect(() => {
+        let active = true
+        let cleared = false
         const pendingMap = new Map<string, Transfer>()
         let rafId = 0
 
@@ -49,20 +51,24 @@ export default function TransferBar({ sessionId }: Props) {
         })
 
         const offTransferCleared = subscribe('transfer:cleared', () => {
+            cleared = true
+            flushPending()
             setTransfers((prev) => prev.filter((item) => item.status === 'running'))
         })
 
         API.listTransfers()
             .then((list) => {
-                if (list && list.length) {
-                    setTransfers(list.filter((x) => x.sessionId === sessionId))
-                } else {
-                    setTransfers([])
-                }
+                if (!active) return
+                const initial = list.filter(x => x.sessionId === sessionId && (!cleared || x.status === 'running'))
+                setTransfers(prev => {
+                    const existing = new Set(prev.map(item => item.id))
+                    return [...prev, ...initial.filter(item => !existing.has(item.id))]
+                })
             })
             .catch(() => undefined)
 
         return () => {
+            active = false
             if (rafId) cancelAnimationFrame(rafId)
             pendingMap.clear()
             offTransferUpdate()
@@ -98,7 +104,7 @@ export default function TransferBar({ sessionId }: Props) {
             : 0
 
     const handleCancel = (id: string) => {
-        API.cancelTransfer(id).catch(() => undefined)
+        API.cancelTransfer(id).catch(err => toast.error(errorMessage(err)))
     }
 
     const handleClear = () => {
@@ -107,120 +113,73 @@ export default function TransferBar({ sessionId }: Props) {
                 setTransfers((prev) => prev.filter((item) => item.status === 'running'))
                 emitEvent('transfer:cleared')
             })
-            .catch(() => undefined)
+            .catch(err => toast.error(errorMessage(err)))
     }
 
+    const failed = transfers.filter(item => item.status === 'error')
+    const summary = running.length
+        ? t('transfers.inProgress', { count: running.length })
+        : failed.length
+            ? t('transfers.failedCount', { count: failed.length })
+            : t('transfers.totalCount', { count: transfers.length })
+    const showPercent = running.length > 0 && running.every(item => item.size > 0)
+
     return (
-        <div className={tb.capsuleWrapper}>
-            <button
-                type="button"
-                className={`${tb.capsuleBtn}${running.length > 0 ? ' ' + tb.hasRunning : ''}`}
-                onClick={() => setOpen((v) => !v)}
-                title={t('transfers.title', { defaultValue: '传输列表' })}
-            >
-                <span className={tb.capsuleLabel}>
-                    {running.length
-                        ? t('transfers.inProgress', { count: running.length, defaultValue: `${running.length} 传输中` })
-                        : t('transfers.totalCount', { count: transfers.length, defaultValue: `${transfers.length} 项完成` })}
-                </span>
-
-                {running.length > 0 && runningTotalSize > 0 && (
-                    <span className={tb.capsuleProgress}>
-                        <Progress
-                            percent={runningPercent}
-                            size="sm"
-                            showInfo={false}
-                        />
-                        <span className={tb.percentNum}>{runningPercent}%</span>
-                    </span>
-                )}
-
-                <span className={tb.chevron}>{open ? '▾' : '▴'}</span>
+        <div className={tb.capsuleWrapper} onKeyDown={e => { if (e.key === 'Escape') setOpen(false) }}>
+            <button type="button" className={tb.capsuleBtn} aria-expanded={open}
+                data-failed={!!failed.length && !running.length}
+                onClick={() => setOpen(v => !v)} title={t('transfers.title')}>
+                {failed.length && !running.length ? <CircleAlert size={14} /> : <ArrowDownUp size={14} />}
+                {summary}
+                {showPercent && <span>{runningPercent}%</span>}
+                {open ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
             </button>
 
             {open && (
                 <div className={tb.transferDrawer}>
                     <div className={tb.drawerHead}>
-                        <div className={tb.drawerTitle}>
-                            <span className={tb.drawerBadge}>
-                                {running.length
-                                    ? t('transfers.inProgress', { count: running.length, defaultValue: `${running.length} 进行中` })
-                                    : t('transfers.totalCount', { count: transfers.length, defaultValue: `${transfers.length} 项` })}
-                            </span>
-                            <span>{t('transfers.title', { defaultValue: '文件传输' })}</span>
-                            {running.length > 0 && runningTotalSize > 0 && (
-                                <span className={tb.drawerMeta}>
-                                    {runningPercent}% ({formatSize(runningTransferred)} / {formatSize(runningTotalSize)})
-                                </span>
-                            )}
-                        </div>
-
-                        <div className={tb.drawerActions}>
-                            <Button size="sm" variant="ghost" onClick={handleClear}>
-                                {t('transfers.clear', { defaultValue: '清空' })}
-                            </Button>
-                            <Button
-                                size="sm"
-                                variant="ghost"
-                                icon={<X size={13} />}
-                                onClick={() => setOpen(false)}
-                            />
-                        </div>
+                        <strong>{t('transfers.title')}</strong>
+                        <span>{transfers.length}</span>
+                        <Button size="sm" variant="ghost" disabled={running.length === transfers.length}
+                            title={t('transfers.clearAll')} onClick={handleClear}>{t('transfers.clear')}</Button>
+                        <Button size="sm" variant="ghost" title={t('transfers.close')} aria-label={t('transfers.close')}
+                            icon={<ChevronDown size={16} />} onClick={() => setOpen(false)} />
                     </div>
 
                     <div className={tb.transferList}>
-                        {transfers.map((item) => {
-                            const percent =
-                                item.size > 0
-                                    ? Math.min(100, Math.round((item.transferred / item.size) * 100))
-                                    : item.status === 'done'
-                                        ? 100
-                                        : 0
+                        {[...running, ...failed, ...transfers.filter(item => item.status === 'done' || item.status === 'canceled')].map(item => {
+                            const upload = item.kind === 'upload'
+                            const percent = item.size > 0 ? Math.min(100, Math.round(item.transferred / item.size * 100)) : null
                             return (
-                                <div key={item.id} className={`${tb.transferItem} ${item.status}`}>
-                                    <span className={tb.tKind}>
-                                        {item.kind === 'upload' ? <Upload size={13} /> : <Download size={13} />}
+                                <div key={item.id} className={tb.transferItem} data-status={item.status}>
+                                    <span className={tb.kind} data-upload={upload}
+                                        title={t(upload ? 'transfers.upload' : 'transfers.download')}>
+                                        {upload ? <Upload size={15} /> : <Download size={15} />}
                                     </span>
-                                    <span
-                                        className={tb.tName}
-                                        title={item.kind === 'upload' ? item.remotePath : item.localPath}
-                                    >
-                                        {item.name}
-                                    </span>
-                                    <span className={tb.tProgress}>
-                                        <Progress
-                                            percent={percent}
-                                            size="sm"
-                                        />
-                                        <span className={tb.tSize}>
-                                            {formatSize(item.transferred)} / {item.size > 0 ? formatSize(item.size) : '--'}
-                                        </span>
-                                    </span>
-                                    <span className={tb.tStatus}>
-                                        <Tag
-                                            tone={
-                                                item.status === 'running'
-                                                    ? 'info'
-                                                    : item.status === 'done'
-                                                        ? 'success'
-                                                        : 'danger'
-                                            }
-                                        >
-                                            {item.error || statusText[item.status] || item.status}
-                                        </Tag>
-                                    </span>
-                                    <span className={tb.tAction}>
-                                        {item.status === 'running' && (
-                                            <Tooltip content={t('transfers.cancelTip', { defaultValue: '取消传输' })}>
-                                                <Button
-                                                    size="sm"
-                                                    variant="danger-ghost"
-                                                    icon={<X size={13} />}
-                                                    onClick={() => handleCancel(item.id)}
-                                                />
-                                            </Tooltip>
+                                    <div className={tb.details}>
+                                        <div className={tb.titleLine}>
+                                            <span className={tb.name} title={upload ? item.remotePath : item.localPath}>{item.name}</span>
+                                            <span className={tb.status}>{statusText[item.status]}</span>
+                                        </div>
+                                        {item.status === 'running' && percent !== null && (
+                                            <Progress percent={percent} size="sm" showInfo={false} />
                                         )}
-                                    </span>
+                                        <div className={tb.subtitle}>
+                                            {item.error ? (
+                                                <span className={tb.error} title={item.error}>{item.error}</span>
+                                            ) : (
+                                                <span>
+                                                    {formatSize(item.transferred)}
+                                                    {item.status !== 'done' && item.size > 0 && ' / ' + formatSize(item.size)}
+                                                </span>
+                                            )}
+                                            {item.status === 'running' && percent !== null && <span>{percent}%</span>}
+                                        </div>
+                                    </div>
+                                    {item.status === 'running' && (
+                                        <Button size="sm" variant="danger-ghost" title={t('transfers.cancelTip')}
+                                            aria-label={t('transfers.cancelTip')} icon={<X size={15} />} onClick={() => handleCancel(item.id)} />
+                                    )}
                                 </div>
                             )
                         })}
