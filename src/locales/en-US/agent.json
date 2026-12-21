@@ -11,24 +11,21 @@
     "title": "AI Agent",
     "subtitle": "General-purpose agent supporting chat, planning, web search, Wiki knowledge base, local workspace files, and enabled sub-agents.",
     "starters": [
-      "Summarize the project structure and key files in the workspace",
-      "Search existing Wiki notes and summarize key takeaways",
-      "Check status and resource usage on enabled hosts"
+      "Explore this project",
+      "Summarize Wiki notes",
+      "Check connected hosts"
     ]
   },
   "thinking": {
-    "running": "Thinking...",
-    "done": "Thought for {{sec}}s"
+    "running": "Thinking",
+    "done": "Thoughts"
   },
   "stream": {
-    "planning": "Thinking and planning..."
+    "planning": "Thinking"
   },
   "process": {
-    "titleRunning": "Thinking & executing...",
-    "titleDone": "Thought & execution process",
-    "steps": "{{count}} steps",
-    "viewDetails": "View details",
-    "hideDetails": "Collapse"
+    "titleRunning": "Working",
+    "titleDone": "Activity"
   },
   "actions": {
     "copy": "Copy",
@@ -72,7 +69,8 @@
     "resolvedMainAllow": "Approved by Main Agent",
     "resolvedUserAlways": "Allowed (Always allow in this session)",
     "resolvedUserAllow": "Allowed",
-    "resolvedUserDeny": "Denied"
+    "resolvedUserDeny": "Denied",
+    "cancelled": "Approval cancelled"
   },
   "askUser": {
     "waitingTitle": "Main Agent Needs Confirmation",
@@ -93,21 +91,23 @@
     "cancelled": "Cancelled"
   },
   "composer": {
-    "placeholderEnabled": "Ask anything or describe a task (type @ to mention enabled sub-agents)...",
+    "placeholderEnabled": "Describe a task, @mention an agent, or type / for commands",
     "placeholderDisabled": "Enable AI Agent and configure an API key in Settings -> AI Agent first...",
     "mentionHeader": "Select an enabled sub-agent to @mention",
     "mentionEmpty": "No enabled sub-agents (enable one in the right panel)",
-    "planningTitle": "Planning mode: plan steps first, then dispatch sub-agents",
+    "planningTitle": "Plan the steps before execution",
     "fastTitle": "Fast mode: act directly on straightforward tasks",
     "hint": "Enter to send · Shift+Enter for newline",
     "send": "Send",
     "stop": "Stop",
     "workspaceUnset": "Workspace",
     "workspaceUnsetTip": "Select a local workspace folder for the Main Agent",
-    "workspaceClearTip": "Clear workspace binding for this conversation"
+    "workspaceClearTip": "Clear workspace binding for this conversation",
+    "slashHeader": "Conversation mode",
+    "planSelected": "Switched to plan mode"
   },
   "subPanel": {
-    "title": "Sub-Agents",
+    "title": "Agents",
     "sectionConnected": "Connected Instances",
     "emptyConnected": "No active connections. Connect on the left and switch it on here.",
     "unauthorized": "Disabled",
@@ -131,6 +131,41 @@
     "justNow": "just now",
     "minutesAgo": "{{count}}m ago",
     "hoursAgo": "{{count}}h ago",
-    "daysAgo": "{{count}}d ago"
+    "daysAgo": "{{count}}d ago",
+    "searchPlaceholder": "Search history"
+  },
+  "activity": {
+    "welcome": "What would you like to work on?",
+    "worked": "Worked for {{duration}}",
+    "calls": "{{count}} calls",
+    "failures": "{{count}} failed",
+    "reads": "Read {{count}} files",
+    "calls_one": "{{count}} call",
+    "calls_other": "{{count}} calls",
+    "command": "Command",
+    "input": "Arguments",
+    "result": "Result",
+    "summary": "Summary",
+    "error": "Error",
+    "stdout": "Standard output",
+    "stderr": "Standard error",
+    "copy": "Copy {{label}}",
+    "bottom": "Jump to latest",
+    "tools": {
+      "local_read": "Read file",
+      "local_write": "Write file",
+      "local_list": "List directory",
+      "local_tree": "Explore tree",
+      "wiki_read": "Read Wiki",
+      "wiki_write": "Write Wiki",
+      "wiki_search": "Search Wiki",
+      "wiki_ingest_raw": "Archive",
+      "wiki_lint": "Check Wiki",
+      "wiki_index": "View Wiki index",
+      "web_search": "Search web",
+      "web_fetch": "Fetch page",
+      "list_agents": "List agents"
+    },
+    "sql": "Run SQL"
   }
 }

@@ -102,6 +102,7 @@ export default function SubAgentPanel({
                         size="sm"
                         variant="ghost"
                         icon={<PanelRightClose size={14} />}
+                        aria-label={t('agent:collapseSubPanelTip')}
                         onClick={onCollapse}
                     />
                 </Tooltip>

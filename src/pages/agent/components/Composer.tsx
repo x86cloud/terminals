@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Select, Tooltip, toast } from '@/components/ui'
-import { ArrowUp, Check, Compass, Folder, Square, X } from 'lucide-react'
+import { ArrowUp, AtSign, Check, Compass, Folder, Square, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import ClientIcon from '@/components/ClientIcon'
 import type { AgentMode, AiModelItem, SubAgentInfo } from '@/types'
@@ -128,8 +128,8 @@ export default function Composer({
     useEffect(() => {
         const el = textareaRef.current
         if (!el) return
-        const minH = isHero ? 110 : 48
-        const maxH = isHero ? 260 : 200
+        const minH = isHero ? 78 : 48
+        const maxH = isHero ? 240 : 200
         el.style.height = 'auto'
         el.style.height = `${Math.min(maxH, Math.max(minH, el.scrollHeight))}px`
     }, [text, isHero])
@@ -151,7 +151,7 @@ export default function Composer({
     const selectSlashCommand = (item: SlashCommand) => {
         if (!slashMatch) return
         onModeChange(item.mode)
-        toast.info(item.mode === 'planning' ? '已切换至 Planning 模式' : '已切换至 Fast 模式')
+        toast.info(t('composer.planSelected'))
         const nextText = text.slice(0, slashMatch.start) + text.slice(slashMatch.end)
         const nextCaret = slashMatch.start
         setText(nextText)
@@ -179,6 +179,20 @@ export default function Composer({
                 el.focus()
                 el.setSelectionRange(nextCaret, nextCaret)
             }
+        })
+    }
+
+    const startMention = () => {
+        const el = textareaRef.current
+        if (!el) return
+        const before = text.slice(0, el.selectionStart)
+        const prefix = before + (before && !/\s$/.test(before) ? ' @' : '@')
+        const next = prefix + text.slice(el.selectionEnd)
+        setText(next)
+        updateMentionDetection(next, prefix.length)
+        requestAnimationFrame(() => {
+            el.focus()
+            el.setSelectionRange(prefix.length, prefix.length)
         })
     }
 
@@ -322,6 +336,8 @@ export default function Composer({
                 <textarea
                     ref={textareaRef}
                     rows={1}
+                    aria-label={t('composer.placeholderEnabled')}
+                    onBlur={() => { setMentionMatch(null); setSlashMatch(null) }}
                     className={s.composerTextarea}
                     value={text}
                     placeholder={
@@ -345,6 +361,17 @@ export default function Composer({
 
                 <div className={s.composerBar}>
                     <div className={s.composerLeft}>
+                        <Tooltip content={t('composer.mentionHeader')}>
+                            <button type="button" className={s.modeBtn} aria-label={t('composer.mentionHeader')} onClick={startMention}>
+                                <AtSign size={16} />
+                            </button>
+                        </Tooltip>
+                        {mode !== 'planning' && <Tooltip content={t('composer.planningTitle')}>
+                            <button type="button" className={s.modeBtn} aria-label={t('composer.planningTitle')}
+                                onClick={() => { onModeChange('planning'); textareaRef.current?.focus() }}>
+                                <Compass size={16} />
+                            </button>
+                        </Tooltip>}
                         {mode === 'planning' && (
                             <span className={s.planPill} title={t('composer.planningTitle')}>
                                 <Compass size={12} />
@@ -406,7 +433,7 @@ export default function Composer({
                                 size="sm"
                                 value={modelId || models[0].id}
                                 onValueChange={onModelChange}
-                                style={{ minWidth: 120, fontSize: 12 }}
+                                style={{ width: 'clamp(108px, 23cqw, 200px)', fontSize: 12 }}
                                 options={models.map((m) => ({
                                     value: m.id,
                                     label: m.name || m.model,

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { toast } from '@/components/ui'
+import { Tooltip, toast } from '@/components/ui'
 import { BookPlus, Check, Copy, RotateCcw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
@@ -50,31 +50,26 @@ export default function MessageActions({ content, userQuestion, onRetry }: Props
         }
     }
 
+    const copyLabel = t(copied ? 'actions.copied' : 'actions.copy')
+    const wikiLabel = t(savingWiki ? 'actions.savingToWiki' : 'actions.saveToWiki')
     return (
         <div className={s.msgActions}>
-            {content && (
-                <button type="button" className={s.actionBtn} onClick={handleCopy}>
-                    {copied ? <Check size={12} /> : <Copy size={12} />}
-                    <span>{copied ? t('actions.copied') : t('actions.copy')}</span>
+            {content && <Tooltip content={copyLabel}>
+                <button type="button" className={s.actionBtn} aria-label={copyLabel} onClick={handleCopy}>
+                    {copied ? <Check size={15} /> : <Copy size={15} />}
                 </button>
-            )}
-            {content && (
-                <button
-                    type="button"
-                    className={s.actionBtn}
-                    disabled={savingWiki}
-                    onClick={() => void handleSaveToWiki()}
-                >
-                    <BookPlus size={12} />
-                    <span>{savingWiki ? t('actions.savingToWiki') : t('actions.saveToWiki')}</span>
+            </Tooltip>}
+            {content && <Tooltip content={wikiLabel}>
+                <button type="button" className={s.actionBtn} disabled={savingWiki}
+                    aria-label={wikiLabel} onClick={() => void handleSaveToWiki()}>
+                    <BookPlus size={15} />
                 </button>
-            )}
-            {onRetry && (
-                <button type="button" className={s.actionBtn} onClick={onRetry}>
-                    <RotateCcw size={12} />
-                    <span>{t('actions.retry')}</span>
+            </Tooltip>}
+            {onRetry && <Tooltip content={t('actions.retry')}>
+                <button type="button" className={s.actionBtn} aria-label={t('actions.retry')} onClick={onRetry}>
+                    <RotateCcw size={15} />
                 </button>
-            )}
+            </Tooltip>}
         </div>
     )
 }

@@ -21,7 +21,7 @@ interface Props {
     canAlwaysAllow: boolean
     decision?: ApprovalDecision
     by?: string
-    status: 'waiting' | 'completed' | 'failed'
+    status: 'waiting' | 'completed' | 'failed' | 'cancelled'
     onRespond: (approvalId: string, decision: ApprovalDecision) => Promise<void>
 }
 
@@ -70,6 +70,13 @@ export default function ApprovalCard({
         if (decision === 'allow') return t('approval.resolvedUserAllow')
         return t('approval.resolvedUserDeny')
     })()
+
+    if (status === 'cancelled') {
+        return <div className={s.approvalResolvedLine}>
+            <X size={13} /><span>{t('approval.cancelled')}</span>
+            {command && <code className={s.approvalResolvedCmd}>{command}</code>}
+        </div>
+    }
 
     if (!isWaiting) {
         return (

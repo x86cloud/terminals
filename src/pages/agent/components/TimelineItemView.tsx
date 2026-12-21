@@ -49,7 +49,9 @@ function TimelineItemView({
         case 'exec':
             return (
                 <TerminalCard
+                    sql={item.sql}
                     command={item.command}
+                    reason={item.reason}
                     stdout={item.stdout}
                     stderr={item.stderr}
                     exitCode={item.exitCode}

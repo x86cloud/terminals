@@ -99,6 +99,7 @@ export default function AskUserCard({
                                             key={opt}
                                             type="button"
                                             disabled={!isWaiting}
+                                            aria-pressed={active}
                                             className={`${s.askOptionBtn}${active ? ' ' + s.selected : ''}`}
                                             onClick={() => toggleOption(key, opt, q.multiSelect)}
                                         >

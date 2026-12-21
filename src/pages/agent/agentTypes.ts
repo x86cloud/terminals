@@ -46,6 +46,7 @@ export type TimelineItem =
       }
     | {
           kind: 'exec'
+          sql?: boolean
           id: string
           command: string
           reason: string
@@ -75,7 +76,7 @@ export type TimelineItem =
           canAlwaysAllow: boolean
           decision?: ApprovalDecision
           by?: 'main' | 'user' | 'whitelist' | string
-          status: 'waiting' | 'completed' | 'failed'
+          status: 'waiting' | 'completed' | 'failed' | 'cancelled'
           durationMs: number
       }
     | {
@@ -117,6 +118,12 @@ export interface ChatTurn {
     streaming?: boolean
     error?: string
     createdAt: number
+    finishedAt?: number
+}
+
+export function needsResponse(item: TimelineItem): boolean {
+    if (item.kind === 'approval' || item.kind === 'ask_user') return item.status === 'waiting'
+    return item.kind === 'subagent_run' && item.children.some(needsResponse)
 }
 
 export function stepNodesToTimeline(nodes: StepNode[]): TimelineItem[] {
@@ -146,6 +153,7 @@ export function stepNodesToTimeline(nodes: StepNode[]): TimelineItem[] {
                 out.push({
                     kind: 'exec',
                     id: n.id,
+                    sql: d.tool === 'mysql_sql',
                     command: String(d.command || n.title || ''),
                     reason: String(d.reason || ''),
                     stdout: String(d.stdout || ''),
@@ -176,7 +184,7 @@ export function stepNodesToTimeline(nodes: StepNode[]): TimelineItem[] {
                     canAlwaysAllow: d.risk === 'modify' || d.kind === 'local_write',
                     decision: d.decision,
                     by: d.by,
-                    status: n.status === 'failed' ? 'failed' : 'completed',
+                    status: n.status === 'cancelled' ? 'cancelled' : n.status === 'failed' ? 'failed' : 'completed',
                     durationMs: n.durationMs || 0,
                 })
                 break
@@ -188,6 +196,7 @@ export function stepNodesToTimeline(nodes: StepNode[]): TimelineItem[] {
                     stepId: String(d.stepId || ''),
                     questions: Array.isArray(d.questions) ? d.questions : [],
                     answers: d.answers,
+                    cancelled: n.status === 'cancelled' || !!d.cancelled,
                     status: n.status === 'failed' ? 'failed' : 'completed',
                 })
                 break

@@ -1,3 +1,4 @@
+import { needsResponse } from '../agentTypes'
 import { useEffect, useState } from 'react'
 import { ChevronRight, CornerDownRight, Loader2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -24,11 +25,8 @@ export default function SubAgentRunCard({
         item.durationMs > 0 ? Math.round(item.durationMs / 1000) : 0
     )
 
-    useEffect(() => {
-        if (item.status === 'awaiting_approval') {
-            setOpen(true)
-        }
-    }, [item.status])
+    const waiting = needsResponse(item)
+    const expanded = waiting || open
 
     useEffect(() => {
         if (item.status !== 'running' && item.status !== 'awaiting_approval') {
@@ -56,8 +54,8 @@ export default function SubAgentRunCard({
 
     return (
         <div className={s.subRunCard}>
-            <div className={s.subRunHead} onClick={() => setOpen((v) => !v)}>
-                <div className={s.subRunLeft}>
+            <button type="button" className={s.subRunHead} disabled={waiting} aria-expanded={expanded} onClick={() => setOpen(v => !v)}>
+                <span className={s.subRunLeft}>
                     <CornerDownRight size={13} style={{ color: 'var(--accent)', flexShrink: 0 }} />
                     <span className={s.subRunAgent}>{displayName}</span>
                     {item.host && (
@@ -66,8 +64,8 @@ export default function SubAgentRunCard({
                     <span className={s.subRunTask} title={item.task}>
                         · {item.task}
                     </span>
-                </div>
-                <div className={s.subRunRight}>
+                </span>
+                <span className={s.subRunRight}>
                     <span className={`${s.statusPill} ${s[item.status] || ''}`}>
                         {(item.status === 'running' || item.status === 'awaiting_approval') && (
                             <Loader2 size={11} className={s.spin} />
@@ -77,12 +75,12 @@ export default function SubAgentRunCard({
                     </span>
                     <ChevronRight
                         size={13}
-                        className={`${s.thoughtChevron}${open ? ' ' + s.open : ''}`}
+                        className={s.chevron}
                     />
-                </div>
-            </div>
+                </span>
+            </button>
 
-            {open && item.children.length > 0 && (
+            {expanded && item.children.length > 0 && (
                 <div className={s.subRunChildren}>
                     {item.children.map((child) => (
                         <TimelineItemView
@@ -96,10 +94,10 @@ export default function SubAgentRunCard({
                 </div>
             )}
 
-            {!open && item.report?.summary && (
+            {item.report?.summary && (
                 <div className={s.subRunSummary}>{item.report.summary}</div>
             )}
-            {!open && !item.report?.summary && item.error && (
+            {!item.report?.summary && item.error && (
                 <div className={s.subRunSummary} style={{ color: 'var(--danger)' }}>
                     {item.error}
                 </div>

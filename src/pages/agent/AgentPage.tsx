@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Spin, Tooltip, toast } from '@/components/ui'
 import { PanelRightOpen, Plus } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -53,7 +53,21 @@ export default function AgentPage({
     } = useAgentStream(settings, onAwaitingApprovalChange, active)
 
     const [draft, setDraft] = useState<string | null>(null)
-    const [panelOpen, setPanelOpen] = useState(true)
+    const [panelOpen, setPanelOpen] = useState(() => window.innerWidth >= 1100)
+    const pageRef = useRef<HTMLDivElement>(null)
+    useEffect(() => {
+        const page = pageRef.current
+        if (!page) return
+        let narrow = false
+        const observer = new ResizeObserver(() => {
+            if (!page.clientWidth) return
+            const next = page.clientWidth <= 740
+            if (next && !narrow) setPanelOpen(false)
+            narrow = next
+        })
+        observer.observe(page)
+        return () => observer.disconnect()
+    }, [])
 
     const tryConsumeDispatchedPrompt = useCallback(() => {
         const prompt = consumePendingAgentPrompt()
@@ -97,10 +111,16 @@ export default function AgentPage({
     }, [streaming, updateWorkspaceDir])
 
     const isEmpty = turns.length === 0
+    const starters = t('empty.starters', { returnObjects: true })
+    const title = conversations.find(item => item.id === conversationId)?.title
 
     return (
         <div
+            ref={pageRef}
             className={s.page}
+            onKeyDown={e => {
+                if (e.key === 'Escape' && pageRef.current && pageRef.current.clientWidth <= 740) setPanelOpen(false)
+            }}
             onContextMenu={(e) => {
                 const target = e.target as HTMLElement | null
                 if (
@@ -116,28 +136,35 @@ export default function AgentPage({
         >
             <div className={s.body}>
                 <div className={s.chatColumn}>
-                    <div className={s.floatingToolbar}>
-                        <Tooltip content={t('newChatTip', '新建对话')}>
-                            <Button
-                                size="sm"
-                                variant="ghost"
-                                icon={<Plus size={14} />}
-                                onClick={newConversation}
-                            >
-                                {t('newChat', '新对话')}
-                            </Button>
-                        </Tooltip>
-                        {!panelOpen && (
-                            <Tooltip content={t('expandSubPanelTip', '展开子 Agent 栏')}>
+                    <header className={s.header}>
+                        <div className={s.headerLeft}>
+                            <span className={s.headerTitle} title={title}>{title || t('title')}</span>
+                            {streaming && <span className={s.pulse} aria-label={t('process.titleRunning')} />}
+                        </div>
+                        <div className={s.headerActions}>
+                            <Tooltip content={t('newChatTip', '新建对话')}>
                                 <Button
                                     size="sm"
                                     variant="ghost"
-                                    icon={<PanelRightOpen size={14} />}
-                                    onClick={() => setPanelOpen(true)}
-                                />
+                                    icon={<Plus size={14} />}
+                                    onClick={newConversation}
+                                >
+                                    {t('newChat', '新对话')}
+                                </Button>
                             </Tooltip>
-                        )}
-                    </div>
+                            {!panelOpen && (
+                                <Tooltip content={t('expandSubPanelTip', '展开子 Agent 栏')}>
+                                    <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        icon={<PanelRightOpen size={14} />}
+                                        aria-label={t('expandSubPanelTip')}
+                                        onClick={() => setPanelOpen(true)}
+                                    />
+                                </Tooltip>
+                            )}
+                        </div>
+                    </header>
 
                     {!settings.aiEnabled && (
                         <div style={{ padding: '8px 16px 0' }}>
@@ -155,6 +182,7 @@ export default function AgentPage({
                     {isEmpty ? (
                         <div className={s.heroContainer}>
                             <div className={s.heroContent}>
+                                <h1 className={s.heroTitle}>{t('activity.welcome')}</h1>
                                 <div className={s.heroComposerWrap}>
                                     <Composer
                                         isHero={true}
@@ -175,6 +203,12 @@ export default function AgentPage({
                                         onExternalDraftConsumed={() => setDraft(null)}
                                     />
                                 </div>
+                                {settings.aiEnabled && Array.isArray(starters) && <div className={s.heroStarterGrid}>
+                                    {(starters as string[]).map(prompt =>
+                                        <button type="button" key={prompt} className={s.heroStarterChip}
+                                            onClick={() => handleSelectStarter(prompt)}>{prompt}</button>
+                                    )}
+                                </div>}
                             </div>
                         </div>
                     ) : (
@@ -190,7 +224,7 @@ export default function AgentPage({
                                     turns={turns}
                                     streaming={streaming}
                                     active={active}
-                                    onSelectStarter={handleSelectStarter}
+                                    key={turns[0].id}
                                     onRespondApproval={respondApproval}
                                     onRespondAskUser={respondAskUser}
                                     onRetryTurn={retryFromTurn}
@@ -219,6 +253,10 @@ export default function AgentPage({
                 </div>
 
                 {panelOpen && (
+                    <button type="button" className={s.panelBackdrop} aria-label={t('collapseSubPanelTip')}
+                        onClick={() => setPanelOpen(false)} />
+                )}
+                {panelOpen && (
                     <SubAgentPanel
                         subagents={subagents}
                         onToggle={toggleSubagent}
@@ -226,7 +264,10 @@ export default function AgentPage({
                         conversations={conversations}
                         activeConvId={conversationId}
                         onRefreshConversations={refreshConversations}
-                        onSelectConversation={loadConversation}
+                        onSelectConversation={async id => {
+                            if (pageRef.current && pageRef.current.clientWidth <= 740) setPanelOpen(false)
+                            await loadConversation(id)
+                        }}
                         onRenameConversation={renameConversation}
                         onDeleteConversation={deleteConversation}
                         onNewConversation={newConversation}

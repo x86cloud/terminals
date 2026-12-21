@@ -1,8 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui'
-import { AlertCircle, ArrowDown, Bot, Loader2 } from 'lucide-react'
+import { AlertCircle, ArrowDown } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import type { ApprovalDecision, ChatTurn, TimelineItem } from '../agentTypes'
+import { needsResponse, type ApprovalDecision, type ChatTurn } from '../agentTypes'
 import AssistantMarkdown from './AssistantMarkdown'
 import MessageActions from './MessageActions'
 import ProcessAccordion from './ProcessAccordion'
@@ -12,67 +12,23 @@ import s from '../AgentPage.module.less'
 
 function splitTurnItems(turn: ChatTurn) {
     const items = turn.items
-    const pendingItems = items.filter(
-        (it) =>
-            (it.kind === 'approval' && it.status === 'waiting') ||
-            (it.kind === 'ask_user' && it.status === 'waiting')
+    const pendingItems = items.filter(needsResponse)
+    const last = items[items.length - 1]
+    // A progress message stays in the timeline when the next tool starts.
+    const answer = last?.kind === 'content' ? last : undefined
+    const finalContent = turn.streaming ? answer?.text : turn.content || answer?.text
+    const processItems = items.filter(item =>
+        !pendingItems.includes(item) && item !== answer &&
+        !(item.kind === 'content' && item.text === finalContent) &&
+        !(item.kind === 'thought' && !item.streaming && !item.text.trim())
     )
-
-    if (turn.streaming) {
-        const lastItem = items[items.length - 1]
-        const hasStreamingContent = lastItem && lastItem.kind === 'content' && lastItem.streaming
-        if (hasStreamingContent) {
-            const processItems = items.slice(0, -1).filter((it) => !pendingItems.includes(it))
-            return {
-                processItems,
-                pendingItems,
-                finalContent: lastItem.text,
-                isContentStreaming: true,
-            }
-        }
-        return {
-            processItems: items.filter((it) => !pendingItems.includes(it) && it.kind !== 'content'),
-            pendingItems,
-            finalContent: '',
-            isContentStreaming: false,
-        }
-    }
-
-    // Completed turn
-    let lastContentIdx = -1
-    for (let i = items.length - 1; i >= 0; i--) {
-        if (items[i].kind === 'content') {
-            lastContentIdx = i
-            break
-        }
-    }
-    if (lastContentIdx !== -1) {
-        const target = items[lastContentIdx]
-        const processItems = items.filter((it, idx) => idx !== lastContentIdx && !pendingItems.includes(it))
-        const finalContent =
-            turn.content || (target.kind === 'content' ? target.text : '')
-        return {
-            processItems,
-            pendingItems,
-            finalContent,
-            isContentStreaming: false,
-        }
-    }
-
-    const processItems = items.filter((it) => !pendingItems.includes(it))
-    return {
-        processItems,
-        pendingItems,
-        finalContent: turn.content || '',
-        isContentStreaming: false,
-    }
+    return { processItems, pendingItems, finalContent, isContentStreaming: !!turn.streaming && !!answer?.streaming }
 }
 
 interface Props {
     turns: ChatTurn[]
     streaming: boolean
     active?: boolean
-    onSelectStarter: (prompt: string) => void
     onRespondApproval: (approvalId: string, decision: ApprovalDecision) => Promise<void>
     onRespondAskUser: (askId: string, answers: Record<string, any>) => Promise<void>
     onRetryTurn: (turnId: string) => void
@@ -98,11 +54,6 @@ const AssistantTurnRow = React.memo(function AssistantTurnRow({
     onRetryTurn: (turnId: string) => void
 }) {
     const { t } = useTranslation('agent')
-    const copyContent =
-        turn.content ||
-        [...turn.items].reverse().find((it) => it.kind === 'content')?.text ||
-        ''
-
     const { processItems, pendingItems, finalContent, isContentStreaming } = splitTurnItems(turn)
 
     return (
@@ -110,6 +61,8 @@ const AssistantTurnRow = React.memo(function AssistantTurnRow({
             {processItems.length > 0 && (
                 <ProcessAccordion
                     items={processItems}
+                    startedAt={turn.createdAt}
+                    finishedAt={turn.finishedAt}
                     streaming={turn.streaming}
                     active={active}
                     onRespondApproval={onRespondApproval}
@@ -129,10 +82,10 @@ const AssistantTurnRow = React.memo(function AssistantTurnRow({
 
             {finalContent ? (
                 <AssistantMarkdown content={finalContent} streaming={isContentStreaming} />
-            ) : turn.streaming && processItems.length === 0 ? (
-                <div className={s.toolLineHead} style={{ cursor: 'default' }}>
-                    <Loader2 size={13} className={s.spin} />
-                    <span>{t('stream.planning')}</span>
+            ) : turn.streaming && !processItems.length && !pendingItems.length ? (
+                <div role="status" className={s.planning}>
+                    <span className={s.pulse} aria-hidden />
+                    <span className={s.liveLabel}>{t('stream.planning')}</span>
                 </div>
             ) : null}
 
@@ -145,7 +98,7 @@ const AssistantTurnRow = React.memo(function AssistantTurnRow({
 
             {!turn.streaming && (
                 <MessageActions
-                    content={copyContent}
+                    content={finalContent || ''}
                     userQuestion={userQuestion}
                     onRetry={!globalStreaming ? () => onRetryTurn(turn.id) : undefined}
                 />
@@ -158,24 +111,22 @@ export default function MessageList({
     turns,
     streaming,
     active = true,
-    onSelectStarter,
     onRespondApproval,
     onRespondAskUser,
     onRetryTurn,
 }: Props) {
     const { t } = useTranslation('agent')
     const scrollRef = useRef<HTMLDivElement>(null)
+    const innerRef = useRef<HTMLDivElement>(null)
     const stickBottomRef = useRef(true)
     const [showScrollBtn, setShowScrollBtn] = useState(false)
 
-    const startersRaw = t('empty.starters', { returnObjects: true })
-    const starters = Array.isArray(startersRaw) ? (startersRaw as string[]) : []
-
+    const lastUser = useRef<string | undefined>(undefined)
     const handleScroll = () => {
         const el = scrollRef.current
         if (!el) return
         const dist = el.scrollHeight - el.scrollTop - el.clientHeight
-        const nearBottom = dist < 72
+        const nearBottom = dist < 32
         stickBottomRef.current = nearBottom
         setShowScrollBtn(!nearBottom && turns.length > 0)
     }
@@ -187,65 +138,77 @@ export default function MessageList({
         setShowScrollBtn(false)
         el.scrollTo({
             top: el.scrollHeight,
-            behavior: smooth ? 'smooth' : 'auto',
+            behavior: smooth && !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto',
         })
     }
 
-    useEffect(() => {
-        if (stickBottomRef.current) {
-            scrollToBottom(false)
-        }
-    }, [turns, streaming])
+    useLayoutEffect(() => {
+        if (!active) return
+        const userId = [...turns].reverse().find(turn => turn.role === 'user')?.id
+        if (lastUser.current !== userId || stickBottomRef.current) scrollToBottom(false)
+        lastUser.current = userId
+    }, [turns, streaming, active])
+
+    useLayoutEffect(() => {
+        const scroller = scrollRef.current
+        const inner = innerRef.current
+        if (!active || !scroller || !inner) return
+        const observer = new ResizeObserver(() => {
+            if (stickBottomRef.current) scroller.scrollTop = scroller.scrollHeight
+            else handleScroll()
+        })
+        observer.observe(scroller)
+        observer.observe(inner)
+        return () => observer.disconnect()
+    }, [active, turns.length])
 
     if (turns.length === 0) {
         return null
     }
 
     return (
-        <>
-            <div ref={scrollRef} className={s.scrollArea} onScroll={handleScroll}>
-                <div className={s.streamInner}>
-                        {turns.map((turn, idx) => {
-                            if (turn.role === 'user') {
-                                return <MemoUserMessage key={turn.id} content={turn.content} />
+        <div className={s.transcript}>
+            <div data-transcript ref={scrollRef} className={s.scrollArea} onScroll={handleScroll}>
+                <div ref={innerRef} className={s.streamInner} onClickCapture={event => {
+                    if ((event.target as Element).closest('button[aria-expanded]')) stickBottomRef.current = false
+                }}>
+                    {turns.map((turn, idx) => {
+                        if (turn.role === 'user') {
+                            return <MemoUserMessage key={turn.id} content={turn.content} />
+                        }
+                        let userQuestion = ''
+                        for (let j = idx - 1; j >= 0; j--) {
+                            if (turns[j].role === 'user') {
+                                userQuestion = turns[j].content
+                                break
                             }
-                            let userQuestion = ''
-                            for (let j = idx - 1; j >= 0; j--) {
-                                if (turns[j].role === 'user') {
-                                    userQuestion = turns[j].content
-                                    break
-                                }
-                            }
-                            return (
-                                <AssistantTurnRow
-                                    key={turn.id}
-                                    turn={turn}
-                                    userQuestion={userQuestion}
-                                    globalStreaming={streaming}
-                                    active={active}
-                                    onRespondApproval={onRespondApproval}
-                                    onRespondAskUser={onRespondAskUser}
-                                    onRetryTurn={onRetryTurn}
-                                />
-                            )
-                        })}
-
-                        <div
-                            className={`${s.streamingSpacer} ${streaming ? s.streamingSpacerActive : ''}`}
-                            aria-hidden="true"
-                        />
-                    </div>
+                        }
+                        return (
+                            <AssistantTurnRow
+                                key={turn.id}
+                                turn={turn}
+                                userQuestion={userQuestion}
+                                globalStreaming={streaming}
+                                active={active}
+                                onRespondApproval={onRespondApproval}
+                                onRespondAskUser={onRespondAskUser}
+                                onRetryTurn={onRetryTurn}
+                            />
+                        )
+                    })}
+                </div>
             </div>
 
             {showScrollBtn && (
                 <Button
                     size="sm"
-                    style={{ borderRadius: '50%' }}
+                    aria-label={t('activity.bottom')}
+                    title={t('activity.bottom')}
                     className={s.scrollBottomBtn}
                     icon={<ArrowDown size={14} />}
                     onClick={() => scrollToBottom(true)}
                 />
             )}
-        </>
+        </div>
     )
 }

@@ -90,7 +90,7 @@
     }
 
     /* 内联代码样式：使用自然深黑主字色，替代原先刺眼的亮黄色 */
-    :not(pre) > code {
+    :not(pre)>code {
         font-size: 11.5px;
         padding: 1.5px 5.5px;
         margin: 0 2px;
@@ -322,16 +322,19 @@
     .hljs {
         color: #383a42;
     }
+
     .hljs-comment,
     .hljs-quote {
         color: #a0a1a7;
         font-style: italic;
     }
+
     .hljs-doctag,
     .hljs-keyword,
     .hljs-formula {
         color: #a626a4;
     }
+
     .hljs-section,
     .hljs-name,
     .hljs-selector-tag,
@@ -339,9 +342,11 @@
     .hljs-subst {
         color: #e45649;
     }
+
     .hljs-literal {
         color: #0184bb;
     }
+
     .hljs-string,
     .hljs-regexp,
     .hljs-addition,
@@ -349,6 +354,7 @@
     .hljs-meta .hljs-string {
         color: #50a14f;
     }
+
     .hljs-attr,
     .hljs-variable,
     .hljs-template-variable,
@@ -359,6 +365,7 @@
     .hljs-number {
         color: #986801;
     }
+
     .hljs-symbol,
     .hljs-bullet,
     .hljs-link,
@@ -367,14 +374,17 @@
     .hljs-title {
         color: #4078f2;
     }
+
     .hljs-built_in,
     .hljs-title.class_,
     .hljs-class .hljs-title {
         color: #c18401;
     }
+
     .hljs-emphasis {
         font-style: italic;
     }
+
     .hljs-strong {
         font-weight: bold;
     }
@@ -392,9 +402,12 @@
 }
 
 @keyframes cursorBlink {
-    0%, 100% {
+
+    0%,
+    100% {
         opacity: 1;
     }
+
     50% {
         opacity: 0;
     }
@@ -402,6 +415,7 @@
 
 /* ---------------- LLM 对话克制极简阅读流模式 ---------------- */
 .markdownWrapper.minimal {
+
     h1,
     h2 {
         border-bottom: none;
@@ -420,7 +434,7 @@
         font-size: 1.05em;
     }
 
-    :not(pre) > code {
+    :not(pre)>code {
         border: none;
         background: var(--bg-3, rgba(125, 125, 125, 0.1));
         padding: 1px 5px;
@@ -439,6 +453,7 @@
         margin: 6px 0;
 
         table {
+
             th,
             td {
                 border: none;

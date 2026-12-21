@@ -1,3 +1,4 @@
+import { needsResponse } from './agentTypes'
 import type { AgentEventEnvelope, ApprovalDecision } from '@/types'
 import type { ChatTurn, TimelineItem } from './agentTypes'
 
@@ -15,6 +16,25 @@ export function closeTrailingStreams(
             return { ...it, streaming: false }
         }
         return it
+    })
+}
+
+function endActivity(items: TimelineItem[], status: 'failed' | 'cancelled'): TimelineItem[] {
+    return items.map(item => {
+        if (item.kind === 'ask_user' && item.status === 'waiting') {
+            return { ...item, status: 'failed', cancelled: true }
+        }
+        if (item.kind === 'approval' && item.status === 'waiting') {
+            return { ...item, status: 'cancelled' }
+        }
+        if (item.kind === 'subagent_run') {
+            const pending = item.status === 'running' || item.status === 'awaiting_approval'
+            return { ...item, status: pending ? status : item.status, children: endActivity(item.children, status) }
+        }
+        if (item.kind === 'exec' && item.status === 'running') return { ...item, status, exitCode: -1 }
+        if (item.kind === 'tool' && item.status === 'running') return { ...item, status }
+        if ((item.kind === 'thought' || item.kind === 'content') && item.streaming) return { ...item, streaming: false }
+        return item
     })
 }
 
@@ -104,6 +124,7 @@ export function applyRunEventToItems(
                     {
                         kind: 'exec',
                         id: stepId,
+                        sql: tool === 'mysql_sql',
                         command: String(parsedArgs?.command || parsedArgs?.sql || ''),
                         reason: String(parsedArgs?.reason || ''),
                         stdout: '',
@@ -330,14 +351,16 @@ export function applyRunEventToItems(
                           ...it,
                           status,
                           durationMs,
-                          observation: String(p.result || ''),
+                          observation: typeof p.result === 'string' ? p.result : undefined,
+                          result: typeof p.result === 'string' ? undefined : p.result,
                       }
                     : it
             )
         }
 
         case 'run_end': {
-            return closeTrailingStreams(items, now, thoughtStartMap)
+            const closed = closeTrailingStreams(items, now, thoughtStartMap)
+            return p.status === 'cancelled' || p.status === 'failed' ? endActivity(closed, p.status) : closed
         }
 
         default:
@@ -422,6 +445,7 @@ export function applyAgentEventToTurns(
             ...turn,
             items: nextItems,
             streaming: nextStreaming,
+            finishedAt: ev.type === 'run_end' ? ev.ts || Date.now() : turn.finishedAt,
             error: nextError,
             content: nextContent,
         },
@@ -429,13 +453,5 @@ export function applyAgentEventToTurns(
 }
 
 export function hasWaitingApproval(turns: ChatTurn[]): boolean {
-    const checkItems = (items: TimelineItem[]): boolean => {
-        for (const it of items) {
-            if (it.kind === 'approval' && it.status === 'waiting') return true
-            if (it.kind === 'ask_user' && it.status === 'waiting') return true
-            if (it.kind === 'subagent_run' && checkItems(it.children)) return true
-        }
-        return false
-    }
-    return turns.some((t) => checkItems(t.items))
+    return turns.some(turn => turn.items.some(needsResponse))
 }

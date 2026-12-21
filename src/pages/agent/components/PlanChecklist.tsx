@@ -20,6 +20,7 @@ export default function PlanChecklist({ steps }: Props) {
                     {doneCount}/{steps.length}
                 </span>
             </div>
+            <div className={s.planMeter} aria-hidden><div style={{ width: (doneCount / steps.length * 100) + '%' }} /></div>
             <div className={s.planList}>
                 {steps.map((st) => (
                     <div key={st.id} className={`${s.planItem} ${s[st.status] || ''}`}>
