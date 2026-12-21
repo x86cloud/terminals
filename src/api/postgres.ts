@@ -119,8 +119,8 @@ export const postgresApi = {
         terminate: boolean
     ): Promise<boolean> =>
         invoke<boolean>('postgres_kill_session', { serverId, dbName, pid, terminate }),
-    postgresStatus: (serverId: string, dbName: string): Promise<any> =>
-        invoke<any>('postgres_status', { serverId, dbName }),
+    postgresStatus: (serverId: string, dbName: string, light = false): Promise<any> =>
+        invoke<any>('postgres_status', { serverId, dbName, light }),
     postgresRoles: (serverId: string): Promise<any[]> =>
         invoke<any[]>('postgres_roles', { serverId }).then((r) => r || []),
     postgresCreateRole: (

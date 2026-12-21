@@ -1,3 +1,4 @@
+import ObjectSearch from '@/components/db/ObjectSearch'
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, Tooltip, Inline, type DropdownItem } from '@/components/ui'
@@ -295,6 +296,9 @@ export default function MysqlSidebarTree({
                 </Inline>
             </div>
 
+            <ObjectSearch engine="mysql" serverId={serverId} current={currentDb}
+                databases={databases}
+                open={hit => openTableTab(hit.database, hit.name)}>
             <div className={my.treeWrap} onContextMenu={(e) => openMenu(e, { open: true, x: e.clientX, y: e.clientY, kind: 'blank' })}>
                 <Tree
                     expandedKeys={expandedKeys}
@@ -385,6 +389,7 @@ export default function MysqlSidebarTree({
                 />
             </div>
 
+            </ObjectSearch>
             {ctxMenu?.open &&
                 typeof document !== 'undefined' &&
                 createPortal(

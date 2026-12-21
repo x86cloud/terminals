@@ -122,7 +122,8 @@ export interface PgStatus {
     maxConnections: number
     databaseSize: string
     cacheHitRatio: string
-    tps: number
+    transactions: number
+    statsReset: string
     deadlocks: number
     tempFiles: number
     tempBytes: string
@@ -146,4 +147,5 @@ export interface PostgresTabItem {
     schema?: string
     table?: string
     sqlText?: string
+    refreshSeq?: number
 }

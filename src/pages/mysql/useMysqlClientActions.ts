@@ -7,7 +7,8 @@ import { DbAdapter, DbSqlEditorAdapter } from '@/components/db/types'
 import { ConfirmState } from '@/components/Modal'
 import { ObjModalKind } from './ObjModal'
 import { ExportOptions, ImportOptions } from './IoModal'
-import { Schema } from './mysqlTypes'
+import { Schema, MysqlTabItem } from './mysqlTypes'
+import { protectDrafts } from '@/components/db/DataTab/drafts'
 
 export interface TableStatusItem {
     name: string
@@ -19,17 +20,23 @@ export interface TableStatusItem {
 const emptyConfirm: ConfirmState = { open: false, title: '', message: '' }
 
 export function useMysqlClientActions({
+    scope,
     serverId,
     defaultDatabase,
     currentDb,
     setCurrentDb,
-    handleCloseTab,
+    tabs,
+    forceCloseTabs,
+    refreshTabs,
 }: {
+    scope: string
     serverId: string
     defaultDatabase?: string
     currentDb: string
     setCurrentDb: (db: string) => void
-    handleCloseTab: (key: string) => void
+    tabs: MysqlTabItem[]
+    forceCloseTabs: (keys: string[]) => void
+    refreshTabs: (keys: string[]) => void
 }) {
     const { t } = useTranslation(['db', 'common'])
 
@@ -40,11 +47,6 @@ export function useMysqlClientActions({
     const [loadingDbs, setLoadingDbs] = useState<Record<string, boolean>>({})
     const [isReady, setIsReady] = useState(false)
 
-    const [status, setStatus] = useState<Record<string, any>>({})
-    const [variables, setVariables] = useState<Record<string, any>>({})
-    const [processList, setProcessList] = useState<Record<string, any>[]>([])
-    const [slowLog, setSlowLog] = useState<Record<string, any>[]>([])
-    const [statusBusy, setStatusBusy] = useState(false)
 
     const [users, setUsers] = useState<Record<string, any>[]>([])
     const [selUser, setSelUser] = useState<{ user: string; host: string } | null>(null)
@@ -73,7 +75,7 @@ export function useMysqlClientActions({
 
     const getTableAdapter = useCallback(
         (dbName: string, table: string) => {
-            const cacheKey = `${serverId}::${dbName}::${table}`
+            const cacheKey = JSON.stringify([serverId, dbName, table])
             let adapter = tableAdapterCacheRef.current.get(cacheKey)
             if (!adapter) {
                 adapter = createMysqlAdapter(serverId, dbName, table)
@@ -166,6 +168,9 @@ export function useMysqlClientActions({
         }
     }, [serverId, defaultDatabase, loadTables, setCurrentDb, t])
 
+    const tabsRef = useRef(tabs)
+    tabsRef.current = tabs
+
     const handleDropDb = useCallback(
         (dbName: string) => {
             setConfirm({
@@ -175,8 +180,13 @@ export function useMysqlClientActions({
                 message: t('db:mysql.deleteDbConfirm', { name: dbName }),
                 onConfirm: async () => {
                     setConfirm(emptyConfirm)
+                    const dbTabKeys = tabsRef.current
+                        .filter((item) => item.closable !== false && item.dbName === dbName)
+                        .map((item) => item.key)
+                    if (dbTabKeys.length && !(await protectDrafts(scope, dbTabKeys))) return
                     try {
                         await API.mysqlDropDatabase(serverId, dbName)
+                        forceCloseTabs(dbTabKeys)
                         await refreshDatabasesOnly()
                     } catch (e: any) {
                         toast.error(t('db:mysql.deleteDbFailed', { error: e.message || e }))
@@ -184,7 +194,7 @@ export function useMysqlClientActions({
                 },
             })
         },
-        [serverId, refreshDatabasesOnly, t]
+        [scope, serverId, forceCloseTabs, refreshDatabasesOnly, t]
     )
 
     const handleDropTable = useCallback(
@@ -196,21 +206,23 @@ export function useMysqlClientActions({
                 message: t('db:mysql.deleteTableConfirm', { name: table }),
                 onConfirm: async () => {
                     setConfirm(emptyConfirm)
+                    const tabKey = JSON.stringify(['table', dbName, table])
+                    if (!(await protectDrafts(scope, [tabKey]))) return
                     try {
                         if (isView) {
                             await API.mysqlRun(serverId, dbName, `DROP VIEW \`${table.replace(/`/g, '``')}\``)
                         } else {
                             await API.mysqlDropTable(serverId, dbName, table)
                         }
+                        forceCloseTabs([tabKey])
                         await loadTables(dbName)
-                        handleCloseTab(`tbl_${dbName}_${table}`)
                     } catch (e: any) {
                         toast.error(t('db:mysql.deleteTableFailed', { error: e.message || e }))
                     }
                 },
             })
         },
-        [serverId, loadTables, handleCloseTab, t]
+        [scope, serverId, loadTables, forceCloseTabs, t]
     )
 
     const handleTruncateTable = useCallback(
@@ -225,13 +237,14 @@ export function useMysqlClientActions({
                     try {
                         await API.mysqlTruncateTable(serverId, dbName, table)
                         await loadTables(dbName)
+                        refreshTabs([JSON.stringify(['table', dbName, table])])
                     } catch (e: any) {
                         toast.error(t('db:mysql.truncateTableFailed', { error: e.message || e }))
                     }
                 },
             })
         },
-        [serverId, loadTables, t]
+        [serverId, loadTables, refreshTabs, t]
     )
 
     const handleBackupDb = useCallback(
@@ -329,26 +342,6 @@ export function useMysqlClientActions({
         [serverId, currentDb, loadTables, t]
     )
 
-    const loadStatus = useCallback(async () => {
-        setStatusBusy(true)
-        try {
-            const [st, va, pl, sl] = await Promise.all([
-                API.mysqlStatus(serverId).catch(() => ({})),
-                API.mysqlVariables(serverId).catch(() => ({})),
-                API.mysqlProcessList(serverId).catch(() => []),
-                API.mysqlSlowLog(serverId, 50).catch(() => []),
-            ])
-            setStatus(st || {})
-            setVariables(va || {})
-            setProcessList(pl || [])
-            setSlowLog(sl || [])
-        } catch (e: any) {
-            toast.error(t('db:mysql.getStatusFailed', { error: e.message || e }))
-        } finally {
-            setStatusBusy(false)
-        }
-    }, [serverId, t])
-
     const loadUsers = useCallback(async () => {
         try {
             const list = await API.mysqlUsers(serverId)
@@ -383,7 +376,6 @@ export function useMysqlClientActions({
 
     return {
         databases, tablesMap, expandedKeys, setExpandedKeys, loadingTree, loadingDbs, isReady,
-        status, variables, processList, slowLog, statusBusy,
         users, selUser, grants,
         objModal, setObjModal, objName, setObjName, objExtra, setObjExtra, objUnique, setObjUnique, objBusy, objMsg,
         ioModal, setIoModal, ioTable, setIoTable, ioBusy, ioMsg,
@@ -391,6 +383,6 @@ export function useMysqlClientActions({
         schemaMap, setSchemaMap, erBusyMap, setErBusyMap,
         getTableAdapter, getSqlAdapter, loadTables, initConnection,
         handleDropDb, handleDropTable, handleTruncateTable, handleBackupDb,
-        doObjAction, doCreateTable, doExport, doImport, loadStatus, loadUsers, viewGrants,
+        doObjAction, doCreateTable, doExport, doImport, loadUsers, viewGrants,
     }
 }

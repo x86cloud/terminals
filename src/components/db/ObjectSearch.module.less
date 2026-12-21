@@ -1,0 +1,28 @@
+.field { padding: 9px 10px 3px; }
+.tree { display: contents; }
+.hidden { display: none; }
+.results {
+    padding: 6px 8px;
+    min-height: 0;
+    overflow: auto;
+    p { color: var(--warn-text); overflow-wrap: anywhere; padding: 6px; }
+}
+.busy { display: flex; align-items: center; }
+.hit {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    gap: 8px;
+    padding: 8px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+    border-radius: 6px;
+    &:hover { background: var(--tonal-bg); }
+    &[aria-selected=true], mark { color: var(--accent); background: var(--accent-soft); }
+    mark { font-weight: 700; }
+    span { flex: 1; overflow-wrap: anywhere; }
+    small { display: block; font-size: 11px; color: var(--text-dim); margin-top: 3px; }
+}

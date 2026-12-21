@@ -329,6 +329,7 @@ pub fn run() {
             mysql::mysql_grant_privileges,
             mysql::mysql_revoke_privileges,
             mysql::mysql_revoke_all_privileges,
+            db::workspace::db_search_objects,
             mysql::mysql_status,
             mysql::mysql_variables,
             mysql::mysql_process_list,

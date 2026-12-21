@@ -1,0 +1,36 @@
+.context, .notice, .context b, .context span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-dim);
+    svg { flex: none; }
+}
+.context {
+    flex: none;
+    height: 28px;
+    padding: 0 16px;
+    gap: 12px;
+    background: var(--stage-bg);
+    border-top: 1px solid var(--split-line);
+    white-space: nowrap;
+    b { color: var(--accent); }
+    strong, .host {
+        display: block;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .host { max-width: 28%; }
+    strong { font-weight: 500; color: var(--text); flex: 1; }
+    [data-state] { flex: none; color: var(--warn-text); }
+    [data-state='connected'] { color: var(--ok-text); }
+    [data-state='disconnected'] { color: var(--danger-text); }
+}
+.notice {
+    padding: 9px 12px;
+    justify-content: center;
+    &[data-error='true'] { background: var(--warn-bg); color: var(--warn-text); }
+}
+.spin { animation: loading 1s infinite linear; }
+@keyframes loading { to { transform: rotate(360deg); } }

@@ -1,3 +1,4 @@
+@import (reference) '../../components/db/workspace.less';
 @import (reference) '../../styles/variables.less';
 @import (reference) '../../styles/mixins.less';
 
@@ -108,3 +109,8 @@
     font-size: 12px;
     border-bottom: 1px solid @border;
 }
+
+.tabBar { .db-toolbar(); }
+.tabList { min-width: 0; }
+.tabItem.active { background: var(--accent-soft); color: var(--accent); }
+.tabRight { flex: none; padding: 0; }

@@ -1,3 +1,5 @@
+import { saveRows } from '../adapters/saveRows'
+import { protectDrafts } from './drafts'
 import { useState, useMemo, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/components/ui'
@@ -6,13 +8,15 @@ import { ColumnFilterState } from '@/components/ColumnFilterPopover'
 import { DbAdapter } from '../types'
 
 interface UseDbTableDataParams {
+    scope: string
+    tabKey: string
     adapter: DbAdapter
     pkList: string[]
     loadStructure: () => Promise<void>
     loadDDL: () => Promise<void>
 }
 
-export function useDbTableData({ adapter, pkList }: UseDbTableDataParams) {
+export function useDbTableData({ adapter, pkList, scope, tabKey }: UseDbTableDataParams) {
     const { t } = useTranslation(['db', 'common'])
 
     const [loading, setLoading] = useState(false)
@@ -33,6 +37,13 @@ export function useDbTableData({ adapter, pkList }: UseDbTableDataParams) {
     const [newRows, setNewRows] = useState<Record<string, any>[]>([])
     const [editingNewCell, setEditingNewCell] = useState<{ rowIdx: number; col: string } | null>(null)
     const [saving, setSaving] = useState(false)
+    const [unknown, setUnknown] = useState(false)
+    const [completed, setCompleted] = useState(0)
+    const [queryError, setQueryError] = useState('')
+    const writing = useRef(false)
+    const rowsRef = useRef(rows)
+    rowsRef.current = rows
+    const protect = useCallback(() => protectDrafts(scope, [tabKey]), [scope, tabKey])
 
     const activeWhere = useMemo(() => adapter.buildWhereClause(filters), [filters, adapter])
     const activeFilterEntries = useMemo(() => Object.entries(filters).filter(([, f]) => !!f), [filters])
@@ -42,7 +53,7 @@ export function useDbTableData({ adapter, pkList }: UseDbTableDataParams) {
         setColWidths((prev) => ({ ...prev, [key]: newWidth }))
     }, [])
 
-    const loadData = useCallback(
+    const fetchPage = useCallback(
         async (
             targetPage = page,
             targetSize = pageSize,
@@ -52,6 +63,7 @@ export function useDbTableData({ adapter, pkList }: UseDbTableDataParams) {
         ) => {
             const reqId = ++loadDataReqIdRef.current
             setLoading(true)
+            setQueryError('')
             try {
                 const res = await adapter.loadData({
                     page: targetPage,
@@ -63,8 +75,7 @@ export function useDbTableData({ adapter, pkList }: UseDbTableDataParams) {
                 if (reqId !== loadDataReqIdRef.current) return
                 setColumns(res.columns || [])
                 setRows(res.rows || [])
-                setRowDrafts({})
-                setNewRows([])
+                setCompleted(0)
 
                 setCountingRows(true)
                 adapter
@@ -80,6 +91,7 @@ export function useDbTableData({ adapter, pkList }: UseDbTableDataParams) {
                     })
             } catch (e: any) {
                 if (reqId !== loadDataReqIdRef.current) return
+                setQueryError(String(e.message || e))
                 toast.error(t('db:dataTab.queryFail', { msg: e.message || e, defaultValue: '查询数据失败: ' + (e.message || e) }))
             } finally {
                 if (reqId === loadDataReqIdRef.current) setLoading(false)
@@ -88,43 +100,38 @@ export function useDbTableData({ adapter, pkList }: UseDbTableDataParams) {
         [adapter, page, pageSize, activeWhere, sortCol, sortOrder, t]
     )
 
-    const handleFilterChange = useCallback(
-        (col: string, filter: ColumnFilterState | null) => {
-            const next = { ...filters }
-            if (filter) next[col] = filter
-            else delete next[col]
-            const newWhere = adapter.buildWhereClause(next)
-            setFilters(next)
-            setPage(1)
-            void loadData(1, pageSize, newWhere)
-        },
-        [filters, adapter, pageSize, loadData]
-    )
+    const loadData = useCallback(async (target = page, size = pageSize, where = activeWhere) => {
+        if (!await protect()) return
+        setPage(target)
+        setPageSize(size)
+        await fetchPage(target, size, where)
+    }, [page, pageSize, activeWhere, protect, fetchPage])
 
-    const handleClearAllFilters = useCallback(() => {
-        setFilters({})
+    const applyFilters = useCallback(async (next: Record<string, ColumnFilterState>) => {
+        if (!await protect()) return
+        setFilters(next)
         setPage(1)
-        void loadData(1, pageSize, '')
-    }, [pageSize, loadData])
+        await fetchPage(1, pageSize, adapter.buildWhereClause(next))
+    }, [protect, pageSize, adapter, fetchPage])
 
-    const handleHeaderSort = useCallback(
-        (colName: string) => {
-            let nextSortCol = colName
-            let nextSortOrder: 'ASC' | 'DESC' = 'ASC'
-            if (sortCol === colName) {
-                if (sortOrder === 'ASC') nextSortOrder = 'DESC'
-                else {
-                    nextSortCol = ''
-                    nextSortOrder = 'ASC'
-                }
-            }
-            setSortCol(nextSortCol)
-            setSortOrder(nextSortOrder)
-            setPage(1)
-            void loadData(1, pageSize, activeWhere, nextSortCol, nextSortOrder)
-        },
-        [sortCol, sortOrder, pageSize, activeWhere, loadData]
-    )
+    const handleFilterChange = useCallback((col: string, filter: ColumnFilterState | null) => {
+        const next = { ...filters }
+        if (filter) next[col] = filter
+        else delete next[col]
+        void applyFilters(next)
+    }, [filters, applyFilters])
+
+    const handleClearAllFilters = useCallback(() => applyFilters({}), [applyFilters])
+
+    const handleHeaderSort = useCallback(async (col: string) => {
+        if (!await protect()) return
+        const nextCol = sortCol === col && sortOrder === 'DESC' ? '' : col
+        const order = sortCol === col && sortOrder === 'ASC' ? 'DESC' : 'ASC'
+        setSortCol(nextCol)
+        setSortOrder(order)
+        setPage(1)
+        await fetchPage(1, pageSize, activeWhere, nextCol, order)
+    }, [sortCol, sortOrder, pageSize, activeWhere, protect, fetchPage])
 
     const handleCommitCell = useCallback(
         (rowIdx: number, col: string, val: any, isNull: boolean) => {
@@ -135,6 +142,7 @@ export function useDbTableData({ adapter, pkList }: UseDbTableDataParams) {
                 setRowDrafts((prev) => {
                     const next = { ...prev }
                     if (next[rowIdx]) {
+                        next[rowIdx] = { ...next[rowIdx] }
                         delete next[rowIdx][col]
                         if (Object.keys(next[rowIdx]).length === 0) delete next[rowIdx]
                     }
@@ -161,33 +169,44 @@ export function useDbTableData({ adapter, pkList }: UseDbTableDataParams) {
     }, [])
 
     const handleSaveAll = useCallback(
-        async (customDrafts?: Record<number, Record<string, any>>, customNewRows?: Record<string, any>[]) => {
-            const targetDrafts = customDrafts !== undefined ? customDrafts : rowDrafts
-            const targetNewRows = customNewRows !== undefined ? customNewRows : newRows
-            const hasDrafts = Object.keys(targetDrafts).length > 0
-            const hasNew = targetNewRows.length > 0
-            if (!hasDrafts && !hasNew) return
-            if (pkList.length === 0 && hasDrafts) {
+        async (drafts = rowDrafts, additions = newRows, reload = true) => {
+            if (writing.current || unknown || loading) return false
+            if (!pkList.length && Object.keys(drafts).length) {
                 toast.error(t('db:dataTab.noPkForUpdate'))
-                return
+                return false
             }
+            writing.current = true
             setSaving(true)
+            setEditingCell(null)
+            setEditingNewCell(null)
             try {
-                if (hasDrafts) await adapter.updateRows(targetDrafts, rows, pkList)
-                if (hasNew) await adapter.insertRows(targetNewRows)
-                setRowDrafts({})
-                setNewRows([])
-                setEditingCell(null)
-                setEditingNewCell(null)
+                const result = await saveRows(adapter, rows, pkList, drafts, additions, t('db:workspace.blankRow'))
+                const remaining = { ...drafts }
+                const committed = rows.slice()
+                for (const idx of result.updated) {
+                    committed[idx] = { ...rows[idx], ...drafts[idx] }
+                    delete remaining[idx]
+                }
+                rowsRef.current = committed
+                setRows(committed)
+                setRowDrafts(remaining)
+                setNewRows(additions.slice(result.inserted))
+                setUnknown(result.unknown)
+                if (result.error) {
+                    setCompleted(prev => prev + result.updated.length + result.inserted)
+                    toast.error(t('db:dataTab.saveFail', { msg: result.error }))
+                    return false
+                }
+                setCompleted(0)
                 toast.success(t('db:dataTab.saveSuccess'))
-                void loadData(page, pageSize, activeWhere)
-            } catch (e: any) {
-                toast.error(t('db:dataTab.saveFail', { msg: e.message || e }))
+                if (reload) await fetchPage()
+                return true
             } finally {
+                writing.current = false
                 setSaving(false)
             }
         },
-        [rowDrafts, newRows, pkList, adapter, rows, page, pageSize, activeWhere, loadData, t]
+        [rowDrafts, newRows, pkList, adapter, rows, loading, unknown, fetchPage, t]
     )
 
     const handleSaveCellInline = useCallback(
@@ -225,6 +244,8 @@ export function useDbTableData({ adapter, pkList }: UseDbTableDataParams) {
     )
 
     const handleDiscardAll = useCallback(() => {
+        setCompleted(0)
+        setUnknown(false)
         setRowDrafts({})
         setNewRows([])
         setEditingCell(null)
@@ -233,19 +254,26 @@ export function useDbTableData({ adapter, pkList }: UseDbTableDataParams) {
 
     const handleDeleteRow = useCallback(
         async (rowIdx: number) => {
+            if (writing.current || unknown) return
             if (pkList.length === 0) {
                 toast.error(t('db:dataTab.noPkForDelete'))
                 return
             }
+            if (!await protect()) return
+            const target = rowsRef.current[rowIdx]
+            if (!target) return
             try {
-                await adapter.deleteRow(rows[rowIdx], pkList)
+                setSaving(true)
+                await adapter.deleteRow(target, pkList)
                 toast.success(t('db:dataTab.deleteRowSuccess'))
-                void loadData(page, pageSize, activeWhere)
+                await fetchPage()
             } catch (e: any) {
                 toast.error(t('db:dataTab.deleteRowFail', { msg: e.message || e }))
+            } finally {
+                setSaving(false)
             }
         },
-        [pkList, adapter, rows, page, pageSize, activeWhere, loadData, t]
+        [pkList, adapter, unknown, protect, fetchPage, t]
     )
 
     // F-04: Initialize new row as {} so untouched columns stay undefined (preserving AUTO_INCREMENT/SERIAL/DEFAULT)
@@ -277,6 +305,7 @@ export function useDbTableData({ adapter, pkList }: UseDbTableDataParams) {
     }, [])
 
     return {
+        unknown, setUnknown, completed, queryError,
         loading,
         rows,
         columns,

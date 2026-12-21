@@ -5,20 +5,27 @@ import { API } from '@/api'
 import { createPostgresAdapter, createPostgresSqlAdapter } from '@/components/db/adapters'
 import { DbAdapter, DbSqlEditorAdapter } from '@/components/db/types'
 import { ConfirmState } from '@/components/Modal'
-import { PgDatabase, PgSchema, PgTable } from './postgresTypes'
+import { PgDatabase, PgSchema, PgTable, PostgresTabItem } from './postgresTypes'
+import { protectDrafts } from '@/components/db/DataTab/drafts'
 
 const emptyConfirm: ConfirmState = { open: false, title: '', message: '' }
 
 export function usePostgresMetadata({
+    scope,
     serverId,
     defaultDatabase,
     setCurrentDb,
-    handleCloseTab,
+    tabs,
+    forceCloseTabs,
+    refreshTabs,
 }: {
+    scope: string
     serverId: string
     defaultDatabase?: string
     setCurrentDb: (db: string) => void
-    handleCloseTab: (key: string) => void
+    tabs: PostgresTabItem[]
+    forceCloseTabs: (keys: string[]) => void
+    refreshTabs: (keys: string[]) => void
 }) {
     const { t } = useTranslation(['db', 'common'])
 
@@ -38,7 +45,7 @@ export function usePostgresMetadata({
 
     const getTableAdapter = useCallback(
         (dbName: string, schema: string, table: string) => {
-            const cacheKey = `${serverId}::${dbName}::${schema}::${table}`
+            const cacheKey = JSON.stringify([serverId, dbName, schema, table])
             let adapter = tableAdapterCacheRef.current.get(cacheKey)
             if (!adapter) {
                 adapter = createPostgresAdapter(serverId, dbName, schema, table)
@@ -110,10 +117,13 @@ export function usePostgresMetadata({
         setExpandedKeys((prev) => prev.filter((k) => (dbs || []).some((d) => k.includes(`_${d.name}`))))
     }, [serverId])
 
+    const [isReady, setIsReady] = useState(false)
     const initConnection = useCallback(async () => {
+        setIsReady(false)
         setLoadingTree(true)
         try {
             await API.postgresConnect(serverId)
+            setIsReady(true)
             const dbs = await API.postgresDatabases(serverId)
             setDatabases(dbs || [])
             if (defaultDatabase) {
@@ -138,6 +148,9 @@ export function usePostgresMetadata({
         }
     }, [serverId, defaultDatabase, loadSchemas, setCurrentDb, t])
 
+    const tabsRef = useRef(tabs)
+    tabsRef.current = tabs
+
     // F-05: ConfirmModal for Drop DB / Drop Schema (CASCADE) / Drop Table (CASCADE) / Truncate Table
     const handleDropDb = useCallback(
         (dbName: string) => {
@@ -148,8 +161,13 @@ export function usePostgresMetadata({
                 message: t('db:postgres.confirmDropDb', { name: dbName, defaultValue: `确定要永久删除数据库 "${dbName}" 吗？此操作不可撤销！` }),
                 onConfirm: async () => {
                     setConfirm(emptyConfirm)
+                    const dbTabKeys = tabsRef.current
+                        .filter((item) => item.closable !== false && item.dbName === dbName)
+                        .map((item) => item.key)
+                    if (dbTabKeys.length && !(await protectDrafts(scope, dbTabKeys))) return
                     try {
                         await API.postgresDropDatabase(serverId, dbName)
+                        forceCloseTabs(dbTabKeys)
                         await refreshDatabasesOnly()
                     } catch (e: any) {
                         toast.error(t('postgres.roles.dropFail', { error: e.message || e }))
@@ -157,7 +175,7 @@ export function usePostgresMetadata({
                 },
             })
         },
-        [serverId, refreshDatabasesOnly, t]
+        [scope, serverId, forceCloseTabs, refreshDatabasesOnly, t]
     )
 
     const handleDropSchema = useCallback(
@@ -172,8 +190,13 @@ export function usePostgresMetadata({
                 }),
                 onConfirm: async () => {
                     setConfirm(emptyConfirm)
+                    const schemaTabKeys = tabsRef.current
+                        .filter((item) => item.closable !== false && item.dbName === dbName && item.schema === schema)
+                        .map((item) => item.key)
+                    if (schemaTabKeys.length && !(await protectDrafts(scope, schemaTabKeys))) return
                     try {
                         await API.postgresDropSchema(serverId, dbName, schema, true)
+                        forceCloseTabs(schemaTabKeys)
                         await loadSchemas(dbName)
                     } catch (e: any) {
                         toast.error(t('postgres.roles.dropFail', { error: e.message || e }))
@@ -181,7 +204,7 @@ export function usePostgresMetadata({
                 },
             })
         },
-        [serverId, loadSchemas, t]
+        [scope, serverId, forceCloseTabs, loadSchemas, t]
     )
 
     const handleDropTable = useCallback(
@@ -196,17 +219,19 @@ export function usePostgresMetadata({
                 }),
                 onConfirm: async () => {
                     setConfirm(emptyConfirm)
+                    const tabKey = JSON.stringify(['table', dbName, schema, table])
+                    if (!(await protectDrafts(scope, [tabKey]))) return
                     try {
                         await API.postgresDropTable(serverId, dbName, schema, table, true)
+                        forceCloseTabs([tabKey])
                         await loadTables(dbName, schema)
-                        handleCloseTab(`tbl_${dbName}_${schema}_${table}`)
                     } catch (e: any) {
                         toast.error(t('postgres.roles.dropFail', { error: e.message || e }))
                     }
                 },
             })
         },
-        [serverId, loadTables, handleCloseTab, t]
+        [scope, serverId, loadTables, forceCloseTabs, t]
     )
 
     const handleTruncateTable = useCallback(
@@ -224,13 +249,14 @@ export function usePostgresMetadata({
                     try {
                         await API.postgresTruncateTable(serverId, dbName, schema, table, true, false)
                         await loadTables(dbName, schema)
+                        refreshTabs([JSON.stringify(['table', dbName, schema, table])])
                     } catch (e: any) {
                         toast.error(t('postgres.roles.opFail', { error: e.message || e }))
                     }
                 },
             })
         },
-        [serverId, loadTables, t]
+        [serverId, loadTables, refreshTabs, t]
     )
 
     return {
@@ -250,7 +276,7 @@ export function usePostgresMetadata({
         loadTables,
         loadSchemas,
         refreshDatabasesOnly,
-        initConnection,
+        isReady, initConnection,
         handleDropDb,
         handleDropSchema,
         handleDropTable,

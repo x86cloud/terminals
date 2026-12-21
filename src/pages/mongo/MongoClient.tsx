@@ -1,3 +1,4 @@
+import { DbContextBar } from '@/components/db/Workspace'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from '@/components/ui'
@@ -296,6 +297,11 @@ export default function MongoClient({ session, onClose: _onClose, onChange, acti
                 case 'dropdb': {
                     await API.mongoDropDatabase(id, objDb)
                     toast.success(t('mongo.client.dbDropped', { db: objDb, defaultValue: `已删除数据库 ${objDb}` }))
+                    setTabs((prev) => {
+                        const kept = prev.filter((item) => !item.closable || item.dbName !== objDb)
+                        setActiveTabKey((curr) => (kept.some((item) => item.key === curr) ? curr : kept[0]?.key || 'status'))
+                        return kept
+                    })
                     await initConnection()
                     break
                 }
@@ -335,10 +341,12 @@ export default function MongoClient({ session, onClose: _onClose, onChange, acti
         return []
     }, [tabs, activeTabKey])
 
+    const selected = tabs.find(item => item.key === activeTabKey)
     return (
         <div className={m.client}>
             <MongoSidebarTree
                 session={session}
+                currentDb={currentDb}
                 databases={databases}
                 collectionsMap={collectionsMap}
                 expandedKeys={expandedKeys}
@@ -413,7 +421,15 @@ export default function MongoClient({ session, onClose: _onClose, onChange, acti
                                         collectionsMap={collectionsMapStrings}
                                     />
                                 )}
-                                {item.type === 'status' && <StatusPanel session={session} databases={databases} />}
+                                {item.type === 'status' && (
+                                    <StatusPanel
+                                        session={session}
+                                        databases={databases}
+                                        active={active}
+                                        visible={isVisible}
+                                        connected={session.connected && (!session.reconnectState || session.reconnectState === 'connected')}
+                                    />
+                                )}
                                 {item.type === 'users' && (
                                     <UsersTab session={session} databases={databases} currentDb={item.dbName || currentDb} />
                                 )}
@@ -421,6 +437,7 @@ export default function MongoClient({ session, onClose: _onClose, onChange, acti
                         )
                     })}
                 </div>
+            <DbContextBar engine="MongoDB" session={session} path={[selected?.dbName || currentDb, selected?.collection]} />
             </main>
 
             {objModal && (

@@ -16,21 +16,19 @@ import {
     AlertTriangle,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import StatusCard from '@/pages/mysql/StatusCard'
+import { useDbMonitor, metric } from '@/components/db/hooks/useDbMonitor'
+import DbTrends from '@/components/db/DbTrends'
+import { DbNotice } from '@/components/db/Workspace'
 import { formatSize, errorMessage } from '@/utils'
 import { API } from '@/api'
-import { useSession } from '@/contexts/SessionContext'
 import my from './StatusPanel.module.less'
 
 interface Props {
-    sessionId?: string
-    active?: boolean
-    status: Record<string, any>
-    variables: Record<string, any>
-    processList: Record<string, any>[]
-    slowLog: Record<string, any>[]
-    busy: boolean
-    onRefresh: () => void
+    serverId: string
+    dbName: string
+    active: boolean
+    visible: boolean
+    connected: boolean
 }
 
 function formatUptime(seconds: number, t: (k: string, opt?: any) => string): string {
@@ -44,20 +42,8 @@ function formatUptime(seconds: number, t: (k: string, opt?: any) => string): str
     return `${t('db:mysql.status.time.minutes', { m })}${t('db:mysql.status.time.seconds', { s })}`
 }
 
-export default function StatusPanel({
-    sessionId,
-    active = true,
-    status,
-    variables,
-    processList,
-    slowLog,
-    busy,
-    onRefresh,
-}: Props) {
+export default function StatusPanel({ serverId: sessionId, dbName, active, visible, connected }: Props) {
     const { t } = useTranslation(['db', 'common'])
-    const { activeTarget } = useSession()
-    const isActive = active && (!sessionId || (activeTarget?.kind === 'mysql' && activeTarget.id === sessionId))
-
     const [subTab, setSubTab] = useState<'process' | 'slow' | 'variables'>('process')
     const [autoRefreshSec, setAutoRefreshSec] = useState<number>(0)
     const [procSearch, setProcSearch] = useState('')
@@ -80,15 +66,29 @@ export default function StatusPanel({
         }
     }, [])
 
-    // 定时自动刷新
-    useEffect(() => {
-        if (autoRefreshSec <= 0 || !isActive) return
-        const timer = setInterval(() => {
-            if (!busy) onRefresh()
-        }, autoRefreshSec * 1000)
-        return () => clearInterval(timer)
-    }, [autoRefreshSec, busy, onRefresh, isActive])
-
+    const { status = {}, details, busy, refresh: onRefresh, error, history } = useDbMonitor({
+        target: JSON.stringify([sessionId, dbName]), active, visible, connected, interval: autoRefreshSec,
+        core: () => API.mysqlStatus(sessionId),
+        counters: st => {
+            const reads = metric(st.Innodb_buffer_pool_reads)
+            const requests = metric(st.Innodb_buffer_pool_read_requests)
+            return {
+                connections: metric(st.Threads_connected), count: metric(st.Questions),
+                slow: metric(st.Slow_queries), uptime: metric(st.Uptime),
+                hit: requests && reads != null ? (1 - reads / requests) * 100 : null,
+            }
+        },
+        details: async () => {
+            const [vars, process, slow] = await Promise.allSettled([
+                API.mysqlVariables(sessionId), API.mysqlProcessList(sessionId), API.mysqlSlowLog(sessionId, 50),
+            ])
+            return { vars, process, slow }
+        },
+    })
+    const variables = details?.vars.status === 'fulfilled' ? details.vars.value : {}
+    const processList = details?.process.status === 'fulfilled' ? details.process.value : []
+    const slowLog = details?.slow.status === 'fulfilled' ? details.slow.value : []
+    const detail = subTab === 'variables' ? details?.vars : details?.[subTab]
     const copyText = async (key: string, text: string) => {
         try {
             await navigator.clipboard.writeText(text)
@@ -122,30 +122,10 @@ export default function StatusPanel({
     }
 
     // ---------------- 性能指标计算 ----------------
-    const uptimeSec = Number(status['Uptime'] || 0)
-    const threadsConnected = Number(status['Threads_connected'] || 0)
-    const maxConnections = Number(variables['max_connections'] || 151)
-    const connProgress = maxConnections > 0 ? (threadsConnected / maxConnections) * 100 : 0
-    const threadsRunning = Number(status['Threads_running'] || 0)
-
-    const questions = Number(status['Questions'] || 0)
-    const qps = uptimeSec > 0 ? (questions / uptimeSec).toFixed(1) : '0.0'
-
-    const slowQueries = Number(status['Slow_queries'] || 0)
-    const longQueryTime = variables['long_query_time'] || '10'
-
-    const bufferPoolReadReq = Number(status['Innodb_buffer_pool_read_requests'] || 0)
-    const bufferPoolReads = Number(status['Innodb_buffer_pool_reads'] || 0)
-    const bufferHitRate = bufferPoolReadReq > 0
-        ? ((1 - bufferPoolReads / bufferPoolReadReq) * 100).toFixed(2)
-        : '100.00'
-    const bufferPoolSize = formatSize(Number(variables['innodb_buffer_pool_size'] || 0))
-
-    const tableLocksWaited = Number(status['Table_locks_waited'] || 0)
-    const tableLocksImmediate = Number(status['Table_locks_immediate'] || 0)
-
-    const bytesRecv = Number(status['Bytes_received'] || 0)
-    const bytesSent = Number(status['Bytes_sent'] || 0)
+    const uptimeSec = Number(status.Uptime)
+    const longQueryTime = variables.long_query_time ?? '—'
+    const hit = error ? null : history[history.length - 1]?.hit
+    const bytes = (value: unknown) => metric(value) == null ? '—' : formatSize(Number(value))
 
     // ---------------- 筛选进程列表 ----------------
     const filteredProcessList = useMemo(() => {
@@ -262,57 +242,14 @@ export default function StatusPanel({
             </div>
 
             <div className={my.scrollArea}>
-                {/* 顶部核心指标看板 */}
-                <div className={my.statusGrid}>
-                    <StatusCard
-                        title={t('db:mysql.status.cards.connections')}
-                        icon={<Activity size={16} />}
-                        value={`${threadsConnected} / ${maxConnections}`}
-                        subValue={t('db:mysql.status.cards.executingQuery', { count: threadsRunning })}
-                        progress={connProgress}
-                        variant={connProgress > 80 ? 'danger' : connProgress > 50 ? 'warning' : 'accent'}
-                    />
-
-                    <StatusCard
-                        title={t('db:mysql.status.cards.totalQueries')}
-                        icon={<Zap size={16} />}
-                        value={questions.toLocaleString()}
-                        subValue={t('db:mysql.status.cards.realtimeQps', { qps })}
-                        variant="default"
-                    />
-
-                    <StatusCard
-                        title={t('db:mysql.status.cards.slowQueries')}
-                        icon={<Clock size={16} />}
-                        value={slowQueries}
-                        subValue={t('db:mysql.status.cards.threshold', { time: longQueryTime, log: variables['slow_query_log'] || 'OFF' })}
-                        variant={slowQueries > 0 ? 'warning' : 'default'}
-                    />
-
-                    <StatusCard
-                        title={t('db:mysql.status.cards.innodbBuffer')}
-                        icon={<Database size={16} />}
-                        value={`${bufferHitRate}%`}
-                        subValue={t('db:mysql.status.cards.bufferCapacity', { size: bufferPoolSize })}
-                        variant="success"
-                    />
-
-                    <StatusCard
-                        title={t('db:mysql.status.cards.tableLocks')}
-                        icon={<Lock size={16} />}
-                        value={tableLocksWaited}
-                        subValue={t('db:mysql.status.cards.immediateLocks', { count: tableLocksImmediate })}
-                        variant={tableLocksWaited > 0 ? 'warning' : 'default'}
-                    />
-
-                    <StatusCard
-                        title={t('db:mysql.status.cards.networkThroughput')}
-                        icon={<ArrowUpDown size={16} />}
-                        value={`↓ ${formatSize(bytesRecv)}`}
-                        subValue={t('db:mysql.status.cards.sent', { size: formatSize(bytesSent) })}
-                        variant="default"
-                    />
-                </div>
+                <DbTrends mysql history={history} error={error} busy={busy} extra={<>
+                    <span>{t('workspace.slowTotal')} <b>{status.Slow_queries ?? '—'}</b></span>
+                    <span>{t('workspace.running')} <b>{status.Threads_running ?? '—'} / {variables.max_connections ?? '—'}</b></span>
+                    <span>InnoDB <b>{hit == null ? '—' : hit.toFixed(2) + '%'}</b> · {bytes(variables.innodb_buffer_pool_size)}</span>
+                    <span>{t('mysql.status.cards.tableLocks')} <b>{status.Table_locks_waited ?? '—'} / {status.Table_locks_immediate ?? '—'}</b></span>
+                    <span>↓ {bytes(status.Bytes_received)}　↑ {bytes(status.Bytes_sent)}</span>
+                </>} />
+                {detail?.status === 'rejected' && <DbNotice error={errorMessage(detail.reason)} />}
 
                 {/* 下半部分：功能子选项卡 */}
                 <div className={my.subTabsSection}>
@@ -513,7 +450,7 @@ export default function StatusPanel({
 
                                     <div className={my.slowHint} style={{ fontSize: 12, color: 'var(--text-dim)' }}>
                                         <span>{t('db:mysql.status.slow.threshold', { time: longQueryTime })}</span>
-                                        <span style={{ marginLeft: 10 }}>{t('db:mysql.status.slow.status')} <Tag tone={variables['slow_query_log'] === 'ON' ? 'green' : 'default'}>{variables['slow_query_log'] || 'OFF'}</Tag></span>
+                                        <span style={{ marginLeft: 10 }}>{t('db:mysql.status.slow.status')} <Tag tone={variables['slow_query_log'] === 'ON' ? 'green' : 'default'}>{variables['slow_query_log'] ?? '—'}</Tag></span>
                                     </div>
                                 </div>
 

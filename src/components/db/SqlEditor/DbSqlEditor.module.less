@@ -16,14 +16,26 @@
 }
 
 .editorContainer {
-    min-height: 160px;
+    min-height: 100px;
+    flex: none;
     max-height: 40vh;
     padding: 8px 16px 6px;
     box-sizing: border-box;
     border-bottom: 1px solid @split-line;
 }
 
+.limit {
+    margin: 8px 16px 4px;
+    padding: 7px 12px;
+    border-radius: @radius;
+    font-size: 12px;
+    background: var(--warn-bg);
+    color: var(--warn-text);
+    flex-shrink: 0;
+}
 .runBar {
+    flex-wrap: wrap;
+    gap: 6px;
     display: flex;
     align-items: center;
     justify-content: space-between;

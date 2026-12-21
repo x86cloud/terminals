@@ -29,6 +29,7 @@ pub async fn postgres_sessions(
             COALESCE(query, '') AS query,
             COALESCE(EXTRACT(EPOCH FROM (now() - query_start))::bigint, 0) AS duration_sec
         FROM pg_stat_activity
+        WHERE datname = current_database() AND pid <> pg_backend_pid()
         ORDER BY 
             CASE WHEN state = 'active' THEN 0 ELSE 1 END,
             query_start DESC NULLS LAST;
@@ -93,62 +94,60 @@ pub async fn postgres_status(
     state: State<'_, AppState>,
     server_id: String,
     db_name: String,
+    light: Option<bool>,
 ) -> Result<PgStatus, String> {
     let client = state.postgres.get_client(&server_id, &db_name).await?;
-    let status_query = r#"
-        SELECT
-            version() AS version,
-            COALESCE(EXTRACT(EPOCH FROM (now() - pg_postmaster_start_time()))::bigint, 0) AS uptime_sec,
-            (SELECT count(1)::int FROM pg_stat_activity) AS active_connections,
-            current_setting('max_connections')::int AS max_connections,
-            pg_size_pretty(pg_database_size(current_database())) AS database_size,
-            COALESCE(
-                (SELECT ROUND(
-                    (sum(heap_blks_hit) * 100.0 / NULLIF(sum(heap_blks_hit) + sum(heap_blks_read), 0)), 2
-                )::text || '%' FROM pg_statio_user_tables),
-                '100%'
-            ) AS cache_hit_ratio,
-            COALESCE(d.xact_commit + d.xact_rollback, 0)::bigint AS tps,
-            COALESCE(d.deadlocks, 0)::bigint AS deadlocks,
-            COALESCE(d.temp_files, 0)::bigint AS temp_files,
-            pg_size_pretty(COALESCE(d.temp_bytes, 0)::bigint) AS temp_bytes
-        FROM pg_stat_database d
-        WHERE d.datname = current_database();
-    "#;
-
-    let mut st = PgStatus::default();
-    if let Ok(row) = client.query_one(status_query, &[]).await {
-        st.version = row_str(&row, 0);
-        let uptime_sec = row_i64(&row, 1);
-        if uptime_sec > 0 {
-            let d = uptime_sec / 86400;
-            let h = (uptime_sec % 86400) / 3600;
-            let m = (uptime_sec % 3600) / 60;
-            let s = uptime_sec % 60;
-            if d > 0 {
-                st.uptime = format!("{}天 {}小时 {}分", d, h, m);
-            } else if h > 0 {
-                st.uptime = format!("{}小时 {}分 {}秒", h, m, s);
-            } else {
-                st.uptime = format!("{}分 {}秒", m, s);
-            }
-        } else {
-            st.uptime = "-".to_string();
-        }
-        st.active_connections = row_i32(&row, 2);
-        st.max_connections = row_i32(&row, 3);
-        st.database_size = row_str(&row, 4);
-        st.cache_hit_ratio = row_str(&row, 5);
-        if st.cache_hit_ratio.is_empty() {
-            st.cache_hit_ratio = "100%".to_string();
-        }
-        st.tps = row_i64(&row, 6);
-        st.deadlocks = row_i64(&row, 7);
-        st.temp_files = row_i64(&row, 8);
-        st.temp_bytes = row_str(&row, 9);
+    if light.unwrap_or(false) {
+        let row = client
+            .query_one(
+                "SELECT (SELECT count(*)::int FROM pg_stat_activity
+                         WHERE datname = current_database() AND state = 'active'
+                         AND pid <> pg_backend_pid()),
+                        xact_commit + xact_rollback,
+                        round(100.0 * blks_hit / nullif(blks_hit + blks_read, 0), 2)::text,
+                        stats_reset::text
+                 FROM pg_stat_database WHERE datname = current_database()",
+                &[],
+            )
+            .await
+            .map_err(|e| e.as_db_error().map_or_else(|| e.to_string(), |db| db.message().to_owned()))?;
+        return Ok(PgStatus {
+            active_connections: row.try_get(0).map_err(|e| e.to_string())?,
+            transactions: row.try_get(1).map_err(|e| e.to_string())?,
+            cache_hit_ratio: row_str(&row, 2),
+            stats_reset: row_str(&row, 3),
+            ..Default::default()
+        });
     }
-
-    Ok(st)
+    let sql = r#"
+        SELECT (SELECT count(*)::int FROM pg_stat_activity
+                WHERE datname = current_database() AND state = 'active'
+                AND pid <> pg_backend_pid()),
+               d.xact_commit + d.xact_rollback,
+               round(100.0 * d.blks_hit / nullif(d.blks_hit + d.blks_read, 0), 2)::text,
+               pg_size_pretty(pg_database_size(current_database())),
+               (clock_timestamp() - pg_postmaster_start_time())::interval(0)::text,
+               current_setting('max_connections')::int, version(), d.deadlocks, d.temp_files,
+               pg_size_pretty(d.temp_bytes), d.stats_reset::text
+        FROM pg_stat_database d WHERE d.datname = current_database()
+    "#;
+    let row = client
+        .query_one(sql, &[])
+        .await
+        .map_err(|e| e.as_db_error().map_or_else(|| e.to_string(), |db| db.message().to_owned()))?;
+    Ok(PgStatus {
+        active_connections: row.try_get(0).map_err(|e| e.to_string())?,
+        transactions: row.try_get(1).map_err(|e| e.to_string())?,
+        cache_hit_ratio: row_str(&row, 2),
+        database_size: row_str(&row, 3),
+        uptime: row_str(&row, 4),
+        max_connections: row_i32(&row, 5),
+        version: row_str(&row, 6),
+        deadlocks: row_i64(&row, 7),
+        temp_files: row_i64(&row, 8),
+        temp_bytes: row_str(&row, 9),
+        stats_reset: row_str(&row, 10),
+    })
 }
 
 #[tauri::command]

@@ -1,5 +1,5 @@
+import { DbContextBar } from '@/components/db/Workspace'
 import React, { useState, useEffect, useMemo, useCallback } from 'react'
-import { Tag } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
 import { Table, Play, Activity, Users, Network, Code2 } from 'lucide-react'
 import { PostgresSessionInfo } from '@/types'
@@ -32,25 +32,32 @@ export default function PostgresClient({ session, active = true, onClose: _onClo
     const [currentDb, setCurrentDb] = useState<string>(session.database || '')
     const [currentSchema, setCurrentSchema] = useState<string>(session.schema || 'public')
 
+    const scope = 'postgres:' + session.id
     const {
         tabs,
         activeTabKey,
         setActiveTabKey,
         openOrActivateTab,
+        forceCloseTabs,
+        refreshTabs,
         handleCloseTab,
         handleCloseAllTabs,
         handleCloseLeftTabs,
         handleCloseRightTabs,
     } = useDbWorkspaceTabs<PostgresTabItem>(
+        scope,
         [{ key: 'status', label: t('postgres.tabStatus'), type: 'status', dbName: session.database || '', closable: false }],
         'status'
     )
 
     const meta = usePostgresMetadata({
+        scope,
         serverId,
-        defaultDatabase: session.database,
+        defaultDatabase: React.useRef(session.database).current,
         setCurrentDb,
-        handleCloseTab,
+        tabs,
+        forceCloseTabs,
+        refreshTabs,
     })
 
     const [createDbOpen, setCreateDbOpen] = useState(false)
@@ -66,8 +73,8 @@ export default function PostgresClient({ session, active = true, onClose: _onClo
     const openTableTab = useCallback(
         (dbName: string, schema: string, table: string) => {
             openOrActivateTab({
-                key: `tbl_${dbName}_${schema}_${table}`,
-                label: `${table}`,
+                key: JSON.stringify(['table', dbName, schema, table]),
+                label: `${dbName}.${schema}.${table}`,
                 type: 'data',
                 dbName,
                 schema,
@@ -159,9 +166,11 @@ export default function PostgresClient({ session, active = true, onClose: _onClo
         })
     }, [tabs, t])
 
+    const selected = tabs.find(item => item.key === activeTabKey)
     return (
         <div className={pg.client}>
             <PostgresSidebarTree
+                serverId={serverId}
                 sessionId={session.id}
                 currentDb={currentDb}
                 setCurrentDb={setCurrentDb}
@@ -224,7 +233,13 @@ export default function PostgresClient({ session, active = true, onClose: _onClo
                                 }}
                             >
                                 {tItem.type === 'status' && (
-                                    <StatusPanel sessionId={session.id} serverId={serverId} dbName={currentDb} active={tabActive} />
+                                    <StatusPanel
+                                        serverId={serverId}
+                                        dbName={currentDb}
+                                        active={active}
+                                        visible={isVisible}
+                                        connected={meta.isReady && session.connected && (!session.reconnectState || session.reconnectState === 'connected')}
+                                    />
                                 )}
                                 {tItem.type === 'sql' && (
                                     <DbSqlEditor
@@ -235,9 +250,12 @@ export default function PostgresClient({ session, active = true, onClose: _onClo
                                 )}
                                 {tItem.type === 'data' && tItem.schema && tItem.table && (
                                     <DbDataTab
+                                        scope={scope}
+                                        tabKey={tItem.key}
                                         key={tItem.key}
                                         adapter={meta.getTableAdapter(tItem.dbName, tItem.schema, tItem.table)}
                                         active={tabActive}
+                                        refreshToken={tItem.refreshSeq}
                                         onClose={() => handleCloseTab(tItem.key)}
                                     />
                                 )}
@@ -253,18 +271,7 @@ export default function PostgresClient({ session, active = true, onClose: _onClo
                     })}
                 </div>
 
-                <footer className={pg.statusBar}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <Tag tone="success" style={{ fontSize: 10, lineHeight: '16px', height: 16, marginInlineEnd: 0 }}>
-                            {t('postgres.statusBar.connected')}
-                        </Tag>
-                        <span>{session.host}:{session.port || 5432}</span>
-                        <span>{t('postgres.statusBar.db')} <strong>{currentDb}</strong></span>
-                        <span>{t('postgres.statusBar.currentSchema')} <strong>{currentSchema}</strong></span>
-                    </div>
-
-                    <div>PostgreSQL Client v1.0</div>
-                </footer>
+                <DbContextBar engine="PostgreSQL" session={session} path={[selected?.type === 'status' ? currentDb : selected?.dbName, selected?.schema, selected?.table]} />
             </main>
 
             <CreateDbModal

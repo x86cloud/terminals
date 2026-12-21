@@ -1,3 +1,5 @@
+import { DraftGuard } from './drafts'
+import { DbNotice } from '../Workspace'
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Segmented, Button, Tooltip, Inline, Tag, Dropdown, type DropdownItem, toast } from '@/components/ui'
@@ -12,12 +14,15 @@ import { DbIndexesView, DbConstraintsView, DbDdlView } from './DbMetaViews'
 import s from './DbDataTab.module.less'
 
 export interface DbDataTabProps {
+    scope: string
+    tabKey: string
     adapter: DbAdapter
     active?: boolean
+    refreshToken?: number
     onClose?: () => void
 }
 
-export default function DbDataTab({ adapter, active = true }: DbDataTabProps) {
+export default function DbDataTab({ adapter, scope, tabKey, active = true, refreshToken = 0 }: DbDataTabProps) {
     const { t } = useTranslation(['db', 'common'])
     const { serverId, dbName, schema, tableName } = adapter
 
@@ -58,7 +63,7 @@ export default function DbDataTab({ adapter, active = true }: DbDataTabProps) {
         }
     }, [adapter, t])
 
-    const tableData = useDbTableData({ adapter, pkList, loadStructure, loadDDL })
+    const tableData = useDbTableData({ scope, tabKey, adapter, pkList, loadStructure, loadDDL })
     const structEditor = useDbStructureEditor({
         adapter,
         structure,
@@ -81,6 +86,12 @@ export default function DbDataTab({ adapter, active = true }: DbDataTabProps) {
         void loadStructure()
         void tableData.loadData(1, tableData.pageSize, '')
     }, [serverId, dbName, schema, tableName])
+
+    useEffect(() => {
+        if (refreshToken > 0) {
+            void tableData.loadData(tableData.page, tableData.pageSize, tableData.activeWhere)
+        }
+    }, [refreshToken])
 
     useEffect(() => {
         if (viewMode === 'ddl' && !ddlText) {
@@ -157,8 +168,18 @@ export default function DbDataTab({ adapter, active = true }: DbDataTabProps) {
         await Promise.all([loadStructure(), loadDDL()])
     }, [loadStructure, loadDDL])
 
+    const totalDirtyCount = tableData.dirtyCount + structEditor.structDirtyState.totalDirty
+    const discardAll = useCallback(() => {
+        tableData.handleDiscardAll()
+        structEditor.handleDiscardStructChanges()
+    }, [tableData.handleDiscardAll, structEditor.handleDiscardStructChanges])
+
     return (
-        <div className={s.dataWrap} tabIndex={-1} onKeyDown={handleWrapperKeyDown}>
+        <div className={s.dataWrap} inert={tableData.saving} tabIndex={-1} onKeyDown={handleWrapperKeyDown}>
+            <DraftGuard scope={scope} tabKey={tabKey} name={[dbName, schema, tableName].filter(Boolean).join('.')}
+                count={totalDirtyCount} structCount={structEditor.structDirtyState.totalDirty}
+                saving={tableData.saving} unknown={tableData.unknown}
+                save={() => tableData.handleSaveAll(undefined, undefined, false)} discard={discardAll} />
             <div className={s.tableHead}>
                 <Segmented
                     size="sm"
@@ -268,7 +289,7 @@ export default function DbDataTab({ adapter, active = true }: DbDataTabProps) {
                                     size="sm"
                                     variant={tableData.dirtyCount > 0 ? 'primary' : 'secondary'}
                                     icon={<Save size={13} />}
-                                    disabled={tableData.dirtyCount === 0 || tableData.saving}
+                                    disabled={tableData.dirtyCount === 0 || tableData.saving || tableData.unknown}
                                     loading={tableData.saving}
                                     onClick={() => tableData.handleSaveAll()}
                                 >
@@ -303,11 +324,21 @@ export default function DbDataTab({ adapter, active = true }: DbDataTabProps) {
                 </div>
             </div>
 
+            {tableData.completed > 0 && (
+                <div role="status" className={s.savedBanner}>
+                    {t('workspace.saved', { count: tableData.completed })}
+                </div>
+            )}
+            {tableData.unknown && <div role="alert" className={s.unknown}>
+                {t('workspace.uncertain')}
+                <Button size="sm" onClick={() => tableData.setUnknown(false)}>{t('workspace.verified')}</Button>
+            </div>}
+            {viewMode === 'data' && tableData.queryError && <DbNotice error={tableData.queryError} />}
             {viewMode === 'data' && (
                 <DbDataGridView
                     adapter={adapter}
                     tableName={tableName}
-                    loading={tableData.loading}
+                    loading={tableData.loading || tableData.saving}
                     countingRows={tableData.countingRows}
                     rows={tableData.rows}
                     newRows={tableData.newRows}
@@ -337,14 +368,7 @@ export default function DbDataTab({ adapter, active = true }: DbDataTabProps) {
                     onSaveNewCellInline={tableData.handleSaveNewCellInline}
                     onDeleteRow={tableData.handleDeleteRow}
                     onPageChange={(p, size) => {
-                        if (size !== tableData.pageSize) {
-                            tableData.setPageSize(size)
-                            tableData.setPage(1)
-                            void tableData.loadData(1, size, tableData.activeWhere)
-                        } else {
-                            tableData.setPage(p)
-                            void tableData.loadData(p, tableData.pageSize, tableData.activeWhere)
-                        }
+                        void tableData.loadData(size === tableData.pageSize ? p : 1, size)
                     }}
                 />
             )}

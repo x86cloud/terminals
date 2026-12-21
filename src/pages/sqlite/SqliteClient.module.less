@@ -1,3 +1,4 @@
+@import (reference) '../../components/db/workspace.less';
 @import (reference) '../../styles/variables.less';
 @import (reference) '../../styles/mixins.less';
 
@@ -60,12 +61,18 @@
 }
 
 .sqliteStatus {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 14px 4px;
-    font-size: 11.5px;
-    color: @text-dim;
+    display: grid;
+    grid-template-columns: 1.5fr 1fr 1fr;
+    margin: 10px 10px 4px;
+    background: var(--tonal-bg);
+    border-radius: @radius;
+    border: none;
+    padding: 9px 0;
+    font-size: 11px;
+    color: var(--text-dim);
+    text-align: center;
+    span + span { border-left: 1px solid var(--split-line); }
+    b { display: block; font-size: 14px; margin-top: 3px; color: var(--text); }
 }
 
 .pathErr {
@@ -231,3 +238,7 @@
     flex-direction: column;
     overflow: hidden;
 }
+
+.sqliteSide { .db-navigation(); flex: none; }
+.sqliteHead, .tabBarWrap { .db-toolbar(); }
+.sqliteMain { min-width: 0; }

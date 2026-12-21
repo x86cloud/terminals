@@ -1,3 +1,4 @@
+import ResultView from './ResultView'
 import { useState, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Tooltip, Segmented, Inline, DataTable, toast } from '@/components/ui'
@@ -25,7 +26,8 @@ interface QueryTab {
     durationMs?: number
     error?: string
     explainResult?: ExplainPlanResult | null
-    resultMode: 'table' | 'explain' | 'json'
+    revision?: number
+    resultMode: 'chart' | 'compare' | 'table' | 'explain' | 'json'
 }
 
 export interface DbSqlEditorProps {
@@ -142,11 +144,17 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
         try {
             const res = await adapter.runSql(sqlText)
             const durationMs = res.durationMs ?? Math.round(performance.now() - t0)
+            const hasRows = (res.rows?.length ?? 0) > 0
             updateActiveTab({
                 result: res,
                 durationMs,
                 error: res.error || '',
-                resultMode: 'table',
+                resultMode:
+                    activeTab.resultMode === 'explain' || (activeTab.resultMode === 'json' && !hasRows)
+                        ? 'table'
+                        : activeTab.resultMode,
+                revision: (activeTab.revision || 0) + 1,
+                explainResult: null,
             })
             if (res.error) {
                 toast.error(t('db:sql.execError', { error: res.error }))
@@ -158,7 +166,9 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
                 result: { columns: [], rows: [], affected: 0, rowCount: 0 },
                 durationMs,
                 error: errStr,
-                resultMode: 'table',
+                resultMode: activeTab.resultMode === 'explain' || activeTab.resultMode === 'json' ? 'table' : activeTab.resultMode,
+                revision: (activeTab.revision || 0) + 1,
+                explainResult: null,
             })
             toast.error(t('db:sql.execFail', { error: errStr }))
         } finally {
@@ -183,6 +193,7 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
         try {
             const planRes = await adapter.explainSql(sqlText)
             updateActiveTab({
+                error: undefined,
                 explainResult: planRes,
                 resultMode: 'explain',
             })
@@ -255,7 +266,7 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
                     value={activeTab.sql}
                     lang="sql"
                     bordered={false}
-                    height="180px"
+                    height="clamp(86px, 18vh, 180px)"
                     placeholder={
                         placeholder || t('db:sql.defaultInputPlaceholder', { dialect: dialect.toUpperCase() })
                     }
@@ -286,15 +297,21 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
                     )}
                 </Inline>
 
-                {activeTab.result && (
+                {(activeTab.result || activeTab.explainResult) && (
                     <Segmented
                         size="sm"
                         value={activeTab.resultMode}
                         onValueChange={(v) => updateActiveTab({ resultMode: v as any })}
                         options={[
                             {
-                                label: t('db:sql.resultModeTable', { count: activeTab.result.rows?.length ?? 0 }),
-                                value: 'table',
+                                label: t('db:sql.resultModeTable', { count: activeTab.result?.rows?.length ?? 0 }),
+                                value: 'table', disabled: !activeTab.result,
+                            },
+                            {
+                                label: t('workspace.chart'), value: 'chart', disabled: !activeTab.result?.rows.length,
+                            },
+                            {
+                                label: t('workspace.compare'), value: 'compare', disabled: !activeTab.result?.rows.length,
                             },
                             {
                                 label: t('db:sql.resultModeExplain'),
@@ -304,7 +321,7 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
                             {
                                 label: t('db:sql.resultModeJson'),
                                 value: 'json',
-                                disabled: !activeTab.result.rows?.length,
+                                disabled: !activeTab.result?.rows?.length,
                             },
                         ]}
                     />
@@ -320,7 +337,9 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
                     </div>
                 )}
 
-                {activeTab.resultMode === 'table' && activeTab.result && (
+                {activeTab.result && activeTab.result.rows.length >= (dialect === 'sqlite' ? 50000 : 10000) &&
+                    <div role="status" className={s.limit}>{t('workspace.limit', { count: activeTab.result.rows.length })}</div>}
+                {activeTab.resultMode !== 'explain' && activeTab.resultMode !== 'json' && !activeTab.error && activeTab.result && (
                     <>
                         <div className={s.resultHead}>
                             <Inline gap={12}>
@@ -337,36 +356,7 @@ export default function DbSqlEditor({ adapter, initialSql }: DbSqlEditorProps) {
                             </Button>
                         </div>
 
-                        <div className={s.tableWrap}>
-                            <DataTable<Record<string, any>>
-                                size="sm"
-                                pagination={{ pageSize: 50, showSizeChanger: true }}
-                                dataSource={(activeTab.result.rows || []).map((r, idx) => ({ ...r, __dtKey: idx }))}
-                                rowKey="__dtKey"
-                                scroll={{ x: 'max-content', y: 'calc(100vh - 420px)' }}
-                                columns={(activeTab.result.columns || []).map((col) => ({
-                                    title: col,
-                                    dataIndex: col,
-                                    key: col,
-                                    render: (val) => {
-                                        if (val === null || val === undefined) {
-                                            return (
-                                                <span
-                                                    style={{
-                                                        color: 'var(--text-faint)',
-                                                        fontStyle: 'italic',
-                                                    }}
-                                                >
-                                                    NULL
-                                                </span>
-                                            )
-                                        }
-                                        if (typeof val === 'object') return JSON.stringify(val)
-                                        return String(val)
-                                    },
-                                }))}
-                            />
-                        </div>
+                        <ResultView key={activeTab.id + ':' + activeTab.revision} result={activeTab.result} mode={activeTab.resultMode} />
                     </>
                 )}
 

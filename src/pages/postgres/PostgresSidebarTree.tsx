@@ -1,3 +1,4 @@
+import ObjectSearch from '@/components/db/ObjectSearch'
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, Tooltip, Inline, type DropdownItem } from '@/components/ui'
@@ -23,6 +24,7 @@ import { PgDatabase, PgSchema, PgTable, PostgresTabItem } from './postgresTypes'
 import pg from './PostgresClient.module.less'
 
 interface PostgresSidebarTreeProps {
+    serverId: string
     sessionId: string
     currentDb: string
     setCurrentDb: (db: string) => void
@@ -64,7 +66,7 @@ type PgTreeCtxMenu =
     | { open: boolean; x: number; y: number; kind: 'table'; dbName: string; schema: string; tableName: string }
 
 export default function PostgresSidebarTree({
-    sessionId,
+    serverId, sessionId,
     currentDb,
     setCurrentDb,
     setCurrentSchema,
@@ -266,6 +268,9 @@ export default function PostgresSidebarTree({
                 </Inline>
             </div>
 
+            <ObjectSearch engine="postgres" serverId={serverId} current={currentDb}
+                databases={databases.map(db => db.name)}
+                open={hit => openTableTab(hit.database, hit.schema, hit.name)}>
             <div className={pg.treeWrap} onContextMenu={(e) => openMenu(e, { open: true, x: e.clientX, y: e.clientY, kind: 'blank' })}>
                 <Tree
                     treeData={treeData}
@@ -349,6 +354,7 @@ export default function PostgresSidebarTree({
                 />
             </div>
 
+            </ObjectSearch>
             {ctxMenu?.open &&
                 typeof document !== 'undefined' &&
                 createPortal(

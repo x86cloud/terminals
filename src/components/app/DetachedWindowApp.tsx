@@ -1,3 +1,4 @@
+import { protectDrafts } from '@/components/db/DataTab/drafts'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from '@/components/ui'
 import { useTranslation } from 'react-i18next'
@@ -90,7 +91,7 @@ export default function DetachedWindowApp({
     settingsRef.current = settings
 
     const handleRestoreToMain = useCallback(async () => {
-        if (closingRef.current) return
+        if (closingRef.current || !await protectDrafts(kind + ':' + id)) return
         closingRef.current = true
         await API.emitGlobalEvent('tab:restore', {
             kind,
@@ -101,7 +102,7 @@ export default function DetachedWindowApp({
     }, [kind, id, winLabel])
 
     const handleCloseAndDisconnect = useCallback(async () => {
-        if (closingRef.current) return
+        if (closingRef.current || !await protectDrafts(kind + ':' + id)) return
         closingRef.current = true
         await API.emitGlobalEvent('tab:close-disconnect', {
             kind,

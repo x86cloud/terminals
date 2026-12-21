@@ -21,17 +21,17 @@
 }
 
 .kpiCard {
-    background: @stage-bg;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: none;
     border-radius: @radius-md;
     padding: 10px 14px;
     display: flex;
     flex-direction: column;
     gap: 4px;
-    transition: border-color 0.15s ease;
+    transition: background 0.15s ease;
 
     &:hover {
-        border-color: @accent;
+        background: @tonal-bg-hover;
     }
 }
 
@@ -57,8 +57,8 @@
 }
 
 .sectionBox {
-    background: @stage-bg;
-    border: 1px solid @border;
+    background: @tonal-bg;
+    border: none;
     border-radius: @radius-md;
     padding: 12px 14px;
     display: flex;
@@ -85,7 +85,7 @@
         padding: 6px 8px;
         color: @text-dim;
         font-weight: 500;
-        border-bottom: 1px solid color-mix(in srgb, @border 40%, transparent);
+        border-bottom: 1px solid @split-line;
         width: 35%;
     }
 
@@ -93,7 +93,7 @@
         padding: 6px 8px;
         font-family: @font-mono;
         color: @text;
-        border-bottom: 1px solid color-mix(in srgb, @border 40%, transparent);
+        border-bottom: 1px solid @split-line;
         word-break: break-all;
     }
 }

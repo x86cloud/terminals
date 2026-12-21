@@ -206,7 +206,7 @@ impl SqliteManager {
 
     pub fn info(&self, id: &str) -> Result<Value, String> {
         let path = self.get_path(id)?;
-        let size = fs::metadata(&path).map(|m| m.len() as i64).unwrap_or(0);
+        let size = fs::metadata(&path).ok().map(|m| m.len());
         Ok(json!({
             "path": path,
             "size": size,
@@ -635,5 +635,23 @@ pub async fn sqlite_schema(state: State<'_, AppState>, id: String) -> Result<Val
     tokio::task::spawn_blocking(move || sqlite.schema(&id))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[test]
+fn workspace_file_and_catalog() {
+    let path = std::env::temp_dir().join(format!("terminal-workspace-{}.db", std::process::id()));
+    fs::File::create_new(&path).unwrap();
+    let manager = SqliteManager::new();
+    manager.open("test", path.to_str().unwrap()).unwrap();
+    assert_eq!(manager.info("test").unwrap()["size"], 0);
+    manager.run("test", "CREATE TABLE orders(id INTEGER PRIMARY KEY)").unwrap();
+    manager.run("test", "CREATE VIEW visible_orders AS SELECT * FROM orders").unwrap();
+    let catalog = manager.tables("test").unwrap();
+    assert_eq!(catalog.len(), 2);
+    assert_eq!(catalog[0]["type"], "table");
+    assert_eq!(catalog[1]["type"], "view");
+    assert!(manager.info("test").unwrap()["size"].as_u64().unwrap() > 0);
+    manager.close("test");
+    fs::remove_file(path).unwrap();
 }
 

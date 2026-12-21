@@ -14,6 +14,7 @@ export interface MysqlTabItem {
     dbName: string
     table?: string
     closable: boolean
+    refreshSeq?: number
 }
 
 // 兼容旧类型

@@ -1,3 +1,4 @@
+import { DbContextBar } from '@/components/db/Workspace'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from '@/components/ui'
 import { Database, Zap, ShieldCheck, Radio, Bell, ListOrdered, Activity } from 'lucide-react'
@@ -665,6 +666,7 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
                 />
             )}
             </div>
+            <DbContextBar engine="Redis" session={session} path={['DB ' + db, tab === 'keys' ? selected : '']} />
             <CreateKeyModal
                 open={createKeyOpen}
                 currentDb={db}

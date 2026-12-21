@@ -4,34 +4,29 @@ import { RotateCw, Activity, HardDrive, ShieldCheck, Clock, Search, Copy, Check 
 import { useTranslation } from 'react-i18next'
 import { API } from '@/api'
 import { copyText } from '@/utils'
-import { useSession } from '@/contexts/SessionContext'
+import { useDbMonitor, metric } from '@/components/db/hooks/useDbMonitor'
+import DbTrends from '@/components/db/DbTrends'
+import { DbNotice } from '@/components/db/Workspace'
 import { PgStatus, PgSession } from './postgresTypes'
 import pg from './StatusPanel.module.less'
 
 export default function StatusPanel({
-    sessionId,
+    visible, connected,
     serverId,
     dbName,
     active = true,
 }: {
-    sessionId?: string
+    visible: boolean
+    connected: boolean
     serverId: string
     dbName: string
     active?: boolean
 }) {
     const { t } = useTranslation(['db', 'common'])
-    const { activeTarget } = useSession()
-    const isActive = active && (!sessionId || (activeTarget?.kind === 'postgres' && activeTarget.id === sessionId))
-
-    const [status, setStatus] = useState<PgStatus | null>(null)
-    const [sessions, setSessions] = useState<PgSession[]>([])
-    const [loading, setLoading] = useState(false)
     const [autoRefresh, setAutoRefresh] = useState(false)
     const [searchUser, setSearchUser] = useState('')
     const [stateFilter, setStateFilter] = useState<'all' | 'active' | 'idle'>('all')
     const [copiedPid, setCopiedPid] = useState<number | null>(null)
-    const loadingRef = useRef(false)
-    const reqIdRef = useRef(0)
     const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
     useEffect(() => {
@@ -40,39 +35,15 @@ export default function StatusPanel({
         }
     }, [])
 
-    const loadMetrics = useCallback(async () => {
-        if (loadingRef.current) return
-        loadingRef.current = true
-        const reqId = ++reqIdRef.current
-        setLoading(true)
-        try {
-            const [st, sessList] = await Promise.all([
-                API.postgresStatus(serverId, dbName),
-                API.postgresSessions(serverId, dbName),
-            ])
-            if (reqId !== reqIdRef.current) return
-            setStatus(st)
-            setSessions(sessList || [])
-        } catch (e: any) {
-            if (reqId !== reqIdRef.current) return
-            console.error('Failed to load metrics:', e)
-        } finally {
-            loadingRef.current = false
-            if (reqId === reqIdRef.current) setLoading(false)
-        }
-    }, [serverId, dbName])
-
-    useEffect(() => {
-        void loadMetrics()
-    }, [loadMetrics])
-
-    useEffect(() => {
-        if (!autoRefresh || !isActive) return
-        const timer = setInterval(() => {
-            void loadMetrics()
-        }, 3000)
-        return () => clearInterval(timer)
-    }, [autoRefresh, isActive, loadMetrics])
+    const { status, details: sessions = [], busy: loading, refresh: loadMetrics, history, error, detailError } = useDbMonitor({
+        target: JSON.stringify([serverId, dbName]), active, visible, connected, interval: autoRefresh ? 3 : 0,
+        core: (light): Promise<PgStatus> => API.postgresStatus(serverId, dbName, light),
+        counters: st => ({
+            connections: metric(st.activeConnections), count: metric(st.transactions),
+            reset: st.statsReset, hit: metric(st.cacheHitRatio),
+        }),
+        details: (): Promise<PgSession[]> => API.postgresSessions(serverId, dbName),
+    })
 
     const handleKill = async (pid: number, terminate = true) => {
         try {
@@ -119,44 +90,12 @@ export default function StatusPanel({
 
     return (
         <div className={pg.statusWrap}>
-            {/* 核心指标卡片网格 */}
-            <div className={pg.cardGrid}>
-                <div className={pg.statusCard}>
-                    <div className={pg.cardLabel} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <Activity size={14} style={{ color: '#1890ff' }} />
-                        {t('postgres.status.activeMaxConn')}
-                    </div>
-                    <div className={pg.cardValue}>
-                        {status ? (status.activeConnections + ' / ' + status.maxConnections) : '-'}
-                    </div>
-                </div>
-
-                <div className={pg.statusCard}>
-                    <div className={pg.cardLabel} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <HardDrive size={14} style={{ color: '#52c41a' }} />
-                        {t('postgres.status.diskUsage')}
-                    </div>
-                    <div className={pg.cardValue}>{status?.databaseSize || '-'}</div>
-                </div>
-
-                <div className={pg.statusCard}>
-                    <div className={pg.cardLabel} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <ShieldCheck size={14} style={{ color: '#722ed1' }} />
-                        {t('postgres.status.cacheHit')}
-                    </div>
-                    <div className={pg.cardValue}>{status?.cacheHitRatio || '100%'}</div>
-                </div>
-
-                <div className={pg.statusCard}>
-                    <div className={pg.cardLabel} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <Clock size={14} style={{ color: '#fa8c16' }} />
-                        {t('postgres.status.uptime')}
-                    </div>
-                    <div className={pg.cardValue} style={{ fontSize: 16, marginTop: 4 }}>
-                        {status?.uptime || '-'}
-                    </div>
-                </div>
-            </div>
+            <DbTrends history={history} busy={loading} error={error} extra={<>
+                <span>{t('postgres.status.diskUsage')} <b>{status?.databaseSize || '—'}</b></span>
+                <span>{t('postgres.status.uptime')} <b>{status?.uptime || '—'}</b></span>
+                <span>max_connections <b>{status?.maxConnections ?? '—'}</b></span>
+            </>} />
+            {detailError && <DbNotice error={detailError} />}
 
             {/* 会话与活动监控 (pg_stat_activity) */}
             <div className={pg.sessionSection}>

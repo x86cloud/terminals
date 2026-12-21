@@ -1,0 +1,38 @@
+.trends {
+    flex: none;
+    display: grid;
+    gap: 9px;
+    font-size: 12px;
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+}
+.grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+.line, .card div, .meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.line svg { color: var(--accent); }
+.meta { column-gap: 16px; }
+.meta b { font-weight: 600; color: var(--text); }
+.card {
+    --ink: var(--accent);
+    &[data-metric='rate'] { --ink: var(--ok-text); }
+    &[data-metric='added'] { --ink: var(--warn-text); }
+    &[data-metric='hit'] { --ink: #9670de; }
+    display: flex;
+    flex-direction: column;
+    min-height: 100px;
+    padding: 10px 12px 6px;
+    border: none;
+    border-radius: 10px;
+    background: var(--tonal-bg);
+    svg { color: var(--ink); }
+    > svg { width: 100%; height: 34px; margin-top: auto; }
+    strong { font-size: 22px; line-height: 1.55; color: var(--text); font-weight: 600; }
+}

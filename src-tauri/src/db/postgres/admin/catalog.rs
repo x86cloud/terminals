@@ -10,15 +10,17 @@ pub async fn postgres_databases(
     state: State<'_, AppState>,
     server_id: String,
 ) -> Result<Vec<PgDatabase>, String> {
-    let client = state.postgres.get_client(&server_id, "postgres").await?;
+    let client = state.postgres.get_client(&server_id, "").await?;
     let query = r#"
         SELECT 
             d.datname,
             COALESCE(pg_catalog.pg_get_userbyid(d.datdba), '') AS owner,
             COALESCE(pg_catalog.pg_encoding_to_char(d.encoding), '') AS encoding,
             COALESCE(d.datcollate, '') AS collate,
-            COALESCE(pg_catalog.pg_size_pretty(pg_catalog.pg_database_size(d.oid)), '') AS size,
-            COALESCE(pg_catalog.pg_database_size(d.oid), 0)::bigint AS size_bytes
+            CASE WHEN has_database_privilege(d.oid, 'CONNECT')
+                 THEN pg_catalog.pg_size_pretty(pg_catalog.pg_database_size(d.oid)) END AS size,
+            CASE WHEN has_database_privilege(d.oid, 'CONNECT')
+                 THEN pg_catalog.pg_database_size(d.oid) END AS size_bytes
         FROM pg_catalog.pg_database d
         WHERE d.datistemplate = false
         ORDER BY d.datname ASC;

@@ -1,3 +1,5 @@
+import ObjectSearch from '@/components/db/ObjectSearch'
+import { DbContextBar, DbNotice } from '@/components/db/Workspace'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, Inline, Tooltip, Input, type DropdownItem, toast } from '@/components/ui'
@@ -15,6 +17,7 @@ import { errorMessage, copyText } from '@/utils'
 import { SqliteSessionInfo, SqliteTableInfo } from '@/types'
 import { ConfirmModal, ConfirmState } from '@/components/Modal'
 import { CreateTableModal } from '@/components/db/CreateTableModal'
+import { protectDrafts } from '@/components/db/DataTab/drafts'
 import sq from './SqliteClient.module.less'
 
 interface Props {
@@ -30,6 +33,7 @@ interface SqliteTabItem {
     table?: string
     sqlText?: string
     closable?: boolean
+    refreshSeq?: number
 }
 
 const emptyConfirm: ConfirmState = { open: false, title: '', message: '' }
@@ -42,11 +46,11 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
     const { t } = useTranslation(['db', 'common'])
     const ctxMenuRef = useRef<HTMLDivElement | null>(null)
     const [tables, setTables] = useState<SqliteTableInfo[]>([])
-    const [filterText, setFilterText] = useState('')
     const [busy, setBusy] = useState(false)
-    const [info, setInfo] = useState<{ path: string; size: number }>({
+    const [tableError, setTableError] = useState('')
+    const [info, setInfo] = useState<{ path: string; size: number | null }>({
         path: session.path,
-        size: session.size,
+        size: null,
     })
     const [confirmState, setConfirmState] = useState<ConfirmState>(emptyConfirm)
 
@@ -59,16 +63,20 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
 
     const [ctxMenu, setCtxMenu] = useState<{ open: boolean; x: number; y: number; tbl: SqliteTableInfo } | null>(null)
 
+    const scope = 'sqlite:' + session.id
     const {
         tabs,
         activeTabKey,
         setActiveTabKey,
         openOrActivateTab,
+        forceCloseTabs,
+        refreshTabs,
         handleCloseTab,
         handleCloseAllTabs,
         handleCloseLeftTabs,
         handleCloseRightTabs,
     } = useDbWorkspaceTabs<SqliteTabItem>(
+        scope,
         [{ key: 'sql_main', label: t('sqlite.sqlEditor'), type: 'sql', closable: false }],
         'sql_main'
     )
@@ -132,7 +140,9 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
         try {
             const list = await API.sqliteTables(id)
             setTables(list)
+            setTableError('')
         } catch (e) {
+            setTableError(errorMessage(e))
             toast.error(t('sqlite.loadTableFailed', { error: errorMessage(e) }))
         } finally {
             setBusy(false)
@@ -142,9 +152,9 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
     const loadInfo = useCallback(async () => {
         try {
             const i = await API.sqliteInfo(id)
-            if (i) setInfo({ path: i.path, size: Number(i.size) || 0 })
+            if (i) setInfo({ path: i.path, size: i.size ?? null })
         } catch {
-            /* ignore */
+            setInfo(prev => ({ ...prev, size: null }))
         }
     }, [id])
 
@@ -248,11 +258,13 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
                 message: t('sqlite.dropConfirm', { type: typeStr, name: table.name }),
                 onConfirm: async () => {
                     setConfirmState(emptyConfirm)
+                    const tabKey = `tbl_${table.name}`
+                    if (!(await protectDrafts(scope, [tabKey]))) return
                     try {
                         const sql = table.type === 'view' ? `DROP VIEW ${quoteIdent(table.name)}` : `DROP TABLE ${quoteIdent(table.name)}`
                         await API.sqliteRun(id, sql)
                         toast.success(t('sqlite.dropSuccess', { name: table.name }))
-                        handleCloseTab(`tbl_${table.name}`)
+                        forceCloseTabs([tabKey])
                         await loadTables()
                     } catch (e) {
                         toast.error(t('sqlite.dropFail', { error: errorMessage(e) }))
@@ -260,7 +272,7 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
                 },
             })
         },
-        [id, t, handleCloseTab, loadTables]
+        [scope, id, t, forceCloseTabs, loadTables]
     )
 
     const handleTruncateTable = useCallback(
@@ -276,13 +288,14 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
                         await API.sqliteRun(id, `DELETE FROM ${quoteIdent(table.name)}`)
                         toast.success(t('sqlite.truncateSuccess', { name: table.name }))
                         await loadTables()
+                        refreshTabs([`tbl_${table.name}`])
                     } catch (e) {
                         toast.error(t('sqlite.truncateFail', { error: errorMessage(e) }))
                     }
                 },
             })
         },
-        [id, t, loadTables]
+        [id, t, loadTables, refreshTabs]
     )
 
     const fmtSize = (n: number) => {
@@ -296,12 +309,6 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
         }
         return `${v.toFixed(v >= 10 || i === 0 ? 0 : 1)} ${units[i]}`
     }
-
-    const filteredTables = useMemo(() => {
-        if (!filterText.trim()) return tables
-        const q = filterText.toLowerCase()
-        return tables.filter((tItem) => tItem.name.toLowerCase().includes(q))
-    }, [tables, filterText])
 
     const activeTableName = useMemo(() => {
         const curr = tabs.find((tItem) => tItem.key === activeTabKey)
@@ -353,7 +360,7 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
 
             <aside className={sq.sqliteSide}>
                 <div className={sq.sqliteHead}>
-                    <Tooltip content={info.path ? info.path : 'unkown'}>
+                    <Tooltip content={info.path || t('workspace.unknown')}>
                         <div className={sq.sqliteTitleWrap} onClick={copyPath}>
                             <Database size={15} style={{ color: '#faad14', flexShrink: 0 }} />
                             <span className={sq.sqliteTitle}>{session.title || 'SQLite'}</span>
@@ -387,22 +394,16 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
                 </div>
 
                 <div className={sq.sqliteStatus}>
-                    <span>{t('sqlite.size', { size: fmtSize(info.size) })}</span>
-                    <span style={{ marginLeft: 'auto' }}>{t('sqlite.tablesCount', { count: tables.length })}</span>
+                    <span>{t('workspace.file')}<b>{info.size == null ? t('workspace.unknown') : fmtSize(info.size)}</b></span>
+                    {['table', 'view'].map(kind => <span key={kind}>{t('sqlite.' + kind)}
+                        <b>{busy || tableError ? '—' : tables.filter(item => item.type === kind).length}</b>
+                    </span>)}
                 </div>
+                {(busy || tableError) && <DbNotice loading={busy} error={tableError} />}
 
-                <div style={{ padding: '6px 8px 4px' }}>
-                    <Input
-                        size="sm"
-                        placeholder={t('sqlite.filterPlaceholder')}
-                        value={filterText}
-                        onChange={(e) => setFilterText(e.target.value)}
-                        allowClear
-                    />
-                </div>
-
+                <ObjectSearch engine="sqlite" serverId={id} current={dbTitle} local={tables} open={hit => openTableTab(hit.name)}>
                 <div className={sq.sqliteTables}>
-                    {filteredTables.map((tbl) => {
+                    {tables.map((tbl) => {
                         const isRowActive = activeTableName === tbl.name
                         return (
                             <div
@@ -422,12 +423,9 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
                             </div>
                         )
                     })}
-                    {filteredTables.length === 0 && (
-                        <div style={{ color: 'var(--text-dim)', fontSize: 12, padding: 12, textAlign: 'center' }}>
-                            {filterText ? t('sqlite.noMatchingTables') : t('sqlite.noTables')}
-                        </div>
-                    )}
+                    {!busy && !tableError && !tables.length && <DbNotice>{t('sqlite.noTables')}</DbNotice>}
                 </div>
+                </ObjectSearch>
             </aside>
 
             <main className={sq.sqliteMain}>
@@ -460,8 +458,11 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
                             >
                                 {tItem.type === 'data' && tItem.table && (
                                     <DbDataTab
+                                        scope={scope}
+                                        tabKey={tItem.key}
                                         adapter={getTableAdapter(tItem.table)}
                                         active={tabActive}
+                                        refreshToken={tItem.refreshSeq}
                                         onClose={() => handleCloseTab(tItem.key)}
                                     />
                                 )}
@@ -472,6 +473,7 @@ export default function SqliteClient({ session, active = true, onClose }: Props)
                         )
                     })}
                 </div>
+            <DbContextBar engine="SQLite" session={session} path={[info.path, activeTableName]} />
             </main>
 
             {ctxMenu?.open &&

@@ -460,3 +460,28 @@
     margin-right: 4px;
     vertical-align: middle;
 }
+
+.unknown,
+.savedBanner {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 16px 8px;
+    padding: 7px 12px;
+    border-radius: @radius;
+    font-size: 12px;
+    flex-shrink: 0;
+}
+
+.unknown {
+    background: var(--warn-bg);
+    color: var(--warn-text);
+}
+
+.savedBanner {
+    background: var(--ok-bg);
+    color: var(--ok-text);
+}
+
+.tableNameWrap { max-width: 100%; }
+.crudActions { min-width: 0; max-width: 100%; overflow-x: auto; }

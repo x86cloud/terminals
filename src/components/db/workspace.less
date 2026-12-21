@@ -1,0 +1,25 @@
+.db-navigation() {
+    width: clamp(248px, 21vw, 320px);
+    min-width: 228px;
+    background: var(--stage-bg);
+    border-right: 1px solid var(--split-line);
+}
+
+.db-toolbar() {
+    height: 42px;
+    min-height: 42px;
+    padding: 0 14px;
+    background: var(--stage-bg);
+    border-bottom: 1px solid var(--split-line);
+    box-sizing: border-box;
+}
+
+.db-workspace() {
+    .sideTree { .db-navigation(); }
+    .sideHead, .tabBar { .db-toolbar(); }
+    .sideTitle { color: var(--text); gap: 7px; font-weight: 600; }
+    .sideTitle svg { color: var(--accent); }
+    .treeWrap { padding: 8px 10px; scrollbar-width: thin; }
+    .treeWrap::-webkit-scrollbar { display: block; width: 5px; }
+    .mainArea { min-width: 0; }
+}

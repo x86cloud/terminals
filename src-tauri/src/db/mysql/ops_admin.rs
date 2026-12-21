@@ -163,7 +163,7 @@ impl MysqlManager {
     }
 
     pub async fn status(&self, id: &str) -> Result<Map<String, Value>, String> {
-        let (_cols, rows) = self.query_ex(id, "", "SHOW GLOBAL STATUS").await?;
+        let (_cols, rows) = self.query_ex(id, "", "SHOW GLOBAL STATUS WHERE Variable_name IN ('Uptime','Threads_connected','Threads_running','Slow_queries','Questions','Innodb_buffer_pool_read_requests','Innodb_buffer_pool_reads','Table_locks_waited','Table_locks_immediate','Bytes_received','Bytes_sent')").await?;
         let mut map = Map::new();
         for row in rows {
             let key = row
@@ -209,15 +209,6 @@ impl MysqlManager {
             "SELECT * FROM mysql.slow_log ORDER BY start_time DESC LIMIT {}",
             lim
         );
-        match self.query_ex(id, "", &sql).await {
-            Ok((_cols, rows)) => Ok(rows),
-            Err(e) => {
-                if e.contains("doesn't exist") || e.contains("denied") {
-                    Ok(Vec::new())
-                } else {
-                    Err(e)
-                }
-            }
-        }
+        self.query_ex(id, "", &sql).await.map(|(_, rows)| rows)
     }
 }

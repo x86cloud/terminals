@@ -1,3 +1,4 @@
+import { DbContextBar } from '@/components/db/Workspace'
 import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import { Table as TableIcon, Play, Activity, Users, Network } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -31,26 +32,33 @@ export default function MysqlClient({ session, active = true, onClose: _onClose,
     const serverId = session.serverId || session.id
     const [currentDb, setCurrentDb] = useState<string>(session.database || '')
 
+    const scope = 'mysql:' + session.id
     const {
         tabs,
         activeTabKey,
         setActiveTabKey,
         openOrActivateTab,
+        forceCloseTabs,
+        refreshTabs,
         handleCloseTab,
         handleCloseAllTabs,
         handleCloseLeftTabs,
         handleCloseRightTabs,
     } = useDbWorkspaceTabs<MysqlTabItem>(
+        scope,
         [{ key: 'status', label: 'dashboard', type: 'status', dbName: session.database || '', closable: false }],
         'status'
     )
 
     const actions = useMysqlClientActions({
+        scope,
         serverId,
-        defaultDatabase: session.database,
+        defaultDatabase: React.useRef(session.database).current,
         currentDb,
         setCurrentDb,
-        handleCloseTab,
+        tabs,
+        forceCloseTabs,
+        refreshTabs,
     })
 
     useEffect(() => {
@@ -59,14 +67,13 @@ export default function MysqlClient({ session, active = true, onClose: _onClose,
 
     useEffect(() => {
         if (!actions.isReady) return
-        if (activeTabKey === 'status') void actions.loadStatus()
         if (activeTabKey === 'users') void actions.loadUsers()
-    }, [actions.isReady, activeTabKey, actions.loadStatus, actions.loadUsers])
+    }, [actions.isReady, activeTabKey, actions.loadUsers])
 
     const openTableTab = useCallback(
         (dbName: string, table: string) => {
             openOrActivateTab({
-                key: `tbl_${dbName}_${table}`,
+                key: JSON.stringify(['table', dbName, table]),
                 label: `${dbName}.${table}`,
                 type: 'data',
                 dbName,
@@ -146,6 +153,7 @@ export default function MysqlClient({ session, active = true, onClose: _onClose,
         })
     }, [tabs, t])
 
+    const selected = tabs.find(item => item.key === activeTabKey)
     return (
         <div className={my.client}>
             <MysqlSidebarTree
@@ -208,8 +216,11 @@ export default function MysqlClient({ session, active = true, onClose: _onClose,
                             >
                                 {tabItem.type === 'data' && tabItem.table && (
                                     <DbDataTab
+                                        scope={scope}
+                                        tabKey={tabItem.key}
                                         adapter={actions.getTableAdapter(tabItem.dbName, tabItem.table)}
                                         active={tabActive}
+                                        refreshToken={tabItem.refreshSeq}
                                         onClose={() => handleCloseTab(tabItem.key)}
                                     />
                                 )}
@@ -218,14 +229,11 @@ export default function MysqlClient({ session, active = true, onClose: _onClose,
                                 )}
                                 {tabItem.type === 'status' && (
                                     <StatusPanel
-                                        sessionId={serverId}
-                                        active={tabActive}
-                                        status={actions.status}
-                                        variables={actions.variables}
-                                        processList={actions.processList}
-                                        slowLog={actions.slowLog}
-                                        busy={actions.statusBusy}
-                                        onRefresh={actions.loadStatus}
+                                        serverId={serverId}
+                                        dbName={currentDb}
+                                        active={active}
+                                        visible={isVisible}
+                                        connected={actions.isReady && session.connected && (!session.reconnectState || session.reconnectState === 'connected')}
                                     />
                                 )}
                                 {tabItem.type === 'users' && (
@@ -253,14 +261,7 @@ export default function MysqlClient({ session, active = true, onClose: _onClose,
                     })}
                 </div>
 
-                <footer className={my.statusBar}>
-                    <span>
-                        MySQL · {session.host}:{session.port} | {t('db:mysql.statusBar.currentDb', { db: currentDb || t('db:mysql.statusBar.unselected') })}
-                    </span>
-                    <span>
-                        {t('db:mysql.statusBar.dbCount', { count: actions.databases.length })} | {t('db:mysql.statusBar.statusNormal')}
-                    </span>
-                </footer>
+                <DbContextBar engine="MySQL" session={session} path={[selected?.type === 'status' ? currentDb : selected?.dbName, selected?.table]} />
             </main>
 
             <CreateTableModal

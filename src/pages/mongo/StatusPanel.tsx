@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Inline, Segmented, Tag, toast } from '@/components/ui'
+import { Button, Inline, Segmented, Switch, Tag, toast } from '@/components/ui'
 import {
     Activity,
     AlertTriangle,
@@ -15,6 +15,8 @@ import {
 import { API } from '@/api'
 import { errorMessage, formatBytes } from '@/utils'
 import { MongoHealthInfo, MongoServerStatus, MongoSessionInfo } from '@/types'
+import { useDbMonitor, metric } from '@/components/db/hooks/useDbMonitor'
+import { DbNotice } from '@/components/db/Workspace'
 import MongoCurrentOpsSection, { ParsedCurrentOp } from './status/MongoCurrentOpsSection'
 import MongoSlowQueriesSection, { ParsedSlowQuery } from './status/MongoSlowQueriesSection'
 import MongoServerParamsSection from './status/MongoServerParamsSection'
@@ -23,6 +25,9 @@ import s from './StatusPanel.module.less'
 interface Props {
     session: MongoSessionInfo
     databases?: string[]
+    active?: boolean
+    visible?: boolean
+    connected?: boolean
 }
 
 function fmtMb(mb?: number): string {
@@ -31,16 +36,11 @@ function fmtMb(mb?: number): string {
     return `${mb} MB`
 }
 
-export default function StatusPanel({ session, databases = [] }: Props) {
+export default function StatusPanel({ session, databases = [], active = true, visible = true, connected = true }: Props) {
     const { t } = useTranslation(['db', 'common'])
     const id = session.id
     const [subTab, setSubTab] = useState<'overview' | 'currentOps' | 'slowQueries' | 'serverStatus'>('overview')
-    const [health, setHealth] = useState<MongoHealthInfo | null>(null)
-    const [status, setStatus] = useState<MongoServerStatus | null>(null)
-    const [client, setClient] = useState<Record<string, any>>({})
-    const [rawOps, setRawOps] = useState<string[]>([])
-    const [busy, setBusy] = useState(false)
-    const [error, setError] = useState('')
+    const [autoRefresh, setAutoRefresh] = useState(false)
     const [searchParam, setSearchParam] = useState('')
     const [killingOp, setKillingOp] = useState<string | number | null>(null)
 
@@ -54,36 +54,43 @@ export default function StatusPanel({ session, databases = [] }: Props) {
     const [editSlowMs, setEditSlowMs] = useState<number>(100)
     const [savingProfiler, setSavingProfiler] = useState(false)
 
-    const loadDataReqIdRef = useRef(0)
     const slowReqIdRef = useRef(0)
 
-    const loadData = useCallback(async () => {
-        const reqId = ++loadDataReqIdRef.current
-        setBusy(true)
-        setError('')
-        try {
-            const [h, st, cl, op] = await Promise.all([
+    const { status = null, details, busy, refresh: loadData, error } = useDbMonitor<
+        MongoServerStatus | null,
+        { health: MongoHealthInfo | null; client: Record<string, any>; rawOps: string[] }
+    >({
+        target: id,
+        active,
+        visible,
+        connected,
+        interval: autoRefresh ? 3 : 0,
+        core: () => API.mongoServerStatus(id),
+        counters: (st) => {
+            const q = Number(st?.opcounters?.query ?? 0)
+            const ins = Number(st?.opcounters?.insert ?? 0)
+            const upd = Number(st?.opcounters?.update ?? 0)
+            const del = Number(st?.opcounters?.delete ?? 0)
+            return {
+                connections: metric(st?.connections?.current),
+                count: st?.opcounters ? q + ins + upd + del : null,
+                uptime: metric(st?.uptime),
+                hit: null,
+            }
+        },
+        details: async () => {
+            const [h, cl, op] = await Promise.all([
                 API.mongoHealthCheck(id).catch(() => null),
-                API.mongoServerStatus(id).catch(() => null),
                 API.mongoClientStats(id).catch(() => ({} as Record<string, any>)),
                 API.mongoCurrentOps(id).catch(() => [] as string[]),
             ])
-            if (reqId !== loadDataReqIdRef.current) return
-            setHealth(h)
-            setStatus(st)
-            setClient(cl)
-            setRawOps(op)
-        } catch (e) {
-            if (reqId !== loadDataReqIdRef.current) return
-            setError(errorMessage(e))
-        } finally {
-            if (reqId === loadDataReqIdRef.current) setBusy(false)
-        }
-    }, [id])
+            return { health: h, client: cl || {}, rawOps: op || [] }
+        },
+    })
 
-    useEffect(() => {
-        void loadData()
-    }, [loadData])
+    const health = details?.health ?? null
+    const client = details?.client ?? {}
+    const rawOps = details?.rawOps ?? []
 
     const currentOpsList = useMemo((): ParsedCurrentOp[] => {
         return rawOps.map((str, idx) => {
@@ -277,8 +284,11 @@ export default function StatusPanel({ session, databases = [] }: Props) {
                     />
                 </Inline>
 
-                <Inline gap={8}>
-                    {error && <span style={{ color: '#ef4444', fontSize: 12 }}>{error}</span>}
+                <Inline gap={10}>
+                    <Inline gap={6}>
+                        <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{t('postgres.status.autoRefresh', '自动刷新')}</span>
+                        <Switch size="sm" checked={autoRefresh} onCheckedChange={setAutoRefresh} />
+                    </Inline>
                     <Button
                         size="sm"
                         variant="primary"
@@ -290,6 +300,7 @@ export default function StatusPanel({ session, databases = [] }: Props) {
                     </Button>
                 </Inline>
             </div>
+            {error && <DbNotice error={error} />}
 
             <div className={s.kpiRow}>
                 <div className={s.kpiCard}>

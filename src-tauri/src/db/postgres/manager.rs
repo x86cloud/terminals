@@ -264,6 +264,16 @@ impl PostgresManager {
     }
 
     pub async fn get_client(&self, server_id: &str, db_name: &str) -> Result<Arc<Client>, String> {
+        self.client_for(server_id, db_name, true).await
+    }
+
+    // Reuse open databases. A catalog lookup must not pin one connection per searched database.
+    pub(crate) async fn client_for(
+        &self,
+        server_id: &str,
+        db_name: &str,
+        retain: bool,
+    ) -> Result<Arc<Client>, String> {
         let entry = {
             let guard = self.entries.read().await;
             guard
@@ -287,7 +297,8 @@ impl PostgresManager {
         }
 
         let _lock = entry.connect_lock.lock().await;
-        if let Some(client) = entry.clients.read().await.get(&resolved_db).cloned() {
+        let existing = entry.clients.read().await.get(&resolved_db).cloned();
+        if let Some(client) = existing {
             if !client.is_closed() {
                 return Ok(client);
             }
@@ -321,10 +332,13 @@ impl PostgresManager {
             &host,
             port,
             &resolved_db,
-            entry.hook.clone(),
+            if retain { entry.hook.clone() } else { None },
         )
         .await?;
         let arc_client = Arc::new(client);
+        if !retain {
+            return Ok(arc_client);
+        }
         entry
             .clients
             .write()

@@ -1,3 +1,4 @@
+import { protectDrafts } from '@/components/db/DataTab/drafts'
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo, ReactNode } from 'react'
 import {
     SessionInfo,
@@ -173,6 +174,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                 return
             }
 
+            if (!await protectDrafts(kind + ':' + id)) return
             let title = 'xTerminal'
             let sessionObj: any = null
 
@@ -357,6 +359,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
         closingSessionsRef.current.add(sessionKey)
         try {
+            if (!await protectDrafts(sessionKey)) return
             await disconnectHelper(kind, id)
         } finally {
             closingSessionsRef.current.delete(sessionKey)

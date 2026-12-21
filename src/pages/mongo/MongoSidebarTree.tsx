@@ -19,6 +19,8 @@ import {
     Table as TableIcon,
     Trash2,
 } from 'lucide-react'
+import ObjectSearch from '@/components/db/ObjectSearch'
+import { API } from '@/api'
 import ClientIcon from '@/components/ClientIcon'
 import { MongoCollectionInfo, MongoSessionInfo } from '@/types'
 import { copyText } from '@/utils'
@@ -27,6 +29,7 @@ import m from './MongoClient.module.less'
 
 interface Props {
     session: MongoSessionInfo
+    currentDb: string
     databases: string[]
     collectionsMap: Record<string, MongoCollectionInfo[]>
     expandedKeys: string[]
@@ -49,6 +52,7 @@ type TreeCtxState =
 
 export default function MongoSidebarTree({
     session,
+    currentDb,
     databases,
     collectionsMap,
     expandedKeys,
@@ -252,6 +256,21 @@ export default function MongoSidebarTree({
                 </Inline>
             </div>
 
+            <ObjectSearch
+                engine="mongo"
+                serverId={session.id}
+                current={currentDb}
+                databases={databases}
+                loadRemote={async (dbName, keyword, offset) => {
+                    const list = collectionsMap[dbName] || (await API.mongoCollections(session.id, dbName)) || []
+                    const kw = keyword.toLowerCase()
+                    return list
+                        .filter((c) => c.name.toLowerCase().includes(kw))
+                        .slice(offset, offset + 101)
+                        .map((c) => ({ schema: '', name: c.name, view: false }))
+                }}
+                open={(hit) => onOpenCollection(hit.database, hit.name)}
+            >
             <div className={m.treeWrap}>
                 <Tree
                     treeData={treeData}
@@ -350,6 +369,7 @@ export default function MongoSidebarTree({
                     }}
                 />
             </div>
+            </ObjectSearch>
 
             {ctxMenu?.open &&
                 typeof document !== 'undefined' &&
