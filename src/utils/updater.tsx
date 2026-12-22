@@ -1,45 +1,67 @@
-import { useEffect } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { toast } from '@/components/ui'
 import i18n from '@/i18n'
 import { API } from '@/api'
+import type { UpdateCheckResult } from '@/types'
 
-/**
- * 静默检查新版本并在发现新版本时弹出消息提醒
- */
-export async function checkUpdateSilently(): Promise<void> {
+export const PROJECT_URL = 'https://github.com/x86cloud/terminals'
+const errors = ['timeout', 'network', 'rateLimit', 'service', 'unavailable', 'invalidResponse', 'noRelease'] as const
+type Failure = typeof errors[number]
+type UpdateState =
+    | { status: 'idle' | 'checking' }
+    | { status: 'failed', error: Failure }
+    | { status: 'done', result: UpdateCheckResult }
+
+// Shared by the startup timer and the About tab, including across tab remounts.
+let state: UpdateState = { status: 'idle' }
+const listeners = new Set<() => void>()
+function subscribe(listener: () => void) {
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+}
+
+function publish(next: UpdateState) {
+    state = next
+    listeners.forEach(listener => listener())
+}
+
+export function useUpdateState() {
+    return useSyncExternalStore(subscribe, () => state)
+}
+
+export async function checkUpdates(background = false) {
+    if (state.status === 'checking' || (background && state.status !== 'idle')) return
+    publish({ status: 'checking' })
+    let result: UpdateCheckResult
     try {
-        const res = await API.checkForUpdates()
-        if (res && res.hasUpdate && res.latestVersion) {
-            toast.info(
-                <span
-                    style={{ cursor: 'pointer', textDecoration: 'underline' }}
-                    onClick={() => {
-                        const url = res.releaseUrl || res.repoUrl || 'https://github.com/x86cloud/terminals/releases'
-                        void API.openBrowser(url)
-                    }}
-                >
-                    {i18n.t('settings:about.newVersionFound', '发现新版本 {{version}}，点击更新', {
-                        version: res.latestVersion,
-                    })}
-                </span>,
-                8000,
-            )
+        result = await API.checkForUpdates()
+        if (!result?.latestVersion || !result.currentVersion || typeof result.hasUpdate !== 'boolean') {
+            throw new Error('invalidResponse')
         }
-    } catch {
-        // 静默失败，不打扰用户正常启动使用
+    } catch (err) {
+        const code = err instanceof Error ? err.message : String(err)
+        publish({ status: 'failed', error: errors.find(key => key === code) ?? 'service' })
+        return
+    }
+    publish({ status: 'done', result })
+    if (background && result.hasUpdate && listeners.size === 0) {
+        toast.info(
+            <a href={result.releaseUrl} style={{ color: 'inherit', textDecoration: 'underline' }}
+                onClick={event => {
+                    event.preventDefault()
+                    void API.openBrowser(result.releaseUrl)
+                }}>
+                {i18n.t('settings:about.newVersionFound', { version: result.latestVersion })}
+            </a>,
+            8000,
+        )
     }
 }
 
-/**
- * 软件启动后静默检查新版本的 Hook
- * @param delayMs 延迟毫秒数，默认 2500ms，避免与冷启动首屏加载争抢资源
- */
-export function useStartupUpdateCheck(delayMs: number = 2500) {
+export function useStartupUpdateCheck(enabled: boolean, delayMs = 2500) {
     useEffect(() => {
-        const timer = setTimeout(() => {
-            void checkUpdateSilently()
-        }, delayMs)
-
+        if (!enabled) return
+        const timer = setTimeout(() => void checkUpdates(true), delayMs)
         return () => clearTimeout(timer)
-    }, [delayMs])
+    }, [enabled, delayMs])
 }

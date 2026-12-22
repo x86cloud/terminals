@@ -448,6 +448,7 @@ pub struct AppSettings {
     pub mcp_server_host: String,
     pub close_action: String,
     pub tab_window_close_action: String,
+    pub check_updates_on_startup: bool,
     pub language: String,
     pub accent_color: String,
 }
@@ -501,6 +502,7 @@ impl Default for AppSettings {
             mcp_server_host: "127.0.0.1".to_string(),
             close_action: "ask".to_string(),
             tab_window_close_action: "restore".to_string(),
+            check_updates_on_startup: true,
             accent_color: "blue".to_string(),
         }
     }
@@ -547,7 +549,7 @@ pub struct AppVersionInfo {
     pub version: String,
     pub git_commit: String,
     pub build_date: String,
-    pub go_version: String,
+    pub runtime: String,
     pub platform: String,
 }
 
@@ -560,8 +562,8 @@ pub struct UpdateCheckResult {
     pub release_url: String,
     pub repo_url: String,
     pub checked_at: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error_message: Option<String>,
+    pub published_at: Option<String>,
+    pub release_notes: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

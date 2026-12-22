@@ -206,8 +206,6 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
         void reloadGroups()
     }, [reloadServers, reloadGroups])
 
-    useStartupUpdateCheck()
-
     useEffect(() => {
         const offClosed = subscribe('session:closed', (sessionId: string) => {
             delete pathsRef.current[sessionId]
@@ -548,6 +546,7 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
 }
 
 export default function App() {
+    const [settingsLoaded, setSettingsLoaded] = useState(false)
     const [settings, setSettings] = useState<AppSettings>(() => {
         const cached = getCachedSettings()
         applyThemeMode(cached.themeMode, cached.accentColor)
@@ -555,6 +554,8 @@ export default function App() {
         void changeAppLanguage(cached.language)
         return cached
     })
+
+    useStartupUpdateCheck(!IS_DETACHED_WINDOW && settingsLoaded && settings.checkUpdatesOnStartup !== false)
 
     const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() =>
         typeof window !== 'undefined' &&
@@ -576,6 +577,7 @@ export default function App() {
             .catch(() => {
                 /* 后端尚未就绪时保持本地缓存设置 */
             })
+            .finally(() => { if (alive) setSettingsLoaded(true) })
         const offSettingsChanged = subscribe('settings:changed', (remote: AppSettings) => {
             if (!alive || !remote) return
             setCachedSettings(remote)

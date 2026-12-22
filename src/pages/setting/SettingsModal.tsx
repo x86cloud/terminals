@@ -182,7 +182,12 @@ export default function SettingsModal({ open, settings, onClose, onSave }: Props
                         />
                     )}
 
-                    {activeTab === 'about' && <AboutTab />}
+                    {activeTab === 'about' && (
+                        <AboutTab
+                            autoCheck={settings.checkUpdatesOnStartup !== false}
+                            onAutoCheckChange={checkUpdatesOnStartup => persistSettings({ checkUpdatesOnStartup })}
+                        />
+                    )}
                 </div>
             </div>
         </div>

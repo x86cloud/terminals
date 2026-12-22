@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     globalFontFamily: 'system',
     closeAction: 'ask',
     tabWindowCloseAction: 'restore',
+    checkUpdatesOnStartup: true,
     language: 'system',
     accentColor: 'blue',
 }

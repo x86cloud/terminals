@@ -45,6 +45,7 @@ export interface AppSettings {
     mcpServerHost?: string
     closeAction?: 'ask' | 'minimize' | 'quit'
     tabWindowCloseAction?: 'restore' | 'close'
+    checkUpdatesOnStartup?: boolean
     language?: 'system' | 'zh-CN' | 'en-US'
     accentColor?: string
 }
@@ -77,7 +78,7 @@ export interface AppVersionInfo {
     version: string
     gitCommit: string
     buildDate: string
-    goVersion: string
+    runtime: string
     platform: string
 }
 
@@ -88,5 +89,6 @@ export interface UpdateCheckResult {
     releaseUrl: string
     repoUrl: string
     checkedAt: string
-    errorMessage?: string
+    publishedAt: string | null
+    releaseNotes: string
 }

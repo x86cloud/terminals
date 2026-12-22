@@ -24,13 +24,7 @@ export interface ActiveConnectionInfo {
 export const systemApi = {
     // 版本信息与更新
     getAppVersion: (): Promise<AppVersionInfo> =>
-        invoke<AppVersionInfo>('get_app_version').catch(() => ({
-            version: 'v1.0.6',
-            gitCommit: 'dev',
-            buildDate: '',
-            goVersion: '',
-            platform: 'windows/amd64',
-        })),
+        invoke<AppVersionInfo>('get_app_version'),
     checkForUpdates: (): Promise<UpdateCheckResult> =>
         invoke<UpdateCheckResult>('check_for_updates'),
     openBrowser: async (targetUrl: string): Promise<void> => {

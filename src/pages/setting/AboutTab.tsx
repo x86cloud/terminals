@@ -1,206 +1,170 @@
-import { useState, useEffect } from 'react'
-import { Button, Tag, Inline, Alert, Tooltip, toast } from '@/components/ui'
-import { RotateCw, ArrowUpRight, Copy, GitBranch, Calendar, Laptop, Sparkles } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import {
+    ArrowUpRight, CalendarDays, CheckCircle2, ChevronDown, CircleAlert, CloudDownload,
+    Copy, Cpu, GitBranch, History, Laptop, MessageSquare, RefreshCw, Rocket, SquareArrowOutUpRight, Star,
+} from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { Button, Switch, toast } from '@/components/ui'
 import AppLogo from '@/components/AppLogo'
 import { API } from '@/api'
-import { AppVersionInfo, UpdateCheckResult } from '@/types'
-import ab from './AboutTab.module.less'
+import type { AppVersionInfo } from '@/types'
+import { checkUpdates, PROJECT_URL, useUpdateState } from '@/utils/updater'
+import s from './AboutTab.module.less'
 
-export default function AboutTab() {
-    const { t } = useTranslation(['settings', 'common'])
-    const [versionInfo, setVersionInfo] = useState<AppVersionInfo>({
-        version: 'v1.0.3',
-        gitCommit: 'dev',
-        buildDate: '',
-        goVersion: '',
-        platform: 'windows/amd64',
-    })
-    const [checking, setChecking] = useState(false)
-    const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null)
+interface Props {
+    autoCheck: boolean
+    onAutoCheckChange: (enabled: boolean) => void
+}
+
+function formatDate(value: string, locale: string, time = false) {
+    const date = new Date(value)
+    if (!Number.isFinite(date.getTime())) return ''
+    return new Intl.DateTimeFormat(locale, {
+        dateStyle: 'medium', ...(time && { timeStyle: 'short' }),
+    }).format(date)
+}
+
+export default function AboutTab({ autoCheck, onAutoCheckChange }: Props) {
+    const { t, i18n } = useTranslation('settings', { keyPrefix: 'about' })
+    const [info, setInfo] = useState<AppVersionInfo>()
+    const [versionError, setVersionError] = useState(false)
+    const update = useUpdateState()
+    const checking = update.status === 'checking'
+    const failed = update.status === 'failed'
+    const result = update.status === 'done' ? update.result : null
+    const available = result?.hasUpdate
+    const version = info?.version || result?.currentVersion
+    const locale = i18n.resolvedLanguage || i18n.language
 
     useEffect(() => {
-        let mounted = true
+        let active = true
         API.getAppVersion()
-            .then((info) => {
-                if (mounted && info) {
-                    setVersionInfo(info)
-                }
-            })
-            .catch(() => { })
-        return () => {
-            mounted = false
-        }
+            .then(value => { if (active) setInfo(value) })
+            .catch(() => { if (active) setVersionError(true) })
+        return () => { active = false }
     }, [])
 
-    const handleCheckUpdates = async () => {
-        setChecking(true)
-        setUpdateResult(null)
+    async function copy(text: string, message: string) {
         try {
-            const res = await API.checkForUpdates()
-            setUpdateResult(res)
-            if (res.hasUpdate) {
-                toast.info(t('settings:about.foundNewVersion', { version: res.latestVersion }))
-            }
-        } catch (e: any) {
-            setUpdateResult({
-                currentVersion: versionInfo.version,
-                latestVersion: versionInfo.version,
-                hasUpdate: false,
-                releaseUrl: 'https://github.com/x86cloud/terminals/releases',
-                repoUrl: 'https://github.com/x86cloud/terminals',
-                checkedAt: new Date().toLocaleString(),
-                errorMessage: e?.message || t('settings:about.checkFailedDesc'),
-            })
-        } finally {
-            setChecking(false)
-        }
-    }
-
-    const openUrl = (url: string) => {
-        API.openBrowser(url)
-    }
-
-    const copyUrl = async (url: string) => {
-        try {
-            await navigator.clipboard.writeText(url)
-            toast.success(t('settings:about.copiedLink'))
+            await navigator.clipboard.writeText(text)
+            toast.success(message)
         } catch {
-            toast.error(t('settings:about.copyFailed'))
+            toast.error(t('copyFailed'))
         }
     }
+
+    const rows = [
+        { icon: Laptop, label: t('platform'), value: info?.platform },
+        { icon: Cpu, label: t('runtime'), value: info?.runtime },
+        { icon: CalendarDays, label: t('buildDate'), value: info?.buildDate },
+        { icon: GitBranch, label: t('commit'), value: info?.gitCommit },
+    ]
+    const links = [
+        { icon: Star, label: t('project'), url: PROJECT_URL },
+        { icon: History, label: t('releases'), url: PROJECT_URL + '/releases' },
+        { icon: MessageSquare, label: t('feedback'), url: PROJECT_URL + '/issues' },
+    ]
+    const StatusIcon = failed ? CircleAlert : available ? Rocket : result ? CheckCircle2 : CloudDownload
+    const title = checking ? t('checkingUpdate') : failed ? t('checkFailed')
+        : available ? t('foundNewVersion', { version: result.latestVersion })
+        : result ? t('alreadyLatest') : t('updates')
 
     return (
-        <div className={ab.aboutBox}>
-            <AppLogo size={64} />
-            <div className={ab.appName}>xTerminal</div>
+        <div className={s.root}>
+            <header className={s.header}>
+                <AppLogo size={58} />
+                <div>
+                    <div className={s.identity}>
+                        <h2>xTerminal</h2>
+                        {version && <span className={s.version}>{version}</span>}
+                    </div>
+                    <p>{t('description')}</p>
+                </div>
+            </header>
 
-            <div className={ab.verBadgeRow}>
-                <span className={ab.appVer}>{versionInfo.version}</span>
-                {versionInfo.gitCommit && versionInfo.gitCommit !== 'dev' && (
-                    <Tooltip content="Git Commit SHA">
-                        <Tag icon={<GitBranch size={11} />} tone="default">
-                            {versionInfo.gitCommit}
-                        </Tag>
-                    </Tooltip>
-                )}
-                {versionInfo.buildDate && (
-                    <Tooltip content={t('settings:about.buildDate')}>
-                        <Tag icon={<Calendar size={11} />} tone="default">
-                            {versionInfo.buildDate}
-                        </Tag>
-                    </Tooltip>
-                )}
-                {versionInfo.platform && (
-                    <Tooltip content={t('settings:about.platform')}>
-                        <Tag icon={<Laptop size={11} />} tone="default">
-                            {versionInfo.platform}
-                        </Tag>
-                    </Tooltip>
-                )}
-            </div>
-
-            <div className={ab.appDesc}>
-                {t('settings:about.fullDescription')}
-            </div>
-
-            {/* Check Updates Action Area */}
-            <div className={ab.actionArea}>
-                <Button
-                    variant="primary"
-                    icon={<RotateCw size={13} className={checking ? 'spin' : ''} />}
-                    loading={checking}
-                    onClick={handleCheckUpdates}
-                >
-                    {checking ? t('settings:about.checkingUpdate') : t('settings:about.checkUpdate')}
-                </Button>
-
-                {/* Update Check Results */}
-                {updateResult && !checking && (
-                    <>
-                        {updateResult.errorMessage ? (
-                            <Alert
-                                variant="warning"
-                                title={t('settings:about.checkFailed')}
-                                description={
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
-                                        <span>{updateResult.errorMessage}</span>
-                                        <Inline gap={8}>
-                                            <Button size="sm" onClick={handleCheckUpdates}>
-                                                {t('settings:about.retry')}
-                                            </Button>
-                                            <Button size="sm" variant="link" onClick={() => openUrl(updateResult.repoUrl)}>
-                                                {t('settings:about.visitRepo')}
-                                            </Button>
-                                        </Inline>
-                                    </div>
-                                }
-                                style={{ width: '100%', textAlign: 'left' }}
-                            />
-                        ) : updateResult.hasUpdate ? (
-                            <div className={`${ab.updateCard} ${ab.updateCardNew}`}>
-                                <div className={ab.updateCardHead}>
-                                    <div className={ab.updateTitle}>
-                                        <Sparkles size={16} style={{ color: 'var(--accent)' }} />
-                                        {t('settings:about.foundNewVersion', { version: updateResult.latestVersion })}
-                                    </div>
-                                    <Tag tone="primary">{t('settings:about.availableUpdate')}</Tag>
-                                </div>
-                                <div className={ab.updateDesc}>
-                                    {t('settings:about.newVersionDesc', { current: versionInfo.version })}
-                                </div>
-                                <div className={ab.updateBtns}>
-                                    <Button
-                                        size="sm"
-                                        variant="primary"
-                                        icon={<ArrowUpRight size={13} />}
-                                        onClick={() => openUrl(updateResult.releaseUrl)}
-                                    >
-                                        {t('settings:about.viewDownload')}
-                                    </Button>
-                                    <Button
-                                        size="sm"
-                                        icon={<Copy size={13} />}
-                                        onClick={() => copyUrl(updateResult.releaseUrl)}
-                                    >
-                                        {t('settings:about.copyLink')}
-                                    </Button>
-                                </div>
-                            </div>
-                        ) : (
-                            <Alert
-                                variant="success"
-                                title={`${t('settings:about.alreadyLatest')} (${versionInfo.version})`}
-                                description={
-                                    <span style={{ fontSize: 11.5, color: 'var(--text-dim)' }}>
-                                        {t('settings:about.checkTime', { time: updateResult.checkedAt })}
-                                    </span>
-                                }
-                                style={{ width: '100%', textAlign: 'left' }}
-                            />
+            <section className={s.card} aria-label={t('updates')}>
+                <div className={s.statusRow}>
+                    <div className={s.summary} role="status" aria-live="polite">
+                        <span className={s.indicator} data-tone={failed ? 'error' : result && !available ? 'ok' : 'accent'}>
+                            <StatusIcon size={19} />
+                        </span>
+                        <div>
+                            <h3>{title}</h3>
+                            {failed ? <p>{t('errors.' + update.error)}</p> : result ? (
+                                <p>{t('checkTime', { time: formatDate(result.checkedAt, locale, true) })}</p>
+                            ) : <p>{t('source')}</p>}
+                        </div>
+                    </div>
+                    <div className={s.actions}>
+                        {available && (
+                            <Button variant="primary" icon={<ArrowUpRight size={15} />} onClick={() => void API.openBrowser(result.releaseUrl)}>
+                                {t('viewDownload')}
+                            </Button>
                         )}
-                    </>
-                )}
-            </div>
+                        <Button loading={checking} variant={result ? 'secondary' : 'primary'}
+                            onClick={() => void checkUpdates()} icon={<RefreshCw size={14} />}>
+                            {failed ? t('retry') : result ? t('recheck') : t('checkUpdate')}
+                        </Button>
+                    </div>
+                </div>
 
-            {/* System / Repo Footer Info */}
-            <div className={ab.sysInfoBox}>
-                <div>
-                    {t('settings:about.runtimeEngine', { go: versionInfo.goVersion || 'Go 1.27' })}
+                {result && available && (
+                    <div className={s.release}>
+                        <div className={s.releaseMeta}>
+                            <span>{result.currentVersion} → {result.latestVersion}</span>
+                            {result.publishedAt && <span>{t('published', { date: formatDate(result.publishedAt, locale) })}</span>}
+                            <Button variant="link" size="sm" icon={<Copy size={13} />}
+                                onClick={() => void copy(result.releaseUrl, t('copiedLink'))}>{t('copyLink')}</Button>
+                        </div>
+                        {result.releaseNotes ? (
+                            <details open>
+                                <summary><ChevronDown size={14} />{t('notes')}</summary>
+                                <div className={s.notes} tabIndex={0}>{result.releaseNotes}</div>
+                            </details>
+                        ) : <p>{t('notesOnGitHub')}</p>}
+                    </div>
+                )}
+
+                <div className={s.preference}>
+                    <div>
+                        <h3>{t('autoCheck')}</h3>
+                        <p>{t('autoHint')}</p>
+                    </div>
+                    <Switch ariaLabel={t('autoCheck')} checked={autoCheck} onCheckedChange={onAutoCheckChange} />
                 </div>
-                <div>
-                    {t('settings:about.openSourceRepo')}{' '}
-                    <a
-                        href="https://github.com/x86cloud/terminals"
-                        onClick={(e) => {
-                            e.preventDefault()
-                            openUrl('https://github.com/x86cloud/terminals')
-                        }}
-                    >
-                        https://github.com/x86cloud/terminals
+            </section>
+
+            <section>
+                <div className={s.heading}>
+                    <h3>{t('systemInfo')}</h3>
+                    <Button size="sm" variant="ghost" icon={<Copy size={13} />} disabled={!info}
+                        onClick={() => void copy(['xTerminal ' + version, ...rows.filter(row => row.value)
+                            .map(row => row.label + '  ' + row.value)].join('\n'), t('copiedInfo'))}>
+                        {t('copyInfo')}
+                    </Button>
+                </div>
+                {versionError ? <p role="alert">{t('versionError')}</p> : (
+                    <dl className={s.grid}>
+                        {rows.map(({ icon: Icon, label, value }) => (
+                            <div key={label}>
+                                <dt><Icon size={14} />{label}</dt>
+                                <dd>{value || '—'}</dd>
+                            </div>
+                        ))}
+                    </dl>
+                )}
+            </section>
+
+            <nav className={s.links} aria-label={t('resources')}>
+                {links.map(({ icon: Icon, label, url }) => (
+                    <a key={url} href={url} onClick={event => {
+                        event.preventDefault()
+                        void API.openBrowser(url)
+                    }}>
+                        <Icon size={15} />{label}<SquareArrowOutUpRight size={12} />
                     </a>
-                </div>
-            </div>
+                ))}
+            </nav>
         </div>
     )
 }
