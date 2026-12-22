@@ -261,7 +261,7 @@ impl AgentTool for SshExecTool {
                     }),
                 );
 
-                ToolResult::success(json!({
+                ToolResult::process_result(json!({
                     "exitCode": exit_code,
                     "stdout": stdout,
                     "stderr": stderr,

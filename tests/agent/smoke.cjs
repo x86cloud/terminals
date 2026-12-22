@@ -103,6 +103,38 @@ async function testChat(p) {
     await p.getByText('已取消',{exact:true}).first().waitFor()
     console.log('Manual expansion, nested approvals, questions and cancellation passed')
 
+    await go(960,600)
+    await chat()
+    for (const [status, label] of [['partial','部分完成'], ['failed','失败'], ['success','已完成']]) {
+        const task = '复核服务 ' + status
+        const call = {stepId:status, tool:'dispatch_task'}
+        await send('tool_start',{...call, args:{agent_id:'ssh:staging',task}})
+        const child = {parentRunId:'run',runId:'sub-' + status}
+        await send('subagent_link',{stepId:status,subRunId:child.runId,name:'staging'})
+        if (status === 'success') {
+            const probe = {stepId:'probe',tool:'ssh_health'}
+            await send('tool_start',{...probe,args:{}},child)
+            await send('tool_end',{...probe,status:'completed',result:JSON.stringify({metrics:{load1:0.25}})},child)
+        }
+        const raw = JSON.stringify({status:'success', summary:'模型原始报告'})
+        await send('content_chunk',{chunk:raw},child)
+        await send('run_end',{status:'completed',content:raw},child)
+        await send('tool_end',{...call, status:'completed', result:JSON.stringify({
+            status, summary:'检查结果 '+status, keyOutput:'探测记录 '+status, conclusion:'建议 '+status,
+        })})
+        const card = p.getByRole('button', {name:new RegExp(task)})
+        await card.getByText(label, {exact:true}).waitFor()
+        await card.click()
+        if (status === 'success') {
+            await p.getByText('主机资源巡检',{exact:true}).click()
+            await p.getByText(/"load1": 0.25/).waitFor()
+        }
+        await p.getByText('探测记录 '+status, {exact:true}).waitFor()
+        await p.getByText('建议 '+status, {exact:true}).waitFor()
+        assert.equal(await p.getByText(/模型原始报告/).count(), 0)
+    }
+    console.log('Sub-agent partial, failed and verified reports passed')
+
     await go(960,600,'lang=en-US&theme=dark')
     await chat()
     await send('exec_output',{stepId:'test',stderr:'Fixture error',exitCode:1,durationMs:250})

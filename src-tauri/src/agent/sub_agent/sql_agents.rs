@@ -1,6 +1,7 @@
-use super::{format_subagent_prompt, SubAgent, SubAgentBase, SubAgentMemory};
+use super::{format_subagent_prompt, SubAgent, SubAgentBase};
 use crate::agent::model::ModelProfile;
 use crate::agent::tool::ToolRegistry;
+use crate::agent::tools_health::HealthTool;
 use crate::agent::tools_mysql::{MysqlSchemaTool, MysqlSqlTool};
 use crate::agent::tools_postgres::{PostgresSchemaTool, PostgresSqlTool};
 use crate::agent::types::{RunCancel, SubAgentInfo};
@@ -63,6 +64,7 @@ impl SubAgent for MysqlSubAgent {
 
     fn tools(&self) -> Arc<ToolRegistry> {
         let reg = ToolRegistry::new();
+        reg.register(Arc::new(HealthTool::Mysql(self.server_id.clone(), self.mysql.clone())));
         let host_label = format!(
             "{} ({}@{}:{})",
             self.info.name, self.info.user, self.info.host, self.info.port
@@ -84,28 +86,20 @@ impl SubAgent for MysqlSubAgent {
         Arc::new(reg)
     }
 
-    fn system_prompt(&self, memory: &SubAgentMemory) -> String {
+    fn system_prompt(&self) -> String {
         let target_line = format!(
             "目标数据库实例：{}（{}@{}:{}）",
             self.info.name, self.info.user, self.info.host, self.info.port
         );
-        let rules = "【可用工具与工作规范】\n\
-            1. 你只负责在当前绑定的 MySQL 实例上通过 `mysql_schema` 与 `mysql_sql` 工具完成主 Agent 派发的任务，严禁臆测或编造未执行 SQL 的查询结果。\n\
-            2. 探查库表结构、字段类型、索引或建表 DDL 时，优先使用 `mysql_schema`（只读免审批，可传 `database` / `table`）。\n\
-            3. 执行自定义 SQL 查询（SELECT/SHOW/EXPLAIN）或变更（INSERT/UPDATE/DELETE/CREATE/ALTER/DROP）时使用 `mysql_sql`：\n\
-               - 编写 SELECT 查询大表时应主动加上合理的 `LIMIT` 或聚合条件；\n\
-               - 调用 `mysql_sql` 时必须准确评估 `risk_self`（`read`=只读查询，`modify`=常规写入/表结构修改，`danger`=DROP/TRUNCATE/无WHERE更新删除/权限或全局变量修改）并写明清晰的 `reason`；\n\
-               - 若审批被主 Agent 或用户拒绝，请根据反馈调整方案或如实汇报，不得强行重试相同的高危操作。\n\
-            4. 完成任务后，你的最终回复必须严格输出为一个合法 JSON 对象（不要额外附加无关说明），格式如下：\n\
-            {\n  \"status\": \"success | partial | failed\",\n  \"summary\": \"一句话总结执行过程与结果\",\n  \"commands\": [\"执行过的关键 SQL 1\", \"...\"],\n  \"keyOutput\": \"最核心的查询结果、统计数据或错误摘要\",\n  \"conclusion\": \"面向主 Agent 的明确结论与建议\"\n}";
+        let rules = r#"mysql_health 提供实例级线程、慢查询和锁等待计数。
+mysql_schema 不带参数查库，传 database 查表，传 table 查结构、索引及 DDL。mysql_sql 每次明确 database，先核对版本和表结构，优先单条、限列、带条件和 LIMIT 的查询。
+• 慢查询：用普通 EXPLAIN 核对索引选择、扫描行数和排序，区分估算与实测。连接或锁问题：按版本和权限查看连接状态、长事务及等待关系，不直接终止会话。累计计数需取同口径差值。
+• 变更前用同一条件确认范围和样本，评估锁表、隐式提交和备份。不要假设多次调用共享事务。变更后核对 affectedRows 与实际数据或索引，避免重放超时写入。"#;
 
         format_subagent_prompt(
             "MySQL 数据库子 Agent",
             &self.agent_id(),
             &target_line,
-            "实例探测信息",
-            "（暂未探测 MySQL 实例信息）",
-            memory,
             rules,
         )
     }
@@ -137,26 +131,12 @@ impl SubAgent for MysqlSubAgent {
             comment = r.get("comment").and_then(|v| v.as_str()).unwrap_or("").to_string();
         }
 
-        let dbs = self.mysql.databases(&self.server_id).await.unwrap_or_default();
-        let user_dbs: Vec<String> = dbs
-            .iter()
-            .filter(|d| {
-                !matches!(
-                    d.to_ascii_lowercase().as_str(),
-                    "information_schema" | "performance_schema" | "mysql" | "sys"
-                )
-            })
-            .cloned()
-            .collect();
-
         Ok(format!(
-            "mysql_version={}\nversion_comment={}\ncurrent_database={}\ncharacter_set_server={}\nall_databases={}\nuser_databases={}",
+            "mysql_version={}\nversion_comment={}\ncurrent_database={}\ncharacter_set_server={}",
             version,
             comment,
             if current_db.is_empty() { "(none)" } else { &current_db },
             charset,
-            dbs.join(", "),
-            if user_dbs.is_empty() { "(none)".to_string() } else { user_dbs.join(", ") }
         ))
     }
 
@@ -229,6 +209,7 @@ impl SubAgent for PostgresSubAgent {
 
     fn tools(&self) -> Arc<ToolRegistry> {
         let reg = ToolRegistry::new();
+        reg.register(Arc::new(HealthTool::Postgres(self.server_id.clone(), self.postgres.clone())));
         reg.register(Arc::new(PostgresSchemaTool {
             server_id: self.server_id.clone(),
             postgres: self.postgres.clone(),
@@ -244,25 +225,20 @@ impl SubAgent for PostgresSubAgent {
         Arc::new(reg)
     }
 
-    fn system_prompt(&self, memory: &SubAgentMemory) -> String {
+    fn system_prompt(&self) -> String {
         let target_line = format!(
             "目标实例：{}（{}@{}:{}）",
             self.info.name, self.info.user, self.info.host, self.info.port
         );
-        let rules = "【可用工具与工作规范】\n\
-            1. 你只负责在当前绑定的 PostgreSQL 实例上通过 `postgres_schema` 与 `postgres_sql` 完成主 Agent 派发的任务，严禁臆测未实际执行的查询结果。\n\
-            2. 探查表结构、索引、约束、DDL 与数据库列表时，优先使用 `postgres_schema`（只读免审批）。\n\
-            3. 执行 SQL 时注意 PostgreSQL 存在 Schema 命名空间（默认 `public`），可在 `postgres_sql` 中指定 `schema` 或在 SQL 中使用 `schema.table` 限定；查询语句应尽量加 `LIMIT`。\n\
-            4. 完成任务后，你的最终回复必须严格输出为一个合法 JSON 对象：\n\
-            {\n  \"status\": \"success | partial | failed\",\n  \"summary\": \"一句话总结执行过程与结果\",\n  \"commands\": [\"执行过的 SQL 或动作 1\", \"...\"],\n  \"keyOutput\": \"最核心的查询结果表格或关键发现摘要\",\n  \"conclusion\": \"面向主 Agent 的明确结论与建议\"\n}";
+        let rules = r#"postgres_health 指定 database 快速查连接、锁等待、事务时长与累计统计。
+postgres_schema 的 action 为 databases、tables、describe，明确 database、schema 和 table。postgres_sql 使用限定 schema 的对象名，每次单条 SQL。按条件选列并 LIMIT，不依赖跨调用会话状态。
+• 性能异常：在许可范围内查 pg_stat_activity 的状态、事务年龄、等待类型及 pg_blocking_pids，区分阻塞、空闲事务和执行慢。用普通 EXPLAIN 核对扫描及估算，EXPLAIN ANALYZE 会实际执行语句。按需核对表统计与维护情况。
+• 变更前确认对象、同条件影响范围、锁与回退路径，执行后独立复查数据、结构或等待状态。不要根据单个慢会话直接终止连接或执行重型维护。"#;
 
         format_subagent_prompt(
             "PostgreSQL 数据库运维与查询子 Agent",
             &self.agent_id(),
             &target_line,
-            "实例探测信息",
-            "（暂未探测 PostgreSQL 实例信息）",
-            memory,
             rules,
         )
     }

@@ -88,7 +88,10 @@
     "awaiting_approval": "待审批",
     "completed": "已完成",
     "failed": "失败",
-    "cancelled": "已取消"
+    "cancelled": "已取消",
+    "partial": "部分完成",
+    "evidence": "关键观测",
+    "conclusion": "结论与下一步"
   },
   "composer": {
     "placeholderEnabled": "描述任务，输入 @ 提及 Agent，输入 / 查看命令",
@@ -173,7 +176,14 @@
       "wiki_index": "查看知识库索引",
       "web_search": "搜索网页",
       "web_fetch": "访问网页",
-      "list_agents": "查看可用 Agent"
+      "list_agents": "查看可用 Agent",
+      "ssh_health": "主机资源巡检",
+      "mysql_health": "MySQL 运行巡检",
+      "postgres_health": "PostgreSQL 运行巡检",
+      "redis_health": "Redis 运行巡检",
+      "mongo_health": "MongoDB 运行巡检",
+      "docker_health": "Docker 容器巡检",
+      "k8s_health": "Kubernetes Pod 巡检"
     },
     "sql": "执行 SQL"
   }

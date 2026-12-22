@@ -90,7 +90,7 @@ pub struct StepNode {
     /// "thought" | "tool" | "exec" | "approval" | "ask_user" | "plan" | "subagent_run" | "content"
     pub kind: String,
     pub title: String,
-    /// "running" | "completed" | "failed" | "cancelled" | "waiting"
+    /// "running" | "completed" | "partial" | "failed" | "cancelled" | "waiting"
     pub status: String,
     #[serde(default)]
     pub data: Value,
@@ -142,6 +142,17 @@ impl StepCollector {
                 list.push(step);
             }
         }
+    }
+
+    /// Attach turn metadata to specialized exec steps, which are emitted inside the tool.
+    pub fn annotate_exec(&self, run_id: &str, step_id: &str, tool: &str, turn: usize) -> bool {
+        let Ok(mut runs) = self.runs.lock() else { return false };
+        let Some(step) = runs.get_mut(run_id).and_then(|steps| {
+            steps.iter_mut().rev().find(|s| s.id == step_id && s.kind == "exec")
+        }) else { return false };
+        step.data["tool"] = Value::from(tool);
+        step.data["turn"] = Value::from(turn);
+        true
     }
 
     pub fn take(&self, run_id: &str) -> Vec<StepNode> {

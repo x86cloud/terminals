@@ -1,5 +1,12 @@
 use serde_json::{Map, Value};
 
+pub const MAX_SQL_ROWS: usize = 200;
+
+pub fn sql_row_limit(args: &Value) -> usize {
+    args.get("max_rows").and_then(Value::as_u64)
+        .unwrap_or(MAX_SQL_ROWS as u64).clamp(1, MAX_SQL_ROWS as u64) as usize
+}
+
 const MAX_CELL_CHARS: usize = 120;
 
 pub fn val_to_cell_str(v: Option<&Value>) -> String {
@@ -99,4 +106,18 @@ pub fn format_mysql_table(
         out.push_str(&format!("\n({} rows in set)", shown_rows.len()));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn mysql_and_postgres_share_preview_bounds() {
+        assert_eq!(sql_row_limit(&json!({})), 200);
+        assert_eq!(sql_row_limit(&json!({"max_rows":0})), 1);
+        assert_eq!(sql_row_limit(&json!({"max_rows":16})), 16);
+        assert_eq!(sql_row_limit(&json!({"max_rows":99999})), 200);
+    }
 }

@@ -36,6 +36,21 @@ impl ToolResult {
         }
     }
 
+    /// Preserve diagnostics even when the command exited unsuccessfully.
+    pub fn process_result(data: Value) -> Self {
+        match data.get("exitCode").and_then(Value::as_i64) {
+            Some(0) => Self::success(data),
+            code => Self {
+                ok: false,
+                data,
+                error: Some(code.map_or_else(
+                    || "无法确认命令退出状态，请先核对实际状态".to_string(),
+                    |n| format!("命令退出码为 {n}，请核对输出与错误信息"),
+                )),
+            },
+        }
+    }
+
     pub fn err(msg: impl Into<String>) -> Self {
         Self {
             ok: false,
@@ -160,5 +175,19 @@ impl ToolRegistry {
             Some(tool) => tool.execute(ctx, arguments).await,
             None => ToolResult::err(format!("未找到工具: {}", name)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_results_keep_errors_and_never_default_to_success() {
+        let failed = ToolResult::process_result(json!({"exitCode":1,"stderr":"failure details"}));
+        assert!(!failed.ok);
+        assert!(failed.to_observation_string().contains("failure details"));
+        assert!(!ToolResult::process_result(json!({"exitCode":null})).ok);
+        assert!(ToolResult::process_result(json!({"exitCode":0})).ok);
     }
 }

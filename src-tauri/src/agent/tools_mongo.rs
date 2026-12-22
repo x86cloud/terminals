@@ -13,7 +13,7 @@ use crate::agent::tool::{AgentTool, ToolCtx, ToolResult};
 use crate::agent::tools_ssh::truncate_head_tail;
 use crate::agent::AgentRuntime;
 use crate::db::mongo::{
-    bson_to_json, collect_fields, doc_to_json, ensure_update_operators, normalize_bson_value,
+    bson_to_json, collect_fields, doc_to_json, ensure_update_operators,
     parse_json_array, parse_json_doc, MongoManager,
 };
 
@@ -25,6 +25,34 @@ fn doc_to_value(doc: &Document) -> Value {
 fn bson_to_value(b: &mongodb::bson::Bson) -> Value {
     let raw = bson_to_json(b);
     serde_json::from_str::<Value>(&raw).unwrap_or(Value::String(raw))
+}
+
+// A non-string filter used to silently fall back to {}, broadening writes and reads.
+fn validate_mongo_args(op: &str, args: &Value) -> Result<(), String> {
+    for field in ["filter", "projection", "sort", "update", "document", "pipeline"] {
+        if let Some(value) = args.get(field) {
+            let raw = value.as_str().filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| format!("{field} must be a non-empty JSON string"))?;
+            if field == "pipeline" || (field == "document" && op == "insert_many") {
+                parse_json_array(raw)?;
+            } else {
+                parse_json_doc(raw)?;
+            }
+        }
+    }
+    if matches!(op, "delete_one" | "delete_many" | "update_one" | "update_many") && args.get("filter").is_none() {
+        return Err("An explicit filter is required for updates and deletes. Check the matching documents first.".into());
+    }
+    let required = match op {
+        "update_one" | "update_many" => "update",
+        "insert_one" | "insert_many" | "create_index" => "document",
+        "aggregate" => "pipeline",
+        _ => return Ok(()),
+    };
+    if args.get(required).is_none() {
+        return Err(format!("{required} is required for {op}"));
+    }
+    Ok(())
 }
 
 /// Read-only MongoDB metadata & schema sampling explorer.
@@ -223,7 +251,7 @@ impl AgentTool for MongoQueryTool {
                 },
                 "filter": {
                     "type": "string",
-                    "description": "JSON filter document string (e.g. '{\"status\": \"active\"}')."
+                    "description": "JSON filter document string, mandatory for updates and deletes (e.g. '{\"status\": \"active\"}')."
                 },
                 "projection": {
                     "type": "string",
@@ -286,6 +314,9 @@ impl AgentTool for MongoQueryTool {
             return ToolResult::err("collection is required for this operation");
         }
 
+        if let Err(e) = validate_mongo_args(&op, &args) {
+            return ToolResult::err(e);
+        }
         let filter_str = args.get("filter").and_then(|v| v.as_str());
         let pipeline_str = args.get("pipeline").and_then(|v| v.as_str());
         let doc_str = args.get("document").and_then(|v| v.as_str());
@@ -293,7 +324,13 @@ impl AgentTool for MongoQueryTool {
         let reason = args.get("reason").and_then(|v| v.as_str()).unwrap_or("执行 MongoDB 操作").trim().to_string();
         let risk_self = args.get("risk_self").and_then(|v| v.as_str()).unwrap_or("read");
 
-        let preview = doc_str.or(update_str).or(pipeline_str);
+        let preview = match op.as_str() {
+            "aggregate" => pipeline_str,
+            "update_one" | "update_many" => update_str,
+            "insert_one" | "insert_many" | "create_index" => doc_str,
+            "drop_index" => args.get("index_name").and_then(Value::as_str),
+            _ => None,
+        };
         let plan_summary = self.plan_summary.read().map(|g| g.clone()).unwrap_or_default();
         if let Err(e) = authorize_mongo_op(
             &self.runtime,
@@ -333,7 +370,7 @@ impl AgentTool for MongoQueryTool {
                 "find" => {
                     let filter = parse_json_doc(filter_str.unwrap_or("{}"))?;
                     let limit = args.get("limit").and_then(|v| v.as_i64()).unwrap_or(20).clamp(1, 100);
-                    let mut find = coll.find(filter).limit(limit);
+                    let mut find = coll.find(filter).limit(limit + 1);
                     if let Some(proj_s) = args.get("projection").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
                         find = find.projection(parse_json_doc(proj_s)?);
                     }
@@ -345,12 +382,15 @@ impl AgentTool for MongoQueryTool {
                     while let Some(d) = cursor.try_next().await.map_err(|e| format!("cursor error: {}", e))? {
                         docs.push(doc_to_value(&d));
                     }
+                    let has_more = docs.len() > limit as usize;
+                    docs.truncate(limit as usize);
                     let json_text = serde_json::to_string_pretty(&docs).unwrap_or_default();
                     let (clipped, truncated) = truncate_head_tail(&json_text, 16_000);
                     Ok(json!({
                         "operation": "find",
                         "count": docs.len(),
-                        "truncated": truncated,
+                        "hasMore": has_more,
+                        "truncated": truncated || has_more,
                         "documents": if truncated { Value::String(clipped) } else { Value::Array(docs) },
                     }))
                 }
@@ -412,16 +452,19 @@ impl AgentTool for MongoQueryTool {
                     let mut docs = Vec::new();
                     while let Some(d) = cursor.try_next().await.map_err(|e| format!("cursor error: {}", e))? {
                         docs.push(doc_to_value(&d));
-                        if docs.len() >= 100 {
+                        if docs.len() > 100 {
                             break;
                         }
                     }
+                    let has_more = docs.len() > 100;
+                    docs.truncate(100);
                     let pretty = serde_json::to_string_pretty(&docs).unwrap_or_default();
                     let (clipped, truncated) = truncate_head_tail(&pretty, 16_000);
                     Ok(json!({
                         "operation": "aggregate",
                         "count": docs.len(),
-                        "truncated": truncated,
+                        "hasMore": has_more,
+                        "truncated": truncated || has_more,
                         "documents": if truncated { Value::String(clipped) } else { Value::Array(docs) },
                     }))
                 }
@@ -513,10 +556,33 @@ impl AgentTool for MongoQueryTool {
         };
 
         entry.track(started, res.is_err());
-        let _ = normalize_bson_value;
         match res {
-            Ok(v) => ToolResult::success(v),
+            Ok(mut v) => {
+                v["database"] = json!(db_name);
+                v["collection"] = json!(coll_name);
+                v["durationMs"] = json!(started.elapsed().as_millis() as u64);
+                ToolResult::success(v)
+            },
             Err(e) => ToolResult::err(e),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_filters_cannot_silently_become_unscoped() {
+        for op in ["delete_one", "delete_many", "update_one", "update_many"] {
+            for args in [json!({}), json!({"filter":null}), json!({"filter":{"id":1}}),
+                json!({"filter":" "}), json!({"filter":"[]"}), json!({"filter":"oops"})] {
+                assert!(validate_mongo_args(op, &args).is_err());
+            }
+            assert!(validate_mongo_args(op, &json!({"filter":"{\"id\":1}","update":"{\"state\":2}"})).is_ok());
+        }
+        assert!(validate_mongo_args("find", &json!({})).is_ok());
+        assert!(validate_mongo_args("find", &json!({"projection":{"token":0}})).is_err());
+        assert!(validate_mongo_args("insert_one", &json!({})).is_err());
     }
 }

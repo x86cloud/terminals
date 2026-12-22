@@ -1,4 +1,4 @@
-import { needsResponse } from './agentTypes'
+import { needsResponse, subRunStatus } from './agentTypes'
 import type { AgentEventEnvelope, ApprovalDecision } from '@/types'
 import type { ChatTurn, TimelineItem } from './agentTypes'
 
@@ -317,12 +317,7 @@ export function applyRunEventToItems(
                     it.kind === 'subagent_run' && it.id === stepId
                         ? {
                               ...it,
-                              status:
-                                  parsedReport?.status === 'cancelled'
-                                      ? 'cancelled'
-                                      : status === 'completed' && parsedReport?.status !== 'failed'
-                                        ? 'completed'
-                                        : status,
+                              status: subRunStatus(status, parsedReport),
                               durationMs,
                               report: parsedReport && parsedReport.summary !== undefined ? parsedReport : it.report,
                               error: status === 'failed' ? String(p.result || '') : it.error,
@@ -403,7 +398,15 @@ export function applyAgentEventToTurns(
         if (!stepId) return turns
         const nextItems = turn.items.map((it) => {
             if (it.kind !== 'subagent_run' || it.id !== stepId) return it
-            const nextChildren = applyRunEventToItems(it.children, ev, thoughtStartMap)
+            let nextChildren = applyRunEventToItems(it.children, ev, thoughtStartMap)
+            // The final child message is the raw model report. Only the validated
+            // dispatch result should be shown, just as when replaying saved steps.
+            if (ev.type === 'run_end' && typeof ev.payload?.content === 'string') {
+                const last = nextChildren[nextChildren.length - 1]
+                if (last?.kind === 'content' && last.text.trim() === ev.payload.content.trim()) {
+                    nextChildren = nextChildren.slice(0, -1)
+                }
+            }
             let nextStatus = it.status
             if (ev.type === 'approval_request') {
                 nextStatus = 'awaiting_approval'

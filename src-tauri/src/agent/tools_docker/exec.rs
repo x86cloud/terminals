@@ -174,7 +174,7 @@ impl AgentTool for DockerExecTool {
 
         let mut stdout_buf = String::new();
         let mut stderr_buf = String::new();
-        let mut cancelled = false;
+        let mut incomplete = false;
 
         if let StartExecResults::Attached { mut output, .. } = started {
             let timeout_fut = tokio::time::sleep(Duration::from_secs(30));
@@ -183,11 +183,11 @@ impl AgentTool for DockerExecTool {
             loop {
                 tokio::select! {
                     _ = ctx.cancel.cancelled() => {
-                        cancelled = true;
-                        break;
+                        return ToolResult::err("已停止等待容器命令，执行结果未知，请先复核状态");
                     }
                     _ = &mut timeout_fut => {
-                        stderr_buf.push_str("\n[Execution timed out after 30s]");
+                        incomplete = true;
+                        stderr_buf.push_str("\n[Execution timed out after 30s. Verify state before retrying.]");
                         break;
                     }
                     msg = output.next() => {
@@ -202,6 +202,7 @@ impl AgentTool for DockerExecTool {
                                 _ => {}
                             },
                             Some(Err(e)) => {
+                                incomplete = true;
                                 stderr_buf.push_str(&format!("\n[Stream error: {}]", e));
                                 break;
                             }
@@ -212,15 +213,20 @@ impl AgentTool for DockerExecTool {
             }
         }
 
-        if cancelled {
-            return ToolResult::err("命令执行已取消");
+        let exit_code = if incomplete {
+            None
+        } else {
+            tokio::select! {
+                _ = ctx.cancel.cancelled() => return ToolResult::err("命令执行已取消，结果未知"),
+                res = tokio::time::timeout(Duration::from_secs(5), cli.cli.inspect_exec(&exec.id)) =>
+                    res.ok().and_then(Result::ok)
+                        .filter(|info| info.running != Some(true))
+                        .and_then(|info| info.exit_code),
+            }
+        };
+        if exit_code.is_none() {
+            stderr_buf.push_str("\n[Exit status unknown. Verify the container before retrying.]");
         }
-
-        let inspect_res = cli.cli.inspect_exec(&exec.id).await;
-        let exit_code = inspect_res
-            .ok()
-            .and_then(|info| info.exit_code)
-            .unwrap_or(0);
 
         let duration_ms = exec_start.elapsed().as_millis() as u64;
 
@@ -237,13 +243,13 @@ impl AgentTool for DockerExecTool {
                 agent_id: ctx.agent_id.clone(),
                 kind: "exec".to_string(),
                 title: format!("docker exec {} {}", container, command),
-                status: if exit_code == 0 { "completed" } else { "failed" }.to_string(),
+                status: if exit_code == Some(0) { "completed" } else { "failed" }.to_string(),
                 data: json!({
                     "command": format!("docker exec {} {}", container, command),
                     "reason": reason,
                     "stdout": stdout_trunc,
                     "stderr": stderr_trunc,
-                    "exitCode": exit_code,
+                    "exitCode": exit_code.unwrap_or(-1),
                     "durationMs": duration_ms,
                     "truncated": is_truncated,
                 }),
@@ -252,18 +258,15 @@ impl AgentTool for DockerExecTool {
             },
         );
 
-        ToolResult::success(json!({
+        ToolResult::process_result(json!({
             "container": container,
             "command": command,
             "stdout": stdout_trunc,
             "stderr": stderr_trunc,
             "exitCode": exit_code,
             "durationMs": duration_ms,
-            "summary": if exit_code == 0 {
-                format!("Command in container '{}' succeeded in {:.2}s", container, (duration_ms as f64) / 1000.0)
-            } else {
-                format!("Command in container '{}' exited with code {}", container, exit_code)
-            }
+            "truncated": is_truncated,
+            "outcomeUnknown": exit_code.is_none(),
         }))
     }
 }

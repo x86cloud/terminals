@@ -104,7 +104,7 @@ pub struct ReActRunResult {
 }
 
 /// Executes a generalized ReAct (Reasoning + Acting) loop for either the Main Orchestrator
-/// or a Sub-Agent. Multiple tool calls returned in the same assistant turn run concurrently.
+/// or a Sub-Agent. Bound execution tools run in order to avoid racing changes on one target.
 pub async fn run_react_loop(
     cfg: &ReactRunConfig,
     profile: &ModelProfile,
@@ -249,6 +249,9 @@ pub async fn run_react_loop(
                 turn_out.tool_calls.clone(),
             ));
 
+            let serial = cfg.parent_run_id.is_some() && turn_out.tool_calls.iter().any(|tc| {
+                !matches!(tc.name.as_str(), "mysql_schema" | "postgres_schema" | "mongo_schema" | "docker_cli" | "k8s_cli")
+            });
             let futs = turn_out.tool_calls.into_iter().map(|tc| {
                 let cfg_ref = cfg;
                 let cancel_clone = cancel.clone();
@@ -305,13 +308,15 @@ pub async fn run_react_loop(
                     let elapsed_ms = action_start.elapsed().as_millis() as u64;
                     let status = if ctx.cancel.is_cancelled() {
                         "cancelled"
-                    } else if tool_res.ok {
+                    } else if tool_res.ok && tool_res.data.get("exitCode").and_then(Value::as_i64).unwrap_or(0) == 0 {
                         "completed"
                     } else {
                         "failed"
                     };
 
-                    if !records_own {
+                    let recorded = records_own && (cfg_ref.parent_run_id.is_none()
+                        || collector_clone.annotate_exec(&cfg_ref.run_id, &step_id, &tc.name, turn));
+                    if !recorded {
                         let parsed_args: Value =
                             serde_json::from_str(&tc.args).unwrap_or_else(|_| json!(tc.args));
                         collector_clone.push(
@@ -326,6 +331,7 @@ pub async fn run_react_loop(
                                 status: status.to_string(),
                                 data: json!({
                                     "tool": tc.name,
+                                    "turn": turn,
                                     "args": parsed_args,
                                     "result": tool_res.data.clone(),
                                     "error": tool_res.error.clone(),
@@ -359,16 +365,31 @@ pub async fn run_react_loop(
                 }
             });
 
-            let results = join_all(futs).await;
+            let results = if serial {
+                let mut results = Vec::new();
+                for fut in futs {
+                    if cancel.is_cancelled() {
+                        return Err("任务已取消".to_string());
+                    }
+                    results.push(fut.await);
+                }
+                results
+            } else {
+                join_all(futs).await
+            };
             for (tc_id, observation) in results {
                 context_msgs.push(ChatMessage::tool(observation, tc_id));
             }
         }
 
         if !completed_normally && !cancel.is_cancelled() {
+            let instruction = if cfg.parent_run_id.is_some() {
+                "停止调用工具，按系统指定 JSON 格式报告已有证据和未完成项。变更未复核时返回 partial。"
+            } else {
+                "请停止调用工具，直接基于目前收集到的结果向用户给出清晰总结与后续建议。"
+            };
             context_msgs.push(ChatMessage::user(format!(
-                "已达到最大工具调用轮次上限（{} 轮）。请停止调用工具，直接基于目前收集到的结果向用户给出清晰总结与后续建议。",
-                max_turns
+                "已达到最大工具调用轮次上限（{} 轮）。{}", max_turns, instruction
             )));
             let summary_turn = max_turns + 1;
             let coalescer = Mutex::new(ChunkCoalescer::new(cfg, summary_turn));
@@ -413,7 +434,7 @@ pub async fn run_react_loop(
     match loop_res {
         Ok(()) => {
             let steps = collector.take(&cfg.run_id);
-            if final_content.trim().is_empty() && !full_reasoning.is_empty() {
+            if cfg.parent_run_id.is_none() && final_content.trim().is_empty() && !full_reasoning.is_empty() {
                 final_content = "已完成任务推演与相关操作。".to_string();
             }
             emit_agent_event(

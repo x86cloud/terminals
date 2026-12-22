@@ -277,6 +277,8 @@ impl AgentRuntime {
             let mut os_info = lookup_os_info(probed_map, &agent_id, &id);
             if os_info.is_empty() {
                 os_info = format!("db{}", db);
+            } else {
+                os_info = format!("{} · db{}", os_info, db);
             }
             out.push(SubAgentInfo {
                 agent_id,

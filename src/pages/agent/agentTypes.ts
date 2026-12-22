@@ -102,7 +102,7 @@ export type TimelineItem =
           name: string
           host: string
           task: string
-          status: 'running' | 'awaiting_approval' | 'completed' | 'failed' | 'cancelled'
+          status: 'running' | 'awaiting_approval' | 'completed' | 'partial' | 'failed' | 'cancelled'
           durationMs: number
           startedAt?: number
           report?: SubAgentReport
@@ -120,6 +120,14 @@ export interface ChatTurn {
     error?: string
     createdAt: number
     finishedAt?: number
+}
+
+export function subRunStatus(status: string, report?: SubAgentReport): Extract<TimelineItem, { kind: 'subagent_run' }>['status'] {
+    if (status === 'cancelled' || report?.status === 'cancelled') return 'cancelled'
+    if (status === 'failed' || report?.status === 'failed') return 'failed'
+    if (status === 'partial' || report?.status === 'partial') return 'partial'
+    if (status === 'running' || status === 'awaiting_approval') return status
+    return report?.status === 'success' ? 'completed' : 'partial'
 }
 
 export function needsResponse(item: TimelineItem): boolean {
@@ -227,7 +235,7 @@ export function stepNodesToTimeline(nodes: StepNode[]): TimelineItem[] {
                     name: String(d.name || d.agentId || n.agentId || ''),
                     host: String(d.host || ''),
                     task: String(d.task || n.title || ''),
-                    status: (n.status as any) || 'completed',
+                    status: subRunStatus(n.status, d.report),
                     durationMs: n.durationMs || 0,
                     report: d.report,
                     error: d.error,

@@ -51,8 +51,9 @@ export default function ProcessAccordion({ items, streaming, active = true, star
     const id = useId()
     const [expanded, setExpanded] = useState<boolean>()
     const errors = items.filter(failed).length
+    const partial = items.some(item => item.kind === 'subagent_run' && item.status === 'partial')
     const single = items.length === 1 && items[0].kind !== 'content'
-    const open = single || (expanded ?? (!!streaming || errors > 0))
+    const open = single || (expanded ?? (!!streaming || errors > 0 || partial))
     const renderItem = (item: TimelineItem) =>
         <TimelineItemView key={item.id} item={item} active={active} {...callbacks} />
     if (!items.length) return null
@@ -69,6 +70,7 @@ export default function ProcessAccordion({ items, streaming, active = true, star
             <span className={streaming ? s.liveLabel : undefined}>{label}</span>
             {streaming && <Elapsed startedAt={startedAt} active={active} />}
             {calls > 0 && <span className={s.processMeta}>· {t('activity.calls', { count: calls })}</span>}
+            {partial && <span className={s.statusPill + ' ' + s.partial}>{t('subRun.partial')}</span>}
             {errors > 0 && <span className={s.failedCount}><AlertCircle size={13} />{t('activity.failures', { count: errors })}</span>}
             <ChevronRight size={14} className={s.chevron} />
         </button>}

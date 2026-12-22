@@ -88,7 +88,10 @@
     "awaiting_approval": "Awaiting Approval",
     "completed": "Done",
     "failed": "Failed",
-    "cancelled": "Cancelled"
+    "cancelled": "Cancelled",
+    "partial": "Partially complete",
+    "evidence": "Key observations",
+    "conclusion": "Conclusion and next steps"
   },
   "composer": {
     "placeholderEnabled": "Describe a task, @mention an agent, or type / for commands",
@@ -175,7 +178,14 @@
       "wiki_index": "View Wiki index",
       "web_search": "Search web",
       "web_fetch": "Fetch page",
-      "list_agents": "List agents"
+      "list_agents": "List agents",
+      "ssh_health": "Check host resources",
+      "mysql_health": "Check MySQL health",
+      "postgres_health": "Check PostgreSQL health",
+      "redis_health": "Check Redis health",
+      "mongo_health": "Check MongoDB health",
+      "docker_health": "Check Docker containers",
+      "k8s_health": "Check Kubernetes pods"
     },
     "sql": "Run SQL"
   }

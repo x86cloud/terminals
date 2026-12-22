@@ -1,6 +1,7 @@
-use super::{format_subagent_prompt, SubAgent, SubAgentBase, SubAgentMemory};
+use super::{format_subagent_prompt, SubAgent, SubAgentBase};
 use crate::agent::model::ModelProfile;
 use crate::agent::tool::ToolRegistry;
+use crate::agent::tools_health::HealthTool;
 use crate::agent::tools_ssh::SshExecTool;
 use crate::agent::types::{RunCancel, SubAgentInfo};
 use crate::agent::AgentRuntime;
@@ -61,6 +62,7 @@ impl SubAgent for SshSubAgent {
 
     fn tools(&self) -> Arc<ToolRegistry> {
         let reg = ToolRegistry::new();
+        reg.register(Arc::new(HealthTool::Ssh(self.session_id.clone(), self.ssh.clone())));
         reg.register(Arc::new(SshExecTool {
             session_id: self.session_id.clone(),
             host_label: format!("{} ({}@{})", self.info.name, self.info.user, self.info.host),
@@ -73,26 +75,21 @@ impl SubAgent for SshSubAgent {
         Arc::new(reg)
     }
 
-    fn system_prompt(&self, memory: &SubAgentMemory) -> String {
+    fn system_prompt(&self) -> String {
         let target_line = format!(
             "目标主机：{}（{}@{}:{}）",
             self.info.name, self.info.user, self.info.host, self.info.port
         );
-        let rules = "【工作规范】\n\
-            1. 你只负责在当前绑定的这台主机上通过 `ssh_exec` 工具完成主 Agent 派发的具体任务，不可臆测或编造未执行命令的输出。\n\
-            2. 不要重复检查本次对话历史任务记忆中已经确认过的静态信息。\n\
-            3. 调用 `ssh_exec` 时必须如实评估 `risk_self`（read/modify/danger）并写明 `reason`；若审批被拒绝，应根据拒绝原因调整方案或如实汇报。\n\
-            4. 使用非交互式命令（禁止启动 top/vim/less/tail -f 等阻塞交互程序）。\n\
-            5. 完成任务后，你的最终回复必须严格输出为一个合法 JSON 对象（不要额外附加无关说明），格式如下：\n\
-            {\n  \"status\": \"success | partial | failed\",\n  \"summary\": \"一句话总结执行过程与结果\",\n  \"commands\": [\"执行过的关键命令1\", \"...\"],\n  \"keyOutput\": \"最核心的观测输出或错误摘要\",\n  \"conclusion\": \"面向主 Agent 的明确结论与建议\"\n}";
+        let rules = r#"Unix 主机资源巡检优先用 ssh_health 查负载、内存和根分区容量及 inode。
+使用 ssh_exec 在绑定主机上执行短时、非交互命令。先据系统和可用工具选命令，单次调用不依赖上次的工作目录、变量或提权状态。
+• 服务异常：按同一时间窗核对服务状态、进程、监听端口和最近错误，区分进程退出、端口不匹配与依赖异常。仅在系统支持时使用 systemctl 和限时限行的 journalctl。
+• 资源告警：按症状检查负载与核数、可用内存与交换、文件系统空间与 inode，必要时取两次短样本定位进程。避免递归扫描根目录、跟随日志或交互程序。
+• 配置变更先核对路径、权限及原配置，保留可恢复副本并用对应服务检查语法。仅在授权范围内重载，随后复查状态、近期错误和服务响应。解释退出码与 stderr，不把无输出当作健康。"#;
 
         format_subagent_prompt(
             "SSH 执行子 Agent",
             &self.agent_id(),
             &target_line,
-            "主机探测信息",
-            "（暂未探测主机详细信息）",
-            memory,
             rules,
         )
     }

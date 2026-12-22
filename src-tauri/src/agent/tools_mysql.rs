@@ -1,18 +1,17 @@
 use crate::agent::approval::authorize_mysql_sql;
 use crate::agent::model::ModelProfile;
-use crate::agent::table_fmt::format_mysql_table;
+use crate::agent::table_fmt::{format_mysql_table, sql_row_limit, MAX_SQL_ROWS};
 use crate::agent::tool::{AgentTool, ToolCtx, ToolResult};
 use crate::agent::tools_ssh::truncate_head_tail;
 use crate::agent::types::{emit_agent_event, StepNode};
 use crate::agent::AgentRuntime;
 use crate::db::mysql::{is_read_query, quote_ident, MysqlManager};
 use async_trait::async_trait;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 const MAX_SQL_OUTPUT_BYTES: usize = 16 * 1024;
-const MAX_SQL_ROWS: usize = 200;
 const DEFAULT_SQL_TIMEOUT_SECS: u64 = 60;
 const MAX_SQL_TIMEOUT_SECS: u64 = 300;
 
@@ -294,6 +293,10 @@ impl AgentTool for MysqlSqlTool {
                     "enum": ["read", "modify", "danger"],
                     "description": "Self-assessed SQL risk: read (read-only query), modify (normal write/DDL), danger (high-risk destructive operation)"
                 },
+                "max_rows": {
+                    "type": "integer", "minimum": 1, "maximum": MAX_SQL_ROWS,
+                    "description": "Rows to display, default 200. Use SQL LIMIT to bound server work."
+                },
                 "timeout_sec": {
                     "type": "integer",
                     "description": "Optional timeout in seconds (default 60, max 300)"
@@ -430,7 +433,7 @@ impl AgentTool for MysqlSqlTool {
         let is_read = is_read_query(&sql);
 
         if is_read {
-            // Fetch up to MAX_SQL_ROWS + 1 to detect whether result set exceeded row cap
+            let max_rows = sql_row_limit(&args);
             let query_res = tokio::select! {
                 _ = ctx.cancel.cancelled() => {
                     Err("任务已取消".to_string())
@@ -440,7 +443,7 @@ impl AgentTool for MysqlSqlTool {
                     &database,
                     &sql,
                     Duration::from_secs(timeout_sec),
-                    MAX_SQL_ROWS + 1,
+                    max_rows + 1,
                 ) => res
             };
             let duration_ms = start.elapsed().as_millis() as u64;
@@ -448,14 +451,12 @@ impl AgentTool for MysqlSqlTool {
             match query_res {
                 Ok((cols, rows)) => {
                     let total_fetched = rows.len();
-                    let row_truncated = total_fetched > MAX_SQL_ROWS;
+                    let row_truncated = total_fetched > max_rows;
                     let table_text =
-                        format_mysql_table(&cols, &rows, total_fetched, MAX_SQL_ROWS);
+                        format_mysql_table(&cols, &rows, total_fetched, max_rows);
                     let (stdout, byte_truncated) =
                         truncate_head_tail(&table_text, MAX_SQL_OUTPUT_BYTES);
                     let truncated = row_truncated || byte_truncated;
-                    let shown_rows: Vec<Map<String, Value>> =
-                        rows.into_iter().take(MAX_SQL_ROWS).collect();
 
                     ctx.collector.push(
                         &ctx.run_id,
@@ -500,7 +501,9 @@ impl AgentTool for MysqlSqlTool {
                     );
 
                     ToolResult::success(json!({
-                        "rowCount": shown_rows.len(),
+                        "database": database,
+                        "rowCount": total_fetched.min(max_rows),
+                        "hasMore": row_truncated,
                         "columns": cols,
                         "table": stdout,
                         "durationMs": duration_ms,

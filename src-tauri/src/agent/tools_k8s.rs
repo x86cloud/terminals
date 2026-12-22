@@ -37,45 +37,67 @@ fn redact_secret_json(val: Value) -> Value {
     }
 }
 
-fn redact_secret_yaml(yaml_text: &str) -> String {
-    let docs: Vec<serde_yaml::Value> = serde_yaml::Deserializer::from_str(yaml_text)
-        .filter_map(|doc| serde_yaml::Value::deserialize(doc).ok())
-        .collect();
-    if docs.is_empty() {
-        return yaml_text.to_string();
+fn sanitize_resource(doc: &mut Value) {
+    if let Some(annotations) = doc.pointer_mut("/metadata/annotations").and_then(Value::as_object_mut) {
+        annotations.remove("kubectl.kubernetes.io/last-applied-configuration");
     }
-    let mut out = Vec::new();
-    for mut doc in docs {
-        if let serde_yaml::Value::Mapping(ref mut map) = doc {
-            let is_secret = map
-                .get(serde_yaml::Value::String("kind".to_string()))
-                .and_then(|v| v.as_str())
-                .map(|k| k.eq_ignore_ascii_case("Secret"))
-                .unwrap_or(false);
-            if is_secret {
-                for key in ["data", "stringData"] {
-                    if let Some(serde_yaml::Value::Mapping(data_map)) =
-                        map.get_mut(serde_yaml::Value::String(key.to_string()))
-                    {
-                        for (_, v) in data_map.iter_mut() {
-                            *v = serde_yaml::Value::String("[REDACTED]".to_string());
-                        }
-                    }
-                }
-            }
-        }
-        if let Ok(s) = serde_yaml::to_string(&doc) {
-            out.push(s);
-        }
-    }
-    if out.is_empty() {
-        yaml_text.to_string()
-    } else {
-        out.join("---\n")
+    if doc["kind"].as_str().is_some_and(|s| s.eq_ignore_ascii_case("Secret")) {
+        // Annotations and arbitrary extension fields can also contain copies of the secret.
+        let keys: Vec<_> = ["data", "stringData", "string_data"].iter()
+            .filter_map(|key| doc.get(*key)?.as_object())
+            .flat_map(|m| m.keys().cloned()).collect();
+        *doc = json!({
+            "apiVersion":doc["apiVersion"], "kind":"Secret", "type":doc["type"],
+            "metadata":{"namespace":doc["metadata"]["namespace"], "name":doc["metadata"]["name"]},
+            "keys":keys, "redacted":true,
+        });
+    } else if let Some(items) = doc.get_mut("items").and_then(Value::as_array_mut) {
+        for item in items { sanitize_resource(item); }
     }
 }
 
-use serde::Deserialize;
+fn redact_secret_yaml(text: &str) -> Result<String, String> {
+    use serde::Deserialize;
+    let mut out = Vec::new();
+    for document in serde_yaml::Deserializer::from_str(text) {
+        let mut doc = Value::deserialize(document)
+            .map_err(|_| "YAML 无法安全解析，已省略原文")?;
+        if doc.is_null() { continue; }
+        if !doc.is_object() { return Err("资源格式无效，已省略原文".into()); }
+        sanitize_resource(&mut doc);
+        out.push(serde_yaml::to_string(&doc).map_err(|_| "YAML 序列化失败")?);
+    }
+    Ok(out.join("---\n"))
+}
+
+// Keep pagination metadata available instead of truncating JSON in the observation layer.
+fn resource_page(action: &str, mut items: Vec<Value>, args: &Value) -> Value {
+    let name = args["name"].as_str().unwrap_or("").trim();
+    if !name.is_empty() {
+        items.retain(|it| it["name"].as_str() == Some(name));
+    }
+    let offset = args["offset"].as_u64().unwrap_or(0) as usize;
+    let limit = args["limit"].as_u64().unwrap_or(50).clamp(1, 100) as usize;
+    let total = items.len();
+    let mut page = Vec::new();
+    let mut remaining = 24_000;
+    for item in items.into_iter().skip(offset).take(limit) {
+        let bytes = item.to_string().len() + 1;
+        if bytes > remaining {
+            if page.is_empty() {
+                page.push(json!({"name":item["name"],"namespace":item["namespace"],"detailOmitted":true}));
+            }
+            break;
+        }
+        remaining -= bytes;
+        page.push(item);
+    }
+    let next = offset + page.len();
+    json!({
+        "action":action, "total":total, "offset":offset,
+        "nextOffset":(next < total).then_some(next), "items":page,
+    })
+}
 
 /// Read-only Kubernetes cluster & resource inspection tool.
 pub struct K8sCliTool {
@@ -90,7 +112,7 @@ impl AgentTool for K8sCliTool {
     }
 
     fn description(&self) -> &str {
-        "Read-only Kubernetes cluster and resource inspection tool (nodes, namespaces, pods, deployments, services, ingresses, configmaps, secrets metadata, pvcs, pod logs, resource YAML). Auto-allowed."
+        "Read-only Kubernetes cluster and resource inspection tool (nodes, namespaces, pods, deployments, services, ingresses, configmaps, secrets metadata, pvcs, pod logs, resource YAML). Follow nextOffset for list pages. Use yaml for omitted details. Auto-allowed."
     }
 
     fn parameters_schema(&self) -> Value {
@@ -108,7 +130,7 @@ impl AgentTool for K8sCliTool {
                 },
                 "name": {
                     "type": "string",
-                    "description": "Pod name (for logs) or resource name (for yaml)."
+                    "description": "Pod name for logs, resource name for yaml, or exact name filter for lists."
                 },
                 "kind": {
                     "type": "string",
@@ -118,6 +140,8 @@ impl AgentTool for K8sCliTool {
                     "type": "string",
                     "description": "Optional container name when fetching pod logs."
                 },
+                "limit": {"type":"integer", "minimum":1, "maximum":100, "description":"Page size for lists, default 50."},
+                "offset": {"type":"integer", "minimum":0, "description":"Start of the next list page."},
                 "tail": {
                     "type": "integer",
                     "description": "Number of tail log lines to fetch (default 200, max 1000)."
@@ -200,10 +224,9 @@ impl AgentTool for K8sCliTool {
                 }
                 match cli.get_resource_yaml(kind, &ns, name).await {
                     Ok(raw) => {
-                        let safe_yaml = if kind.eq_ignore_ascii_case("Secret") {
-                            redact_secret_yaml(&raw)
-                        } else {
-                            raw
+                        let safe_yaml = match redact_secret_yaml(&raw) {
+                            Ok(yaml) => yaml,
+                            Err(err) => return ToolResult::err(err),
                         };
                         let (clipped, truncated) = truncate_head_tail(&safe_yaml, 16_000);
                         Ok(json!({
@@ -221,6 +244,7 @@ impl AgentTool for K8sCliTool {
         };
 
         match val_res {
+            Ok(Value::Array(items)) => ToolResult::success(resource_page(action, items, &args)),
             Ok(v) => ToolResult::success(v),
             Err(e) => ToolResult::err(e),
         }
@@ -366,15 +390,7 @@ impl AgentTool for K8sExecTool {
                     "stderr": err_clip,
                     "truncated": out_trunc || err_trunc,
                 });
-                if exit_code != 0 {
-                    ToolResult {
-                        ok: false,
-                        data: val,
-                        error: Some(format!("Pod command exited with code {}", exit_code)),
-                    }
-                } else {
-                    ToolResult::success(val)
-                }
+                ToolResult::process_result(val)
             }
             Err(e) => ToolResult::err(e),
         }
@@ -461,7 +477,7 @@ impl AgentTool for K8sYamlTool {
                         "resourcesSummary": r.resources_summary,
                         "resources": r.resources,
                         "updatedAt": r.updated_at,
-                        "yamlPreview": truncate_head_tail(&redact_secret_yaml(&r.yaml_content), 1200).0,
+                        "yamlPreview": truncate_head_tail(&redact_secret_yaml(&r.yaml_content).unwrap_or_else(|e| e), 1200).0,
                     })
                 })
                 .collect();
@@ -728,5 +744,31 @@ impl AgentTool for K8sYamlTool {
             }
             other => ToolResult::err(format!("Unsupported action: {}", other)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secret_values_and_last_applied_yaml_never_reach_previews() {
+        let yaml = "kind: Secret\nmetadata:\n  name: demo\n  annotations:\n    kubectl.kubernetes.io/last-applied-configuration: hidden-copy\ndata:\n  password: hidden-data\nstringData:\n  token: hidden-token";
+        let safe = redact_secret_yaml(yaml).unwrap();
+        assert!(safe.contains("password") && safe.contains("token"));
+        assert!(!safe.contains("hidden"));
+        assert!(redact_secret_yaml("kind: Secret\ndata: [").is_err());
+    }
+
+    #[test]
+    fn paging_respects_filters_and_makes_progress_on_large_items() {
+        let rows = vec![json!({"name":"one","value":"x".repeat(40000)}),json!({"name":"two"})];
+        let page = resource_page("pods",rows.clone(),&json!({}));
+        assert_eq!(page["nextOffset"],1);
+        assert_eq!(page["items"][0]["detailOmitted"],true);
+        let rest = resource_page("pods",rows.clone(),&json!({"offset":1}));
+        assert_eq!(rest["items"][0]["name"],"two");
+        assert!(rest["nextOffset"].is_null());
+        assert_eq!(resource_page("pods",rows,&json!({"name":"two"}))["total"],1);
     }
 }

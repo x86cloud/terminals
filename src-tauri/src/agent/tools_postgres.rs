@@ -7,12 +7,13 @@ use tokio_postgres::SimpleQueryMessage;
 use crate::agent::approval::authorize_postgres_sql;
 use crate::agent::model::ModelProfile;
 use crate::agent::tool::{AgentTool, ToolCtx, ToolResult};
-use crate::agent::table_fmt::format_mysql_table;
+use crate::agent::table_fmt::{format_mysql_table, sql_row_limit, MAX_SQL_ROWS};
+use futures_util::TryStreamExt;
 use crate::agent::tools_ssh::truncate_head_tail;
 use crate::agent::AgentRuntime;
 use crate::db::postgres::{quote_pg_ident, row_str, PostgresManager};
 
-async fn resolve_default_pg_db(postgres: &PostgresManager, server_id: &str, db_arg: &str) -> String {
+pub(super) async fn resolve_default_pg_db(postgres: &PostgresManager, server_id: &str, db_arg: &str) -> String {
     let trimmed = db_arg.trim();
     if !trimmed.is_empty() {
         return trimmed.to_string();
@@ -219,6 +220,10 @@ impl AgentTool for PostgresSqlTool {
                     "enum": ["read", "modify", "danger"],
                     "description": "Self-assessed risk level."
                 },
+                "max_rows": {
+                    "type": "integer", "minimum": 1, "maximum": MAX_SQL_ROWS,
+                    "description": "Rows to display, default 200. Use SQL LIMIT to bound server work."
+                },
                 "timeout_sec": {
                     "type": "integer",
                     "description": "Timeout in seconds (default 30, range 5-120)."
@@ -287,70 +292,65 @@ impl AgentTool for PostgresSqlTool {
         };
 
         let started = Instant::now();
-        let query_res = tokio::select! {
-            _ = ctx.cancel.cancelled() => {
-                if reset_schema {
-                    let _ = client.batch_execute("ROLLBACK").await;
+        let max_rows = sql_row_limit(&args);
+        // Drain the response, retaining only the requested preview of the first result set.
+        let query = async {
+            let stream = client.simple_query_raw(&effective_sql).await?;
+            futures_util::pin_mut!(stream);
+            let mut columns: Vec<String> = Vec::new();
+            let mut rows: Vec<Map<String, Value>> = Vec::new();
+            let mut result_sets = 0;
+            let mut total = 0;
+            let mut affected = 0u64;
+            while let Some(message) = stream.try_next().await? {
+                match message {
+                    SimpleQueryMessage::RowDescription(cols) => {
+                        result_sets += 1;
+                        if result_sets == 1 {
+                            columns = cols.iter().map(|c| c.name().to_string()).collect();
+                        }
+                    }
+                    SimpleQueryMessage::Row(row) if result_sets == 1 => {
+                        total += 1;
+                        if rows.len() < max_rows {
+                            rows.push(columns.iter().enumerate()
+                                .map(|(i, name)| (name.clone(), json!(row.get(i)))).collect());
+                        }
+                    }
+                    SimpleQueryMessage::CommandComplete(n) => affected = affected.saturating_add(n),
+                    _ => {}
                 }
-                return ToolResult::err("SQL 执行已取消");
             }
-            res = tokio::time::timeout(Duration::from_secs(timeout_sec), client.simple_query(&effective_sql)) => res,
+            Ok::<_, tokio_postgres::Error>((columns, rows, total, affected, result_sets))
+        };
+        let result = tokio::select! {
+            _ = ctx.cancel.cancelled() => Err("SQL 执行已取消，操作结果未知".to_string()),
+            res = tokio::time::timeout(Duration::from_secs(timeout_sec), query) => match res {
+                Ok(inner) => inner.map_err(|e| format!("SQL error: {}", e)),
+                Err(_) => Err(format!("SQL timed out after {}s; verify state before retrying writes", timeout_sec)),
+            },
         };
         let elapsed_ms = started.elapsed().as_millis() as u64;
-
-        match query_res {
-            Ok(Ok(messages)) => {
-                let mut columns: Vec<String> = Vec::new();
-                let mut rows: Vec<Map<String, Value>> = Vec::new();
-                let mut total_fetched = 0usize;
-                let mut affected_total = 0u64;
-
-                for msg in messages {
-                    match msg {
-                        SimpleQueryMessage::Row(row) => {
-                            if columns.is_empty() {
-                                columns = row.columns().iter().map(|c| c.name().to_string()).collect();
-                            }
-                            total_fetched += 1;
-                            if rows.len() < 200 {
-                                let mut map = Map::new();
-                                for (idx, col_name) in columns.iter().enumerate() {
-                                    let val = match row.get(idx) {
-                                        Some(s) => Value::String(s.to_string()),
-                                        None => Value::Null,
-                                    };
-                                    map.insert(col_name.clone(), val);
-                                }
-                                rows.push(map);
-                            }
-                        }
-                        SimpleQueryMessage::CommandComplete(n) => {
-                            affected_total = affected_total.saturating_add(n);
-                        }
-                        _ => {}
-                    }
+        match result {
+            Err(e) => {
+                if reset_schema {
+                    let _ = tokio::time::timeout(Duration::from_secs(5), client.batch_execute("ROLLBACK")).await;
                 }
-
-                if columns.is_empty() {
-                    ToolResult::success(json!({
-                        "database": db_name,
-                        "affectedRows": affected_total,
-                        "elapsedMs": elapsed_ms,
-                    }))
-                } else {
-                    let table = format_mysql_table(&columns, &rows, total_fetched, 200);
-                    let (clipped, truncated) = truncate_head_tail(&table, 16_000);
-                    ToolResult::success(json!({
-                        "database": db_name,
-                        "rowCount": total_fetched,
-                        "elapsedMs": elapsed_ms,
-                        "truncated": truncated,
-                        "table": clipped,
-                    }))
-                }
+                ToolResult::err(e)
             }
-            Ok(Err(e)) => ToolResult::err(format!("SQL error: {}", e)),
-            Err(_) => ToolResult::err(format!("SQL timed out after {}s", timeout_sec)),
+            Ok((_, _, _, affected, 0)) => ToolResult::success(json!({
+                "database": db_name, "affectedRows": affected, "elapsedMs": elapsed_ms,
+            })),
+            Ok((columns, rows, total, _, sets)) => {
+                let table = format_mysql_table(&columns, &rows, total, max_rows);
+                let (clipped, truncated) = truncate_head_tail(&table, 16_000);
+                ToolResult::success(json!({
+                    "database": db_name, "columns": columns, "rowCount": total, "shownRows": rows.len(),
+                    "hasMore": total > rows.len(), "additionalResultSets": sets - 1,
+                    "elapsedMs": elapsed_ms, "truncated": truncated || total > rows.len() || sets > 1,
+                    "table": clipped,
+                }))
+            }
         }
     }
 }

@@ -13,6 +13,7 @@ pub mod tool;
 pub mod tools;
 pub mod tools_conn;
 pub mod tools_docker;
+mod tools_health;
 pub mod tools_k8s;
 pub mod tools_local;
 pub mod tools_main;

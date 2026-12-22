@@ -24,31 +24,29 @@ fn truncate_ellipsis(s: &str, max_chars: usize) -> String {
     }
 }
 
-fn redact_docker_env(env_val: Option<&Value>) -> Value {
-    let Some(arr) = env_val.and_then(|v| v.as_array()) else {
-        return env_val.cloned().unwrap_or(Value::Null);
-    };
-    let masked: Vec<Value> = arr
-        .iter()
-        .map(|item| {
-            if let Some(s) = item.as_str() {
-                if let Some((k, _v)) = s.split_once('=') {
-                    let ku = k.to_ascii_uppercase();
-                    if ku.contains("PASSWORD")
-                        || ku.contains("SECRET")
-                        || ku.contains("TOKEN")
-                        || ku.contains("KEY")
-                        || ku.contains("DSN")
-                        || ku.contains("URI")
-                    {
-                        return Value::String(format!("{}=******", k));
-                    }
-                }
-            }
-            item.clone()
-        })
-        .collect();
-    Value::Array(masked)
+fn docker_env_names(env: Option<&Value>) -> Vec<&str> {
+    env.and_then(Value::as_array).into_iter().flatten()
+        .filter_map(|v| v.as_str()?.split_once('=').map(|(name, _)| name))
+        .collect()
+}
+
+fn log_args<'a>(tokens: &[&'a str]) -> Result<(&'a str, i64, bool), String> {
+    let mut target = None;
+    let mut tail = 100;
+    let mut timestamps = false;
+    let mut args = tokens.iter().copied();
+    while let Some(arg) = args.next() {
+        let value = match arg {
+            "--tail" | "-n" => args.next().ok_or("Missing --tail value")?,
+            "-t" | "--timestamps" => { timestamps = true; continue; }
+            s if s.starts_with("--tail=") => &s[7..],
+            s if !s.starts_with('-') && target.is_none() => { target = Some(s); continue; }
+            _ => return Err(format!("Unsupported logs argument: {arg}")),
+        };
+        tail = value.parse::<i64>().ok().filter(|v| (1..=1000).contains(v))
+            .ok_or("Use --tail with 1 to 1000 lines")?;
+    }
+    Ok((target.ok_or("Missing container name or ID")?, tail, timestamps))
 }
 
 pub struct DockerCliTool {
@@ -65,7 +63,7 @@ impl AgentTool for DockerCliTool {
 
     fn description(&self) -> &'static str {
         "Query Docker containers, logs, images, volumes, networks, and system info on the bound Docker instance using standard CLI syntax: \
-        e.g. 'ps', 'ps -a', 'logs <container> [--tail 100]', 'inspect <container>', 'images', 'volume ls', 'network ls', 'info', 'version'. \
+        e.g. 'ps', 'ps -a', 'logs <container> [--tail 100] [--timestamps] (max 1000 lines)', 'inspect <container>', 'images', 'volume ls', 'network ls', 'info', 'version'. \
         Read-only, no approval required."
     }
 
@@ -148,42 +146,19 @@ impl AgentTool for DockerCliTool {
                 }
             }
             "logs" => {
-                let mut target_container = "";
-                let mut tail: Option<u64> = Some(100);
-                let mut timestamps = false;
-                let mut i = 1;
-                while i < tokens.len() {
-                    let tok = tokens[i];
-                    if tok == "--tail" || tok == "-n" {
-                        if i + 1 < tokens.len() {
-                            tail = tokens[i + 1].parse::<u64>().ok();
-                            i += 2;
-                            continue;
-                        }
-                    } else if tok.starts_with("--tail=") {
-                        tail = tok
-                            .strip_prefix("--tail=")
-                            .and_then(|v| v.parse::<u64>().ok());
-                    } else if tok == "-t" || tok == "--timestamps" {
-                        timestamps = true;
-                    } else if !tok.starts_with('-') && target_container.is_empty() {
-                        target_container = tok;
-                    }
-                    i += 1;
-                }
-
-                if target_container.is_empty() {
-                    return ToolResult::err("Missing container name or ID for 'docker logs'");
-                }
-
+                let (target_container, tail, timestamps) = match log_args(&tokens[1..]) {
+                    Ok(args) => args,
+                    Err(err) => return ToolResult::err(err),
+                };
                 match cli
-                    .get_container_logs(target_container, tail.unwrap_or(100) as i64, timestamps)
+                    .get_container_logs(target_container, tail, timestamps)
                     .await
                 {
                     Ok(log_text) => {
                         let (truncated, is_cut) = truncate_head_tail(&log_text, 8192);
                         ToolResult::success(json!({
                             "summary": format!("Fetched logs for container '{}'{}", target_container, if is_cut { " (truncated)" } else { "" }),
+                            "container": target_container, "tail": tail, "truncated": is_cut,
                             "output": truncated
                         }))
                     }
@@ -210,11 +185,17 @@ impl AgentTool for DockerCliTool {
                             let summary = json!({
                                 "Id": id_short,
                                 "Name": name,
-                                "State": state,
+                                "RestartCount": obj.get("RestartCount"),
+                                "State": {
+                                    "Status": state.get("Status"), "Running": state.get("Running"),
+                                    "ExitCode": state.get("ExitCode"), "OOMKilled": state.get("OOMKilled"),
+                                    "StartedAt": state.get("StartedAt"), "FinishedAt": state.get("FinishedAt"),
+                                    "Health": state.pointer("/Health/Status"),
+                                    "FailingStreak": state.pointer("/Health/FailingStreak"),
+                                },
                                 "Config": {
                                     "Image": config.get("Image"),
-                                    "Cmd": config.get("Cmd"),
-                                    "Env": redact_docker_env(config.get("Env")),
+                                    "EnvNames": docker_env_names(config.get("Env")),
                                     "WorkingDir": config.get("WorkingDir"),
                                 },
                                 "NetworkSettings": {
@@ -225,14 +206,10 @@ impl AgentTool for DockerCliTool {
                             });
                             ToolResult::success(json!({
                                 "summary": format!("Inspected container '{}'", target),
-                                "output": serde_json::to_string_pretty(&summary).unwrap_or(raw_json)
+                                "output": summary
                             }))
                         } else {
-                            let (truncated, _) = truncate_head_tail(&raw_json, 8192);
-                            ToolResult::success(json!({
-                                "summary": format!("Inspected container '{}'", target),
-                                "output": truncated
-                            }))
+                            ToolResult::err("Unexpected Docker inspect response, raw configuration withheld")
                         }
                     }
                     Err(e) => ToolResult::err(format!("docker inspect failed: {}", e)),
@@ -327,5 +304,20 @@ impl AgentTool for DockerCliTool {
                 other
             )),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn log_options_are_bounded_and_target_is_unambiguous() {
+        assert_eq!(log_args(&["--tail=50","web","-t"]).unwrap(), ("web",50,true));
+        assert_eq!(log_args(&["web","-n","12"]).unwrap(),("web",12,false));
+        for args in [&["web","--tail"][..],&["web","--tail=0"],&["web","--tail=9000"],&["web","worker"]] {
+            assert!(log_args(args).is_err());
+        }
+        assert_eq!(docker_env_names(Some(&json!(["HOST=private","AUTH=hidden","invalid"]))), ["HOST","AUTH"]);
     }
 }

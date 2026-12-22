@@ -58,6 +58,8 @@ impl AgentTool for ListAgentsTool {
 // ============================================================================
 
 pub struct DispatchTaskTool {
+    // One tool instance per parent run. Protect shared target memory without blocking other targets.
+    pub target_locks: tokio::sync::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     pub runtime: Arc<AgentRuntime>,
     pub conns: ConnManagers,
     pub main_profile: ModelProfile,
@@ -87,11 +89,11 @@ impl AgentTool for DispatchTaskTool {
                 },
                 "task": {
                     "type": "string",
-                    "description": "Clear, concrete, and actionable sub-task instruction"
+                    "description": "One scoped objective. Specify resource, time window, read-only or authorized change, constraints and observable acceptance criteria. Combine dependent checks for one target."
                 },
                 "context": {
                     "type": "string",
-                    "description": "Optional prior context or background information to pass to the sub-agent"
+                    "description": "Relevant redacted observations with timestamps, baseline, prior attempts and recovery constraints. Never pass credentials."
                 }
             },
             "required": ["agent_id", "task"]
@@ -154,6 +156,13 @@ impl AgentTool for DispatchTaskTool {
                 agent_id
             ));
         }
+
+        let target_lock = self.target_locks.lock().await
+            .entry(agent_id.clone()).or_default().clone();
+        let _target = tokio::select! {
+            _ = ctx.cancel.cancelled() => return ToolResult::err("任务已取消"),
+            guard = target_lock.lock() => guard,
+        };
 
         let all = self.runtime.list_subagents(&self.conns).await;
         let Some(agent_info) = all.into_iter().find(|a| a.agent_id == agent_id) else {
@@ -331,12 +340,11 @@ impl AgentTool for DispatchTaskTool {
                         agent_id: agent_id.clone(),
                         kind: "subagent_run".to_string(),
                         title: format!("{} · {}", agent_info.name, task),
-                        status: if report.status == "failed" {
-                            "failed"
-                        } else {
-                            "completed"
-                        }
-                        .to_string(),
+                        status: match report.status.as_str() {
+                            "success" => "completed",
+                            "partial" => "partial",
+                            _ => "failed",
+                        }.to_string(),
                         data: json!({
                             "subRunId": sub_run_id,
                             "agentId": agent_id,

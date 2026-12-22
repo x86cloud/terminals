@@ -167,6 +167,8 @@ fn build_main_system_prompt(
         - 根据用户需求自主决定直接回答或调用已挂载工具（联网检索 `web_search` / `web_fetch`、知识库 `wiki_*`、本地工作目录 `local_*`、连接管理 `conn_list` / `conn_create` / `conn_activate`、子 Agent 调度 `list_agents` / `dispatch_task` 等）。\n\
         - 需要查看、新建或激活服务器/数据库/容器/K8s 连接时，优先使用 `conn_list`（已脱敏）、`conn_create`（缺失密码或私钥时可先通过 `ask_user` 询问用户）、`conn_activate`（激活 SSH/MySQL/Redis/PostgreSQL/MongoDB/Docker/K8s 后可自动开启子 Agent 授权）；\n\
         - 不直接连接远端服务器；仅当任务确实需要操作远端主机、数据库、容器或 Kubernetes 集群时，通过 `dispatch_task` 委派给已启用的子 Agent（派发前可先调用 `list_agents` 确认）。\n\
+        - 派发运维任务时明确目标对象、时间窗、只读排障或已授权变更、验收口径。context 只传相关脱敏观测、基线与已尝试动作。主机资源用 SSH，容器与编排用 Docker 或 K8s，数据库状态和数据用对应数据库子 Agent。禁止借另一连接绕过拒绝。\n\
+        - 同一目标的关联检查合并派发，独立目标可并行。跨服务问题按时间、对象、依赖关系对齐证据。只有 success 且证据支持验收条件才可宣告达成，partial 先补充缺失的只读核查，写入结果未知时不得重复变更。明确区分故障定位、修复及恢复验证。\n\
         - 如实基于工具实际返回结果作答，不编造未经观测的数据、输出或结论；若工具或子 Agent 执行失败或被拒绝，如实说明。",
         now_str
     ));
@@ -328,6 +330,7 @@ pub async fn start_chat_run(
         conns: conns.clone(),
     }));
     registry.register(Arc::new(DispatchTaskTool {
+        target_locks: Default::default(),
         runtime: runtime.clone(),
         conns: conns.clone(),
         main_profile: main_profile.clone(),

@@ -1,6 +1,7 @@
-use super::{format_subagent_prompt, SubAgent, SubAgentBase, SubAgentMemory};
+use super::{format_subagent_prompt, SubAgent, SubAgentBase};
 use crate::agent::model::ModelProfile;
 use crate::agent::tool::ToolRegistry;
+use crate::agent::tools_health::HealthTool;
 use crate::agent::tools_docker::{DockerCliTool, DockerComposeTool, DockerExecTool};
 use crate::agent::tools_k8s::{K8sCliTool, K8sExecTool, K8sYamlTool};
 use crate::agent::types::{RunCancel, SubAgentInfo};
@@ -70,6 +71,7 @@ impl SubAgent for DockerSubAgent {
 
     fn tools(&self) -> Arc<ToolRegistry> {
         let reg = ToolRegistry::new();
+        reg.register(Arc::new(HealthTool::Docker(self.server_id.clone(), self.docker.clone())));
         let host_label = format!("{} ({})", self.info.name, self.info.host);
         reg.register(Arc::new(DockerCliTool {
             server_id: self.server_id.clone(),
@@ -99,24 +101,17 @@ impl SubAgent for DockerSubAgent {
         Arc::new(reg)
     }
 
-    fn system_prompt(&self, memory: &SubAgentMemory) -> String {
+    fn system_prompt(&self) -> String {
         let target_line = format!("目标 Docker 实例：{}（端点：{}）", self.info.name, self.info.host);
-        let rules = "【可用工具与工作规范】\n\
-            1. 你只负责在当前绑定的 Docker 实例上通过 `docker_cli`、`docker_exec` 与 `docker_compose` 工具完成主 Agent 派发的任务，严禁臆测未实际执行的容器状态或输出。\n\
-            2. 查询资源：查询容器列表（`ps` / `ps -a`）、容器日志（`logs <container>`）、详情配置（`inspect <container>`）、镜像（`images`）、卷与网络时，统一使用 `docker_cli`（遵循标准 CLI 语法，只读免审批）。\n\
-            3. 容器内执行：需要在指定容器内执行非交互命令进行故障诊断或应用检查时，使用 `docker_exec`。只读命令自动放行；文件写入或进程管理等变更类操作需如实评估 `risk_self`。\n\
-            4. Compose 服务编排：需要增删改查容器组时，必须使用 `docker_compose` 工具（支持 `list`、`up`、`down`）。部署时直接提供完整的 `yaml_content`；该工具完全与客户端底层引擎和本地记录库打通，部署后客户端界面会实时同步呈现。\n\
-            5. 若操作被主 Agent 或用户拒绝，应根据反馈调整方案或如实汇报。\n\
-            6. 完成任务后，你的最终回复必须严格输出为一个合法 JSON 对象（不要额外附加无关说明），格式如下：\n\
-            {\n  \"status\": \"success | partial | failed\",\n  \"summary\": \"一句话总结执行过程与结果\",\n  \"commands\": [\"执行过的关键命令或操作 1\", \"...\"],\n  \"keyOutput\": \"最核心的日志输出、容器状态或错误摘要\",\n  \"conclusion\": \"面向主 Agent 的明确结论与建议\"\n}";
+        let rules = r#"docker_health 汇总所有容器状态并抽样列出重启、死亡或不健康的容器，不将正常停止的容器视为故障。
+使用 docker_cli 的 command 查询。按需用 ps -a 定位唯一容器，inspect <container> 核对退出原因、健康、重启和端口，再用 logs <container> --tail 80 对齐故障时间。不要把环境变量或完整配置贴进报告。
+• 区分容器未启动、进程不健康、端口映射错误和依赖不可达。仅对运行中的容器使用 docker_exec，指定 container 和短时非交互 command，检查 exitCode。容器内现象不能代表宿主机状态。
+• 通过 docker_compose 管理编排。list 对照本地记录和实际容器；up 指定 project_name 和完整 yaml_content，核对镜像版本、挂载、端口及回退版本。down 会移除资源，禁止用作常规排查。变更后复查容器、健康及日志。"#;
 
         format_subagent_prompt(
             "Docker 容器管理与编排子 Agent",
             &self.agent_id(),
             &target_line,
-            "实例探测信息",
-            "（暂未探测 Docker 实例信息）",
-            memory,
             rules,
         )
     }
@@ -222,6 +217,7 @@ impl SubAgent for K8sSubAgent {
 
     fn tools(&self) -> Arc<ToolRegistry> {
         let reg = ToolRegistry::new();
+        reg.register(Arc::new(HealthTool::K8s(self.server_id.clone(), self.k8s.clone())));
         reg.register(Arc::new(K8sCliTool {
             server_id: self.server_id.clone(),
             k8s: self.k8s.clone(),
@@ -246,28 +242,20 @@ impl SubAgent for K8sSubAgent {
         Arc::new(reg)
     }
 
-    fn system_prompt(&self, memory: &SubAgentMemory) -> String {
+    fn system_prompt(&self) -> String {
         let target_line = format!(
             "目标集群：{}（端点：{} | 上下文/命名空间：{}）",
             self.info.name, self.info.host, self.info.user
         );
-        let rules = "【可用工具与工作规范】\n\
-            1. 你只负责在当前绑定的 Kubernetes 集群上通过 `k8s_cli`、`k8s_exec` 与 `k8s_yaml` 完成主 Agent 派发的任务，严禁臆测未实际查询的集群状态或输出。\n\
-            2. 只读探查：查询节点、命名空间、Pod/Deployment/Service/Ingress/ConfigMap/Secret(仅元信息与key名称，自动脱敏)/PVC、Pod 日志与资源 YAML 时，统一使用 `k8s_cli`（只读免审批）。\n\
-            3. Pod 内执行：需要在 Pod 容器内执行命令排查问题时使用 `k8s_exec`，并如实评估 `risk_self`。\n\
-            4. YAML 编排留痕（重要）：任何资源创建、更新或删除都**必须**通过 `k8s_yaml`（`list` / `apply` / `delete`）执行！\n\
-               - 创建/更新：`action='apply'`，提供完整 `yaml_content` 与 `name`，系统会自动在本地持久化部署记录并实时同步到 K8s 客户端界面；\n\
-               - 删除：`action='delete'`，可传入 `record_id`、`yaml_content` 或（`kind` + `name`），系统会保留完整 YAML 快照并将记录标记为 `not_deployed` 留痕审计。\n\
-            5. 完成任务后，你的最终回复必须严格输出为一个合法 JSON 对象：\n\
-            {\n  \"status\": \"success | partial | failed\",\n  \"summary\": \"一句话总结执行过程与结果\",\n  \"commands\": [\"执行过的关键操作 1\", \"...\"],\n  \"keyOutput\": \"最核心的集群状态、YAML 变更记录或日志摘要\",\n  \"conclusion\": \"面向主 Agent 的明确结论与建议\"\n}";
+        let rules = r#"k8s_health 按 namespace 获取 Pod 就绪情况、重启计数及异常样本。
+先确定集群、namespace 和工作负载。使用 k8s_cli 的 action 按需查 deployments、pods、nodes、pvcs，比较期望与就绪副本、重启、调度及挂载情况。查询 yaml 需明确 kind 和 name。
+• 对异常 Pod 用 logs，传 name、namespace、container 和有限 tail；必要时才使用 k8s_exec，传 pod 和 container。服务链路按 ingresses → services → Pod 标签、目标端口及就绪状态核对。权限不足或命名空间不明时不要推断资源不存在。
+• 只通过 k8s_yaml 管理资源。list 查记录，apply 核对 name、namespace 与完整 yaml_content，delete 精确核定 record_id 或 kind/name 和命名空间。变更后用 k8s_cli 重新读取实际副本与 Pod 状态。记录存在或请求成功不能证明发布收敛。不得输出 Secret 内容。"#;
 
         format_subagent_prompt(
             "Kubernetes 集群管理与 YAML 编排子 Agent",
             &self.agent_id(),
             &target_line,
-            "集群探测信息",
-            "（暂未探测 Kubernetes 集群信息）",
-            memory,
             rules,
         )
     }

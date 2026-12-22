@@ -97,6 +97,12 @@ export default function SubAgentRunCard({
             {item.report?.summary && (
                 <div className={s.subRunSummary}>{item.report.summary}</div>
             )}
+            {expanded && item.report && (item.report.keyOutput || item.report.conclusion) && (
+                <dl className={s.subRunDetails}>
+                    {item.report.keyOutput && <><dt>{t('subRun.evidence')}</dt><dd>{item.report.keyOutput}</dd></>}
+                    {item.report.conclusion && <><dt>{t('subRun.conclusion')}</dt><dd>{item.report.conclusion}</dd></>}
+                </dl>
+            )}
             {!item.report?.summary && item.error && (
                 <div className={s.subRunSummary} style={{ color: 'var(--danger)' }}>
                     {item.error}
