@@ -112,7 +112,6 @@ export default function AgentPage({
 
     const isEmpty = turns.length === 0
     const starters = t('empty.starters', { returnObjects: true })
-    const title = conversations.find(item => item.id === conversationId)?.title
 
     return (
         <div
@@ -138,7 +137,6 @@ export default function AgentPage({
                 <div className={s.chatColumn}>
                     <header className={s.header}>
                         <div className={s.headerLeft}>
-                            <span className={s.headerTitle} title={title}>{title || t('title')}</span>
                             {streaming && <span className={s.pulse} aria-label={t('process.titleRunning')} />}
                         </div>
                         <div className={s.headerActions}>

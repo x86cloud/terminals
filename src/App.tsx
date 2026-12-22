@@ -57,6 +57,7 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
     const { t } = useTranslation(['common', 'sidebar', 'server'])
     const {
         sessions,
+        tools,
         activeTarget,
         addSession,
         updateSession,
@@ -486,7 +487,10 @@ function AppContent({ settings, onUpdateSettings, onToggleTheme }: AppContentPro
                 <main className={a.main}>
                     <SessionTabs />
 
-                    <div className={`${a.mainCard} ${!sidebarOpen ? a.standalone : ''}`}>
+                    <div
+                        className={`${a.mainCard} ${!sidebarOpen ? a.standalone : ''}`}
+                        data-rounded-start={tools.agent.open && activeTarget?.kind !== 'agent'}
+                    >
                         <Stage
                             nativeDrop={nativeDrop}
                             settings={settings}

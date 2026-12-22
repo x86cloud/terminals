@@ -138,11 +138,10 @@
 /* ---- Chrome / Arc 融合页签风格（顶层 SessionTabs 专用） ---- */
 .chrome {
     height: 42px;
-    padding-left: 8px;
-    transition: padding-left 0.28s cubic-bezier(0.2, 0, 0, 1);
+    padding-left: 0;
 
     &.insetLeft {
-        padding-left: 16px;
+        padding-left: 0;
     }
 
     .scrollArea {
@@ -157,7 +156,7 @@
     .tabItem {
         position: relative;
         height: 30px;
-        margin: 0 2px 6px;
+        margin: 0 4px 6px 0;
         padding: 0 11px 0 13px;
         gap: 7px;
         border-radius: @radius;
@@ -195,7 +194,7 @@
 
         &.active {
             height: 36px;
-            margin: 6px 2px 0;
+            margin: 6px 4px 0 0;
             padding: 0 12px 0 14px;
             border-radius: 10px 10px 0 0;
             background: @stage-bg;

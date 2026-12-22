@@ -38,18 +38,21 @@
     flex-direction: column;
     background: @stage-bg;
     border: none;
-    border-top-left-radius: @radius-lg;
-    border-top-right-radius: 0;
-    border-bottom-right-radius: 0;
-    border-bottom-left-radius: 0;
     box-shadow: @shell-shadow;
     overflow: hidden;
     box-sizing: border-box;
-    transition: margin-left 0.28s cubic-bezier(0.2, 0, 0, 1), border-top-left-radius 0.28s ease;
+    transition: margin-left 0.28s cubic-bezier(0.2, 0, 0, 1);
+
+    &[data-rounded-start='true'] {
+        border-top-left-radius: 10px;
+
+        @media (prefers-reduced-motion: no-preference) {
+            transition: margin-left 0.28s cubic-bezier(0.2, 0, 0, 1), border-top-left-radius 140ms ease-out;
+        }
+    }
 
     &.standalone {
         margin-left: 0;
-        border-top-left-radius: 0;
         box-shadow: none;
     }
 }
