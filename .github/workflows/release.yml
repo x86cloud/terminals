@@ -1,152 +1,139 @@
-name: Release CI
+name: Desktop release
+run-name: xTerminal · ${{ inputs.tag_name || github.ref_name }}
 
 on:
   push:
     tags:
       - 'v*'
+      - 'V*'
       - 'release-*'
+      - '[0-9]+.[0-9]+.[0-9]+*'
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release Tag Name (e.g. v1.1.2). Leave empty if testing without publishing release.'
+        description: 'Tag for the selected commit (e.g. v1.2.3). Leave blank for an artifacts-only build.'
         required: false
+        type: string
         default: ''
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ inputs.tag_name || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
-  build-tauri:
-    name: Build (${{ matrix.platform.name }})
-    runs-on: ${{ matrix.platform.os }}
+  prepare:
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
+      sha: ${{ steps.release.outputs.sha }}
+      matrix: ${{ steps.release.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Test release tooling
+        run: node --test tests/release/release.test.mjs
+      - name: Resolve version and build targets
+        id: release
+        env:
+          INPUT_TAG: ${{ inputs.tag_name }}
+        run: node .github/scripts/release.mjs prepare
+
+  build:
+    name: ${{ matrix.name }} · ${{ needs.prepare.outputs.version }}
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix:
-        platform:
-          - name: windows
-            os: windows-latest
-            bundles: nsis
-            target: ''
-          - name: macos
-            os: macos-latest
-            bundles: dmg
-            target: 'aarch64-apple-darwin'
-          - name: linux
-            os: ubuntu-22.04
-            bundles: deb,rpm,appimage
-            target: ''
-
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    env:
+      XTERMINAL_RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 8
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
 
-      - name: Install Linux system dependencies
-        if: matrix.platform.os == 'ubuntu-22.04'
+      - name: Install Linux bundling dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            libwebkit2gtk-4.1-dev \
-            libfuse2 \
-            rpm
+          sudo apt-get install -y --no-install-recommends \
+            build-essential curl wget file libxdo-dev libssl-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev \
+            libfuse2 rpm patchelf xdg-utils
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v4
         with:
           version: 9
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: 20
-          cache: 'pnpm'
-
-      - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform.target != '' && matrix.platform.target || '' }}
-
-      - name: Rust Cache
-        uses: swatinem/rust-cache@v2
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: './src-tauri -> target'
+          workspaces: src-tauri -> target
+          key: ${{ matrix.target }}
 
-      - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build Tauri App (Windows / Linux)
-        if: matrix.platform.target == ''
-        run: pnpm tauri build --bundles ${{ matrix.platform.bundles }}
-
-      - name: Build Tauri App (macOS aarch64)
-        if: matrix.platform.target != ''
-        run: pnpm tauri build --target ${{ matrix.platform.target }} --bundles ${{ matrix.platform.bundles }}
-
-      - name: Stage installer assets
-        shell: bash
-        run: |
-          mkdir -p staging
-          find src-tauri/target -path "*/bundle/*" -type f \( \
-            -name "*.exe" -o \
-            -name "*.dmg" -o \
-            -name "*.deb" -o \
-            -name "*.rpm" -o \
-            -name "*.AppImage" \
-          \) -exec cp {} staging/ \;
-          echo "=== Staged installers ==="
-          ls -lh staging/
-
-      - name: Upload Platform Artifacts
-        uses: actions/upload-artifact@v4
+      - name: Apply release version to Tauri, Cargo and frontend
+        run: node .github/scripts/release.mjs stamp
+      - run: pnpm install --frozen-lockfile
+      - name: Build installers
+        run: pnpm tauri build --ci --target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}" -- --locked
+      - name: Verify and stage installers
+        run: node .github/scripts/release.mjs stage ${{ matrix.name }}
+      - uses: actions/upload-artifact@v6
         with:
-          name: artifacts-${{ matrix.platform.name }}
+          name: installers-${{ matrix.name }}
           path: staging/*
+          compression-level: 0
           if-no-files-found: error
 
-  create-release:
-    name: Publish GitHub Release
-    needs: build-tauri
+  publish:
+    name: Publish ${{ needs.prepare.outputs.tag }}
+    needs: [prepare, build]
+    if: needs.prepare.outputs.tag != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
+          pattern: installers-*
           path: release-assets
           merge-multiple: true
-
-      - name: Inspect release assets
+      - name: Check completeness and generate SHA-256 checksums
+        working-directory: release-assets
+        env:
+          MATRIX: ${{ needs.prepare.outputs.matrix }}
         run: |
-          echo "=== Release Assets to Publish ==="
-          ls -lh release-assets/
-
-      - name: Compute Tag Name
-        id: tag_info
-        run: |
-          if [ -n "${{ github.event.inputs.tag_name }}" ]; then
-            echo "tag=${{ github.event.inputs.tag_name }}" >> $GITHUB_OUTPUT
-          else
-            echo "tag=${{ github.ref_name }}" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && github.event.inputs.tag_name != '')
-        uses: softprops/action-gh-release@v2
+          expected=$(jq '[.include[].bundles | split(",") | length] | add' <<< "$MATRIX")
+          files=(*)
+          test "${#files[@]}" -eq "$expected"
+          sha256sum -- "${files[@]}" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.tag_info.outputs.tag }}
-          name: ${{ steps.tag_info.outputs.tag }}
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ needs.prepare.outputs.sha }}
+          name: xTerminal ${{ needs.prepare.outputs.tag }}
           files: release-assets/*
-          draft: false
-          prerelease: false
+          fail_on_unmatched_files: true
+          prerelease: ${{ needs.prepare.outputs.prerelease }}
           generate_release_notes: true

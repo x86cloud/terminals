@@ -6,7 +6,12 @@ use tauri::{AppHandle, Emitter, Manager, State};
 #[tauri::command]
 pub async fn get_app_version(app: AppHandle) -> Result<AppVersionInfo, String> {
     Ok(AppVersionInfo {
-        version: format!("v{}", app.package_info().version),
+        // Preserve the exact release tag for About and copied diagnostics.
+        // Update checks use the normalized SemVer in Tauri's package metadata.
+        version: option_env!("XTERMINAL_RELEASE_TAG")
+            .filter(|tag| !tag.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("v{}", app.package_info().version)),
         git_commit: option_env!("GIT_COMMIT").unwrap_or_default().to_string(),
         build_date: env!("BUILD_DATE").to_string(),
         runtime: format!("Rust / Tauri {}", tauri::VERSION),
