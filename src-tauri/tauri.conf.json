@@ -24,7 +24,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' customprotocol: asset:; script-src 'self' 'sha256-3RPZPDkgr9tXWhg1/7pbWfhpz1whkWZa/1D1szEJH3w='; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost data: blob: https:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https: wss: ws: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+      "csp": null
     }
   },
   "bundle": {
