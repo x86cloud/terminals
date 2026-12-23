@@ -12,7 +12,6 @@ import {
     Trash2,
     BarChart2,
     BookOpen,
-    Bot,
     Link as LinkIcon,
 } from 'lucide-react'
 import ClientIcon from '@/components/ClientIcon'
@@ -21,6 +20,63 @@ import { ServerConfig, ServerGroup, SessionInfo, RedisSessionInfo, MysqlSessionI
 import g from '@/styles/global.module.less'
 import s from '@/components/Sidebar.module.less'
 import { useSession } from '@/contexts/SessionContext'
+
+function getServerDisplay(
+    server: ServerConfig,
+    kind: ConnType,
+    sqliteFallback: string
+): { title: string; sub: string; subTitle?: string } {
+    let title = ''
+    if (kind === 'sqlite') {
+        title = (server.name || server.sqlitePath || '').split(/[\\/]/).pop() || sqliteFallback
+    } else if (kind === 'docker') {
+        title =
+            server.name ||
+            (server.dockerEndpointType === 'ssh'
+                ? `Docker (${server.dockerSshHost || server.host})`
+                : server.dockerEndpointType === 'tcp'
+                  ? `Docker (${server.host})`
+                  : 'Docker (Local Socket)')
+    } else if (kind === 'k8s') {
+        title =
+            server.name ||
+            (server.k8sContext
+                ? `K8s (${server.k8sContext})`
+                : server.k8sApiServer
+                  ? `K8s (${server.k8sApiServer})`
+                  : 'Kubernetes')
+    } else if (kind === 'redis' || kind === 'mysql' || kind === 'postgres' || kind === 'mqtt' || kind === 'mongo') {
+        title = server.name || `${server.host}:${server.port}`
+    } else {
+        title = server.name || `${server.username}@${server.host}`
+    }
+
+    let sub = ''
+    if (kind === 'docker') {
+        sub =
+            server.dockerEndpointType === 'ssh'
+                ? `ssh://${server.dockerSshUser || 'root'}@${server.dockerSshHost || server.host}:${server.dockerSshPort || 22}`
+                : server.dockerEndpointType === 'tcp'
+                  ? `tcp://${server.host}:${server.port || (server.dockerTlsEnabled ? 2376 : 2375)}`
+                  : server.dockerSocketPath || '/var/run/docker.sock'
+    } else if (kind === 'k8s') {
+        sub = server.k8sContext
+            ? `Context: ${server.k8sContext}`
+            : server.k8sKubeconfigPath
+              ? server.k8sKubeconfigPath.split(/[\\/]/).pop() || ''
+              : server.k8sApiServer || 'Kubeconfig'
+    } else if (kind === 'redis' || kind === 'mysql' || kind === 'postgres' || kind === 'mqtt' || kind === 'mongo') {
+        sub = `${server.host}:${server.port}`
+    } else if (kind === 'sqlite') {
+        sub = server.sqlitePath || ''
+    } else {
+        sub = `${server.username}@${server.host}:${server.port}`
+    }
+
+    const subTitle =
+        server.sqlitePath || server.dockerSocketPath || server.k8sKubeconfigPath || server.k8sApiServer || sub
+    return { title, sub, subTitle }
+}
 
 interface Props {
     servers: ServerConfig[]
@@ -99,7 +155,7 @@ export default function Sidebar({
     onFocusSession,
 }: Props) {
     const { t } = useTranslation(['sidebar', 'common'])
-    const { sessions: ctxSessions, activeTarget, openTool, activateTab, sidebarOpen } = useSession()
+    const { sessions: ctxSessions, activeTarget, tools, openTool, activateTab, sidebarOpen } = useSession()
     const [mounted, setMounted] = useState(false)
 
     useEffect(() => {
@@ -164,10 +220,10 @@ export default function Sidebar({
 
     // 预先建立 serverId -> sessions 映射，避免每次渲染反复扫描所有会话
     const sessionsByServerId = useMemo(() => {
-        const map = new Map<string, Array<{ id: string; serverId?: string; connected?: boolean; [key: string]: any }>>()
+        const map = new Map<string, Array<{ id: string; serverId?: string; connected?: boolean;[key: string]: any }>>()
         for (const key of Object.keys(ctxSessions) as ConnType[]) {
             const list = ctxSessions[key] || []
-            for (const sess of list as Array<{ id: string; serverId?: string; connected?: boolean; [key: string]: any }>) {
+            for (const sess of list as Array<{ id: string; serverId?: string; connected?: boolean;[key: string]: any }>) {
                 if (sess.serverId) {
                     let arr = map.get(sess.serverId)
                     if (!arr) {
@@ -182,16 +238,11 @@ export default function Sidebar({
     }, [ctxSessions])
 
     const sessionsOf = useCallback(
-        (server: ServerConfig): Array<{ id: string; serverId?: string; connected?: boolean; [key: string]: any }> => {
+        (server: ServerConfig): Array<{ id: string; serverId?: string; connected?: boolean;[key: string]: any }> => {
             return sessionsByServerId.get(server.id) || []
         },
         [sessionsByServerId]
     )
-
-    const activeIdOf = (server: ServerConfig) => {
-        const kind = kindOf(server)
-        return activeTarget?.kind === kind ? activeTarget.id : null
-    }
 
     const serversOfGroup = useCallback(
         (groupId: string) => serversByGroup.get(groupId) || [],
@@ -221,16 +272,22 @@ export default function Sidebar({
     const renderServer = (server: ServerConfig) => {
         const active = sessionsOf(server)
         const kind = kindOf(server)
-        const isRedis = kind === 'redis'
-        const isMysql = kind === 'mysql'
-        const isPostgres = kind === 'postgres'
-        const activeId = activeIdOf(server)
-        const isFocusedServer = Boolean(activeId && active.some((sess) => sess.id === activeId))
+        const isSsh = kind === 'ssh'
+        const activeId = activeTarget?.kind === kind ? activeTarget.id : null
+        const activeSess = !isSsh ? active[0] : undefined
+        const isFocusedItem = !isSsh && Boolean(activeId && active.some((sess) => sess.id === activeId))
+        const display = getServerDisplay(server, kind, t('sidebar:sqliteFile', 'SQLite 文件'))
         return (
             <div key={server.id} className={s.serverGroup}>
                 <div
-                    className={`${s.serverItem}${isFocusedServer ? ' ' + s.activeServer : ''}${connectingId === server.id ? ' ' + s.connecting : ''}${dragId === server.id ? ' ' + s.dragging : ''}`}
+                    className={`${s.serverItem}${isFocusedItem ? ' ' + s.activeServer : ''}${connectingId === server.id ? ' ' + s.connecting : ''}${dragId === server.id ? ' ' + s.dragging : ''}`}
                     draggable
+                    onClick={() => {
+                        if (!isSsh && activeSess) {
+                            if (onFocusSession) onFocusSession(activeSess.id, kind)
+                            else activateTab(kind, activeSess.id)
+                        }
+                    }}
                     onDragStart={(e) => {
                         dragIdRef.current = server.id
                         dragSourceGroupRef.current = server.groupId || ''
@@ -289,32 +346,14 @@ export default function Sidebar({
                         <ClientIcon kind={kind} size={32} />
                     </span>
                     <span className={s.serverText}>
-                        <span className={s.serverName}>
-                            {kind === 'sqlite'
-                                ? ((server.name || server.sqlitePath || '').split(/[\\/]/).pop() || t('sidebar:sqliteFile', 'SQLite 文件'))
-                                : kind === 'docker'
-                                    ? server.name || (server.dockerEndpointType === 'ssh' ? `Docker (${server.dockerSshHost || server.host})` : server.dockerEndpointType === 'tcp' ? `Docker (${server.host})` : 'Docker (Local Socket)')
-                                    : kind === 'k8s'
-                                        ? server.name || (server.k8sContext ? `K8s (${server.k8sContext})` : server.k8sApiServer ? `K8s (${server.k8sApiServer})` : 'Kubernetes')
-                                        : server.name || ((isRedis || isMysql || isPostgres || kind === 'mqtt' || kind === 'mongo') ? `${server.host}:${server.port}` : `${server.username}@${server.host}`)}
+                        <span className={s.serverName} title={display.title}>
+                            {display.title}
                         </span>
-                        <span className={s.serverSub} title={server.sqlitePath || server.dockerSocketPath || server.k8sKubeconfigPath || server.k8sApiServer}>
-                            {kind === 'docker'
-                                ? (server.dockerEndpointType === 'ssh'
-                                    ? `ssh://${server.dockerSshUser || 'root'}@${server.dockerSshHost || server.host}:${server.dockerSshPort || 22}`
-                                    : server.dockerEndpointType === 'tcp'
-                                        ? `tcp://${server.host}:${server.port || (server.dockerTlsEnabled ? 2376 : 2375)}`
-                                        : (server.dockerSocketPath || '/var/run/docker.sock'))
-                                : kind === 'k8s'
-                                    ? (server.k8sContext ? `Context: ${server.k8sContext}` : server.k8sKubeconfigPath ? (server.k8sKubeconfigPath.split(/[\\/]/).pop() || '') : (server.k8sApiServer || 'Kubeconfig'))
-                                    : isRedis || isMysql || isPostgres || kind === 'mqtt' || kind === 'mongo'
-                                        ? `${server.host}:${server.port}`
-                                        : kind === 'sqlite'
-                                            ? (server.sqlitePath || '')
-                                            : `${server.username}@${server.host}:${server.port}`}
+                        <span className={s.serverSub} title={display.subTitle}>
+                            {display.sub}
                         </span>
                     </span>
-                    <span className={s.serverActions}>
+                    <span className={s.serverActions} onClick={(e) => e.stopPropagation()}>
                         {connectingId === server.id ? (
                             <span className={s.spinner} title={t('sidebar:connecting')}>
                                 <svg className={s.spinSvg} viewBox="0 0 24 24" fill="none" stroke="currentColor">
@@ -327,6 +366,7 @@ export default function Sidebar({
                                 <Button
                                     size="sm"
                                     variant="ghost"
+                                    className={s.serverActionBtn}
                                     icon={<Plug size={13} />}
                                     onClick={() => onConnect(server)}
                                 />
@@ -336,6 +376,7 @@ export default function Sidebar({
                             <Button
                                 size="sm"
                                 variant="ghost"
+                                className={s.serverActionBtn}
                                 icon={<Edit size={13} />}
                                 onClick={() => onEdit(server)}
                             />
@@ -343,7 +384,7 @@ export default function Sidebar({
                     </span>
                 </div>
 
-                {active.map((sess) => (
+                {isSsh && active.map((sess) => (
                     <Button
                         key={sess.id}
                         size="sm"
@@ -353,23 +394,7 @@ export default function Sidebar({
                     >
                         <span className={`${g.dot}${sess.connected !== false ? ' ' + g.on : ''}`} />
                         <span className={s.sessionTitle}>
-                            {isRedis
-                                ? `Redis ${server.host}:${server.port}`
-                                : isMysql
-                                    ? `MySQL ${server.host}:${server.port}`
-                                    : isPostgres
-                                        ? `PostgreSQL ${server.host}:${server.port}`
-                                        : kind === 'mqtt'
-                                            ? `MQTT ${server.host}:${server.port}`
-                                            : kind === 'mongo'
-                                                ? `MongoDB ${server.host}:${server.port}`
-                                                : kind === 'sqlite'
-                                                    ? `SQLite ${((sess as any).title || server.name || server.sqlitePath || '').split(/[\\/]/).pop() || t('sidebar:file', '文件')}`
-                                                    : kind === 'k8s'
-                                                        ? (sess as any).title || `K8s ${(sess as any).apiServer}`
-                                                        : kind === 'docker'
-                                                            ? (sess as any).title || `Docker ${(sess as any).serverId || sess.id}`
-                                                            : t('sidebar:session', { id: sess.id.slice(0, 6) })}
+                            {t('sidebar:session', { id: sess.id.slice(0, 6) })}
                         </span>
                     </Button>
                 ))}
@@ -482,14 +507,10 @@ export default function Sidebar({
                         const members = serversOfGroup(grp.id)
                         const isOpen = isSearching ? members.length > 0 : !!userExpanded[grp.id]
                         const isEditing = editingGroup?.id === grp.id
-                        const hasActiveMember = members.some((m) => {
-                            const aid = activeIdOf(m)
-                            return Boolean(aid && sessionsOf(m).some((sess) => sess.id === aid))
-                        })
                         return (
                             <div
                                 key={grp.id}
-                                className={`${s.groupBlock}${isOpen ? ' ' + s.open : ''}${hasActiveMember ? ' ' + s.hasActive : ''}${dropGroup === grp.id ? ' ' + s.dropActive : ''}`}
+                                className={`${s.groupBlock}${isOpen ? ' ' + s.open : ''}${dropGroup === grp.id ? ' ' + s.dropActive : ''}`}
                                 onDragOver={(e) => {
                                     if (!dragIdRef.current) return
                                     e.preventDefault()
@@ -667,38 +688,36 @@ export default function Sidebar({
                 </div>
 
                 <div className={s.tools}>
-                    <Button
-                        variant="ghost"
-                        icon={<BarChart2 size={15} />}
-                        onClick={onOpenDevTools || (() => openTool('devtools'))}
-                        className={s.toolBtn}
-                    >
-                        {t('sidebar:tools.devTools')}
-                    </Button>
-                    <Button
-                        variant="ghost"
-                        icon={<LinkIcon size={15} />}
-                        onClick={onOpenApi || (() => openTool('api'))}
-                        className={s.toolBtn}
-                    >
-                        {t('sidebar:tools.apiDebug')}
-                    </Button>
-                    <Button
-                        variant="ghost"
-                        icon={<Bot size={15} />}
-                        onClick={() => openTool('agent')}
-                        className={s.toolBtn}
-                    >
-                        {t('sidebar:tools.agent', 'AI 智能体')}
-                    </Button>
-                    <Button
-                        variant="ghost"
-                        icon={<BookOpen size={15} />}
-                        onClick={() => openTool('wiki')}
-                        className={s.toolBtn}
-                    >
-                        {t('sidebar:tools.wiki', '知识库')}
-                    </Button>
+                    <Tooltip content={t('sidebar:tools.devTools')}>
+                        <Button
+                            variant="ghost"
+                            icon={<BarChart2 size={14} />}
+                            onClick={onOpenDevTools || (() => openTool('devtools'))}
+                            className={`${s.toolBtn}${tools.devtools.active ? ' ' + s.toolBtnActive : ''}`}
+                        >
+                            <span className={s.toolBtnLabel}>{t('sidebar:tools.devTools')}</span>
+                        </Button>
+                    </Tooltip>
+                    <Tooltip content={t('sidebar:tools.apiDebug')}>
+                        <Button
+                            variant="ghost"
+                            icon={<LinkIcon size={14} />}
+                            onClick={onOpenApi || (() => openTool('api'))}
+                            className={`${s.toolBtn}${tools.api.active ? ' ' + s.toolBtnActive : ''}`}
+                        >
+                            <span className={s.toolBtnLabel}>{t('sidebar:tools.apiDebug')}</span>
+                        </Button>
+                    </Tooltip>
+                    <Tooltip content={t('sidebar:tools.wiki', '知识库')}>
+                        <Button
+                            variant="ghost"
+                            icon={<BookOpen size={14} />}
+                            onClick={() => openTool('wiki')}
+                            className={`${s.toolBtn}${tools.wiki.active ? ' ' + s.toolBtnActive : ''}`}
+                        >
+                            <span className={s.toolBtnLabel}>{t('sidebar:tools.wiki', '知识库')}</span>
+                        </Button>
+                    </Tooltip>
                 </div>
             </div>
 
