@@ -12,11 +12,14 @@ import {
     Layers,
     Edit3,
     Check,
+    MoreHorizontal,
 } from 'lucide-react'
 import {
     DataTable,
     type DataTableColumn,
     Button,
+    Dropdown,
+    type DropdownItem,
     Input,
     Inline,
     Tag,
@@ -243,9 +246,57 @@ export default function ComposeTab({ serverId, isActive = true, refreshSignal = 
         {
             title: t('compose.colActions', { defaultValue: '操作' }),
             key: 'actions',
-            width: 280,
+            width: 165,
             render: (_, record) => {
                 const projBusy = busyProjects[record.name]
+                const isDeployed = record.status !== 'not_deployed'
+                const isRunning = record.status === 'running'
+
+                const moreItems: DropdownItem[] = [
+                    ...(isDeployed
+                        ? [
+                              ...(!isRunning
+                                  ? [
+                                        {
+                                            key: 'stop',
+                                            label: t('compose.stopAllTooltip', { defaultValue: '停止全部服务' }),
+                                            icon: <Square size={13} color="var(--warn)" />,
+                                            disabled: !!projBusy,
+                                            onClick: () => void handleControl(record.name, 'stop'),
+                                        },
+                                    ]
+                                  : [
+                                        {
+                                            key: 'start',
+                                            label: t('compose.startAllTooltip', { defaultValue: '启动全部服务' }),
+                                            icon: <Play size={13} color="var(--ok)" />,
+                                            disabled: !!projBusy,
+                                            onClick: () => void handleControl(record.name, 'start'),
+                                        },
+                                    ]),
+                              {
+                                  key: 'restart',
+                                  label: t('compose.restartAllTooltip', { defaultValue: '重启所有服务' }),
+                                  icon: <RotateCw size={13} color="var(--accent)" />,
+                                  disabled: !!projBusy,
+                                  onClick: () => void handleControl(record.name, 'restart'),
+                              },
+                              { key: 'divider-danger', divider: true },
+                          ]
+                        : []),
+                    {
+                        key: 'delete',
+                        label: t('compose.deleteTooltip', { defaultValue: '停止并移除项目 (Down & Clean)' }),
+                        icon: <Trash2 size={13} />,
+                        danger: true,
+                        disabled: !!projBusy,
+                        onClick: () => {
+                            setDeleteWithVolumes(false)
+                            setDeleteTarget(record)
+                        },
+                    },
+                ]
+
                 return (
                     <Inline gap={4}>
                         <Tooltip
@@ -265,40 +316,31 @@ export default function ComposeTab({ serverId, isActive = true, refreshSignal = 
                             </Button>
                         </Tooltip>
 
-                        {record.status !== 'not_deployed' && (
+                        {isDeployed && (
                             <>
-                                <Tooltip content={t('compose.startAllTooltip', { defaultValue: '启动全部服务' })}>
-                                    <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        loading={projBusy === 'start'}
-                                        disabled={!!projBusy && projBusy !== 'start'}
-                                        icon={<Play size={13} color="var(--ok)" />}
-                                        onClick={() => void handleControl(record.name, 'start')}
-                                    />
-                                </Tooltip>
-
-                                <Tooltip content={t('compose.stopAllTooltip', { defaultValue: '停止全部服务' })}>
-                                    <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        loading={projBusy === 'stop'}
-                                        disabled={!!projBusy && projBusy !== 'stop'}
-                                        icon={<Square size={13} color="var(--warn)" />}
-                                        onClick={() => void handleControl(record.name, 'stop')}
-                                    />
-                                </Tooltip>
-
-                                <Tooltip content={t('compose.restartAllTooltip', { defaultValue: '重启所有服务' })}>
-                                    <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        loading={projBusy === 'restart'}
-                                        disabled={!!projBusy && projBusy !== 'restart'}
-                                        icon={<RotateCw size={13} color="var(--accent)" />}
-                                        onClick={() => void handleControl(record.name, 'restart')}
-                                    />
-                                </Tooltip>
+                                {isRunning ? (
+                                    <Tooltip content={t('compose.stopAllTooltip', { defaultValue: '停止全部服务' })}>
+                                        <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            loading={projBusy === 'stop'}
+                                            disabled={!!projBusy && projBusy !== 'stop'}
+                                            icon={<Square size={13} color="var(--warn)" />}
+                                            onClick={() => void handleControl(record.name, 'stop')}
+                                        />
+                                    </Tooltip>
+                                ) : (
+                                    <Tooltip content={t('compose.startAllTooltip', { defaultValue: '启动全部服务' })}>
+                                        <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            loading={projBusy === 'start'}
+                                            disabled={!!projBusy && projBusy !== 'start'}
+                                            icon={<Play size={13} color="var(--ok)" />}
+                                            onClick={() => void handleControl(record.name, 'start')}
+                                        />
+                                    </Tooltip>
+                                )}
 
                                 <Tooltip content={t('compose.stackLogsTooltip', { defaultValue: '查看项目聚合日志' })}>
                                     <Button
@@ -311,19 +353,15 @@ export default function ComposeTab({ serverId, isActive = true, refreshSignal = 
                             </>
                         )}
 
-                        <Tooltip content={t('compose.deleteTooltip', { defaultValue: '停止并移除项目 (Down & Clean)' })}>
+                        <Dropdown items={moreItems} placement="bottom-end">
                             <Button
                                 size="sm"
-                                variant="danger-ghost"
-                                loading={projBusy === 'delete'}
-                                disabled={!!projBusy && projBusy !== 'delete'}
-                                icon={<Trash2 size={13} />}
-                                onClick={() => {
-                                    setDeleteWithVolumes(false)
-                                    setDeleteTarget(record)
-                                }}
+                                variant="ghost"
+                                loading={projBusy === 'restart' || projBusy === 'delete' || (isRunning ? projBusy === 'start' : projBusy === 'stop')}
+                                icon={<MoreHorizontal size={13} />}
+                                aria-label={t('compose.moreActions', { defaultValue: '更多操作' })}
                             />
-                        </Tooltip>
+                        </Dropdown>
                     </Inline>
                 )
             },

@@ -148,7 +148,12 @@ impl AgentTool for DockerExecTool {
         let exec = match cli.cli.create_exec(container, create_opts).await {
             Ok(e) => e,
             Err(err) => {
-                let tokens: Vec<String> = command.split_whitespace().map(|s| s.to_string()).collect();
+                let Some(tokens) = shlex::split(command) else {
+                    return ToolResult::err(format!(
+                        "Failed to create exec ({}) and fallback command parsing failed: invalid or unclosed quotes",
+                        err
+                    ));
+                };
                 if tokens.is_empty() {
                     return ToolResult::err(format!("Failed to create exec: {}", err));
                 }

@@ -128,8 +128,7 @@ export default function ListViewer({ session, selected, value, onReload, flash }
 
     const handleDeleteItem = async (row: ListRow) => {
         try {
-            // LREM key 1 value
-            await API.redisRaw(session.id, `LREM ${quoteRedisArg(selected)} 1 ${quoteRedisArg(row.val)}`)
+            await API.redisListRemoveAt(session.id, selected, row.index, row.val)
             toast.success(t('viewers.list.itemDeleted'))
             onReload()
         } catch (e: any) {

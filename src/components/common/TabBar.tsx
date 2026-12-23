@@ -99,10 +99,15 @@ export default function TabBar({
         return () => ro.disconnect()
     }, [items.length])
 
-    // 当 activeKey 变化时自动滚动至视口可见
+    // 当 activeKey 变化且页签不在可见区域时自动滚动至视口可见
     useEffect(() => {
-        if (activeKey && tabRefs.current[activeKey]) {
-            tabRefs.current[activeKey]?.scrollIntoView({
+        const container = scrollRef.current
+        const el = activeKey ? tabRefs.current[activeKey] : null
+        if (!container || !el) return
+        const cRect = container.getBoundingClientRect()
+        const eRect = el.getBoundingClientRect()
+        if (eRect.left < cRect.left || eRect.right > cRect.right) {
+            el.scrollIntoView({
                 behavior: 'smooth',
                 block: 'nearest',
                 inline: 'nearest',

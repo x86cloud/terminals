@@ -44,12 +44,22 @@ export function useAgentStream(
     const activeConvRef = useRef<string | null>(null)
     const activeRunIdRef = useRef<string | null>(null)
     const pendingNewConvRef = useRef<boolean>(false)
+    const stoppingRef = useRef<boolean>(false)
+    const stopTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const streamingRef = useRef<boolean>(false)
     const loadSeqRef = useRef<number>(0)
     const subRunToStepRef = useRef<Map<string, string>>(new Map())
     const thoughtStartsRef = useRef<Map<string, number>>(new Map())
     const pendingEventsRef = useRef<AgentEventEnvelope[]>([])
     const rafIdRef = useRef<number | null>(null)
+
+    const clearStopFallback = useCallback(() => {
+        if (stopTimeoutRef.current !== null) {
+            clearTimeout(stopTimeoutRef.current)
+            stopTimeoutRef.current = null
+        }
+        stoppingRef.current = false
+    }, [])
 
     const { subagents, refreshSubagents, toggleSubagent, handleSubagentEvent } =
         useSubAgents(active)
@@ -125,10 +135,28 @@ export function useAgentStream(
                 activeRunIdRef.current = ev.runId
                 pendingNewConvRef.current = false
                 setConversationId(ev.conversationId)
+            } else if (
+                ev.type === 'run_start' &&
+                !ev.parentRunId &&
+                !pendingNewConvRef.current &&
+                streamingRef.current &&
+                activeConvRef.current === ev.conversationId &&
+                !activeRunIdRef.current
+            ) {
+                activeRunIdRef.current = ev.runId
             }
 
             if (!activeConvRef.current || ev.conversationId !== activeConvRef.current) {
                 return
+            }
+
+            // Ignore stale events from previous runs
+            if (activeRunIdRef.current) {
+                if (ev.parentRunId) {
+                    if (ev.parentRunId !== activeRunIdRef.current) return
+                } else if (ev.runId && ev.runId !== activeRunIdRef.current) {
+                    return
+                }
             }
 
             if (ev.type === 'reasoning_chunk' || ev.type === 'content_chunk') {
@@ -147,6 +175,7 @@ export function useAgentStream(
             flushPendingEvents()
 
             if (ev.type === 'run_end' && !ev.parentRunId) {
+                clearStopFallback()
                 setStreaming(false)
                 streamingRef.current = false
                 activeRunIdRef.current = null
@@ -156,16 +185,22 @@ export function useAgentStream(
 
         return () => {
             unsubAgent()
+            clearStopFallback()
             if (rafIdRef.current !== null) {
                 cancelAnimationFrame(rafIdRef.current)
                 rafIdRef.current = null
             }
             pendingEventsRef.current = []
         }
-    }, [handleSubagentEvent, flushPendingEvents, refreshConversations])
+    }, [handleSubagentEvent, flushPendingEvents, refreshConversations, clearStopFallback])
 
     const sendMessage = useCallback(
-        async (rawText: string, mentions: string[] = [], images: string[] = []) => {
+        async (
+            rawText: string,
+            mentions: string[] = [],
+            images: string[] = [],
+            trimLastTurnsCount = 0
+        ) => {
             const text = rawText.trim()
             const targetModelId = modelId || settings.activeModelId || ''
             const activeModel = (settings.aiModels || []).find((m) => m.id === targetModelId) || (settings.aiModels || [])[0]
@@ -173,7 +208,7 @@ export function useAgentStream(
                 ? !!activeModel.enableMultimodal
                 : !!settings.aiEnableMultimodal
             const effectiveImages = multimodalEnabled ? images : []
-            if ((!text && effectiveImages.length === 0) || streamingRef.current) return
+            if ((!text && effectiveImages.length === 0) || streamingRef.current || stoppingRef.current) return
 
             const now = Date.now()
             const userTurn: ChatTurn = {
@@ -200,7 +235,11 @@ export function useAgentStream(
             }
             subRunToStepRef.current.clear()
             thoughtStartsRef.current.clear()
-            setTurns((prev) => [...prev, userTurn, assistantTurn])
+            activeRunIdRef.current = null
+            setTurns((prev) => {
+                const base = trimLastTurnsCount > 0 ? prev.slice(0, Math.max(0, prev.length - trimLastTurnsCount)) : prev
+                return [...base, userTurn, assistantTurn]
+            })
             setStreaming(true)
             streamingRef.current = true
             pendingNewConvRef.current = !activeConvRef.current
@@ -222,6 +261,7 @@ export function useAgentStream(
             } catch (err) {
                 const msg = errMsg(err)
                 pendingNewConvRef.current = false
+                activeRunIdRef.current = null
                 setStreaming(false)
                 streamingRef.current = false
                 setTurns((prev) => {
@@ -234,18 +274,51 @@ export function useAgentStream(
                 })
             }
         },
-        [modelId, mode, workspaceDir, settings.activeModelId]
+        [modelId, mode, workspaceDir, settings.activeModelId, settings.aiModels, settings.aiEnableMultimodal]
     )
 
     const stopRun = useCallback(async () => {
         const cid = activeConvRef.current
+        const rid = activeRunIdRef.current
         if (!cid) return
+        stoppingRef.current = true
+        if (stopTimeoutRef.current !== null) {
+            clearTimeout(stopTimeoutRef.current)
+            stopTimeoutRef.current = null
+        }
         try {
             await API.agentStop(cid)
+            // Fallback cleanup if backend run_end event never arrives
+            stopTimeoutRef.current = setTimeout(() => {
+                stopTimeoutRef.current = null
+                if (activeConvRef.current === cid && activeRunIdRef.current === rid && streamingRef.current) {
+                    stoppingRef.current = false
+                    activeRunIdRef.current = null
+                    setStreaming(false)
+                    streamingRef.current = false
+                    setTurns((prev) => {
+                        const lastIdx = prev.length - 1
+                        if (lastIdx < 0 || prev[lastIdx].role !== 'assistant') return prev
+                        const last = prev[lastIdx]
+                        return [
+                            ...prev.slice(0, -1),
+                            {
+                                ...last,
+                                streaming: false,
+                                finishedAt: last.finishedAt || Date.now(),
+                            },
+                        ]
+                    })
+                    void refreshConversations()
+                } else {
+                    stoppingRef.current = false
+                }
+            }, 4000)
         } catch (err) {
+            stoppingRef.current = false
             toast.error(errMsg(err))
         }
-    }, [])
+    }, [refreshConversations])
 
     const respondApproval = useCallback(
         async (approvalId: string, decision: ApprovalDecision) => {
@@ -268,8 +341,10 @@ export function useAgentStream(
 
     const newConversation = useCallback(() => {
         if (streamingRef.current && activeConvRef.current) {
+            stoppingRef.current = true
             void API.agentStop(activeConvRef.current).catch(() => {})
         }
+        clearStopFallback()
         loadSeqRef.current += 1
         pendingEventsRef.current = []
         if (rafIdRef.current !== null) {
@@ -279,13 +354,14 @@ export function useAgentStream(
         activeConvRef.current = null
         activeRunIdRef.current = null
         pendingNewConvRef.current = false
+        streamingRef.current = false
         subRunToStepRef.current.clear()
         thoughtStartsRef.current.clear()
         setConversationId(null)
         setTurns([])
         setStreaming(false)
         setWorkspaceDir('')
-    }, [])
+    }, [clearStopFallback])
 
     const updateWorkspaceDir = useCallback(async (dir: string) => {
         const clean = dir.trim()
@@ -306,11 +382,13 @@ export function useAgentStream(
     const loadConversation = useCallback(async (cid: string) => {
         const seq = ++loadSeqRef.current
         if (streamingRef.current && activeConvRef.current) {
+            stoppingRef.current = true
             void API.agentStop(activeConvRef.current).catch(() => {})
         }
         try {
             const detail = await API.agentGetConversation(cid)
             if (seq !== loadSeqRef.current) return
+            clearStopFallback()
             pendingEventsRef.current = []
             if (rafIdRef.current !== null) {
                 cancelAnimationFrame(rafIdRef.current)
@@ -319,6 +397,7 @@ export function useAgentStream(
             activeConvRef.current = detail.session.id
             activeRunIdRef.current = null
             pendingNewConvRef.current = false
+            streamingRef.current = false
             subRunToStepRef.current.clear()
             thoughtStartsRef.current.clear()
             setConversationId(detail.session.id)
@@ -351,9 +430,10 @@ export function useAgentStream(
             setStreaming(false)
         } catch (err) {
             if (seq !== loadSeqRef.current) return
+            clearStopFallback()
             toast.error(errMsg(err))
         }
-    }, [])
+    }, [clearStopFallback])
 
     const renameConversation = useCallback(
         async (cid: string, title: string) => {
@@ -372,10 +452,12 @@ export function useAgentStream(
             try {
                 await API.agentDeleteConversation(cid)
                 if (activeConvRef.current === cid) {
+                    clearStopFallback()
                     pendingEventsRef.current = []
                     activeConvRef.current = null
                     activeRunIdRef.current = null
                     pendingNewConvRef.current = false
+                    streamingRef.current = false
                     subRunToStepRef.current.clear()
                     thoughtStartsRef.current.clear()
                     setConversationId(null)
@@ -388,19 +470,22 @@ export function useAgentStream(
                 toast.error(errMsg(err))
             }
         },
-        [refreshConversations]
+        [refreshConversations, clearStopFallback]
     )
 
     const retryFromTurn = useCallback(
         (assistantTurnId: string) => {
-            if (streamingRef.current) return
+            if (streamingRef.current || stoppingRef.current) return
             const idx = turns.findIndex((t) => t.id === assistantTurnId)
             if (idx <= 0) return
             for (let i = idx - 1; i >= 0; i--) {
                 if (turns[i].role === 'user') {
                     const text = turns[i].content
                     const imgs = turns[i].images ?? []
-                    void sendMessage(text, extractMentions(text), imgs)
+                    // Note: backend agentChatSend currently has no replace-turn endpoint;
+                    // trim the failed UI turn pair atomically when retrying from the tail.
+                    const trimCount = idx === turns.length - 1 ? turns.length - i : 0
+                    void sendMessage(text, extractMentions(text), imgs, trimCount)
                     return
                 }
             }

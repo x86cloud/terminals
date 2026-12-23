@@ -283,7 +283,9 @@ pub async fn mongo_clone_collection(
     let mc = state.mongo.must_mongo(&id).await?;
     let r: MongoCloneCollReq =
         serde_json::from_value(req).map_err(|e| format!("参数解析失败: {}", e))?;
-    if r.source_coll.trim().is_empty() || r.target_coll.trim().is_empty() {
+    let s_coll = r.source_coll.trim();
+    let t_coll = r.target_coll.trim();
+    if s_coll.is_empty() || t_coll.is_empty() {
         return Err("源集合名和目标集合名不能为空".to_string());
     }
     let s_db = r.source_db.trim();
@@ -292,63 +294,102 @@ pub async fn mongo_clone_collection(
     } else {
         r.target_db.trim()
     };
+    if s_db == t_db && s_coll == t_coll {
+        return Err("目标集合不能与源集合相同".to_string());
+    }
 
-    let src_coll = mc
-        .client
-        .database(s_db)
-        .collection::<Document>(&r.source_coll);
-    let tgt_coll = mc
-        .client
-        .database(t_db)
-        .collection::<Document>(&r.target_coll);
+    let start = Instant::now();
+    let target_db_handle = mc.client.database(t_db);
+    let existing = target_db_handle
+        .list_collection_names()
+        .filter(doc! { "name": t_coll })
+        .await
+        .map_err(|e| {
+            mc.track(start, true);
+            mc.check_transport_error(&e);
+            format!("检查目标集合是否存在失败: {}", e)
+        })?;
+    let target_exists = !existing.is_empty();
+    if target_exists && !r.overwrite {
+        mc.track(start, true);
+        return Err(format!("目标集合 {}.{} 已存在，未允许覆盖", t_db, t_coll));
+    }
 
-    let _ = mc.client.database(t_db).create_collection(&r.target_coll).await;
+    let src_coll = mc.client.database(s_db).collection::<Document>(s_coll);
+    let tgt_coll = target_db_handle.collection::<Document>(t_coll);
 
-    if let Ok(mut idx_cur) = src_coll.list_indexes().await {
-        let mut new_models = Vec::new();
-        while let Some(Ok(idx)) = idx_cur.next().await {
-            let is_id = idx
-                .options
-                .as_ref()
-                .and_then(|o| o.name.as_deref())
-                .map(|n| n == "_id_")
-                .unwrap_or(false);
-            if !is_id {
-                new_models.push(idx);
-            }
+    if !target_exists {
+        target_db_handle
+            .create_collection(t_coll)
+            .await
+            .map_err(|e| {
+                mc.track(start, true);
+                mc.check_transport_error(&e);
+                format!("创建目标集合失败: {}", e)
+            })?;
+    }
+
+    let mut idx_cur = src_coll.list_indexes().await.map_err(|e| {
+        mc.track(start, true);
+        mc.check_transport_error(&e);
+        format!("读取源集合索引失败: {}", e)
+    })?;
+    let mut new_models = Vec::new();
+    while let Some(idx_res) = idx_cur.next().await {
+        let idx = idx_res.map_err(|e| {
+            mc.track(start, true);
+            format!("解析源集合索引失败: {}", e)
+        })?;
+        let is_id = idx
+            .options
+            .as_ref()
+            .and_then(|o| o.name.as_deref())
+            .map(|n| n == "_id_")
+            .unwrap_or(false);
+        if !is_id {
+            new_models.push(idx);
         }
-        if !new_models.is_empty() {
-            let _ = tgt_coll.create_indexes(new_models).await;
-        }
+    }
+    if !new_models.is_empty() {
+        tgt_coll.create_indexes(new_models).await.map_err(|e| {
+            mc.track(start, true);
+            mc.check_transport_error(&e);
+            format!("复制索引到目标集合失败: {}", e)
+        })?;
     }
 
     let mut copied_count = 0i64;
     if r.copy_data {
-        let mut cur_docs = src_coll
-            .find(Document::new())
-            .await
-            .map_err(|e| format!("读取源数据失败: {}", e))?;
+        let mut cur_docs = src_coll.find(Document::new()).await.map_err(|e| {
+            mc.track(start, true);
+            mc.check_transport_error(&e);
+            format!("读取源数据失败: {}", e)
+        })?;
         let mut batch = Vec::with_capacity(1000);
         while let Some(doc_res) = cur_docs.next().await {
-            let doc = doc_res.map_err(|e| format!("解析文档失败: {}", e))?;
+            let doc = doc_res.map_err(|e| {
+                mc.track(start, true);
+                format!("解析文档失败（已拷贝 {} 条）: {}", copied_count, e)
+            })?;
             batch.push(doc);
             if batch.len() >= 1000 {
-                let res = tgt_coll
-                    .insert_many(&batch)
-                    .await
-                    .map_err(|e| format!("插入目标集合失败: {}", e))?;
+                let res = tgt_coll.insert_many(&batch).await.map_err(|e| {
+                    mc.track(start, true);
+                    format!("插入目标集合失败（已拷贝 {} 条）: {}", copied_count, e)
+                })?;
                 copied_count += res.inserted_ids.len() as i64;
                 batch.clear();
             }
         }
         if !batch.is_empty() {
-            let res = tgt_coll
-                .insert_many(&batch)
-                .await
-                .map_err(|e| format!("插入目标集合失败: {}", e))?;
+            let res = tgt_coll.insert_many(&batch).await.map_err(|e| {
+                mc.track(start, true);
+                format!("插入目标集合失败（已拷贝 {} 条）: {}", copied_count, e)
+            })?;
             copied_count += res.inserted_ids.len() as i64;
         }
     }
 
+    mc.track(start, false);
     Ok(copied_count)
 }

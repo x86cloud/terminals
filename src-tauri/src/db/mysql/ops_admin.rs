@@ -204,7 +204,7 @@ impl MysqlManager {
         id: &str,
         limit: Option<i64>,
     ) -> Result<Vec<Map<String, Value>>, String> {
-        let lim = limit.unwrap_or(100).max(1);
+        let lim = limit.unwrap_or(100).clamp(1, 1000);
         let sql = format!(
             "SELECT * FROM mysql.slow_log ORDER BY start_time DESC LIMIT {}",
             lim

@@ -19,6 +19,7 @@ pub struct K8sClient {
     pub insecure: bool,
     pub default_namespace: String,
     pub(crate) ws_tls_connector: Option<tokio_tungstenite::Connector>,
+    pub(crate) ws_tunnel_addr: Option<std::net::SocketAddr>,
     pub(crate) ssh_tunnel: Option<Arc<Mutex<SshTunnel>>>,
 }
 
@@ -28,7 +29,12 @@ impl K8sClient {
         let target_info = auth.api_server.trim_end_matches('/').to_string();
         let mut base_url = target_info.clone();
         let mut ssh_tunnel_holder = None;
-        let mut insecure = auth.insecure;
+        let mut ws_tunnel_addr = None;
+        let insecure = auth.insecure;
+
+        let mut builder = reqwest::Client::builder()
+            .timeout(Duration::from_secs(20))
+            .danger_accept_invalid_certs(insecure);
 
         if cfg.k8s_ssh_enabled && !cfg.k8s_ssh_host.trim().is_empty() {
             let parsed_url = url::Url::parse(&base_url)
@@ -36,6 +42,10 @@ impl K8sClient {
             let remote_host = parsed_url
                 .host_str()
                 .ok_or_else(|| "API Server URL 缺少主机名".to_string())?
+                .to_string();
+            let remote_host_bare = remote_host
+                .trim_start_matches('[')
+                .trim_end_matches(']')
                 .to_string();
             let remote_port = parsed_url.port_or_known_default().unwrap_or(6443);
 
@@ -58,23 +68,44 @@ impl K8sClient {
                 &cfg.k8s_ssh_password,
                 &ssh_key,
                 &cfg.k8s_ssh_passphrase,
-                &remote_host,
+                &remote_host_bare,
                 remote_port,
                 None,
             )
             .await?;
 
-            base_url = format!("{}://{}", parsed_url.scheme(), tunnel.local_addr);
-            insecure = true;
+            if remote_host_bare.parse::<std::net::IpAddr>().is_ok() {
+                // Hyper bypasses custom resolvers for IP literals, so route via local tunnel address.
+                base_url = format!("{}://{}", parsed_url.scheme(), tunnel.local_addr);
+                ws_tunnel_addr = None;
+            } else {
+                // Keep original host in URL so TLS SNI and certificate hostname verification stay intact,
+                // while routing TCP traffic through the local SSH tunnel address.
+                let local_socket_addr: std::net::SocketAddr = tunnel
+                    .local_addr
+                    .parse()
+                    .map_err(|e| format!("解析 SSH 隧道本地地址失败 ({}): {}", tunnel.local_addr, e))?;
+                base_url = format!("{}://{}:{}", parsed_url.scheme(), remote_host, remote_port);
+                builder = builder.resolve(&remote_host_bare, local_socket_addr);
+                ws_tunnel_addr = Some(local_socket_addr);
+            }
             ssh_tunnel_holder = Some(Arc::new(Mutex::new(tunnel)));
         }
 
-        let mut builder = reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            .danger_accept_invalid_certs(insecure);
-
         if !insecure && !auth.ca_pem.is_empty() {
-            if let Ok(cert) = reqwest::Certificate::from_pem(&auth.ca_pem) {
+            let mut reader = std::io::BufReader::new(auth.ca_pem.as_slice());
+            let mut added = 0usize;
+            for cert_res in rustls_pemfile::certs(&mut reader) {
+                let cert_der =
+                    cert_res.map_err(|e| format!("解析 Kubernetes CA 证书失败: {}", e))?;
+                let req_cert = reqwest::Certificate::from_der(cert_der.as_ref())
+                    .map_err(|e| format!("加载 Kubernetes CA 证书失败: {}", e))?;
+                builder = builder.add_root_certificate(req_cert);
+                added += 1;
+            }
+            if added == 0 {
+                let cert = reqwest::Certificate::from_pem(&auth.ca_pem)
+                    .map_err(|e| format!("解析 Kubernetes CA 证书失败: {}", e))?;
                 builder = builder.add_root_certificate(cert);
             }
         }
@@ -85,9 +116,9 @@ impl K8sClient {
                 combined.push(b'\n');
             }
             combined.extend_from_slice(&auth.key_pem);
-            if let Ok(identity) = reqwest::Identity::from_pem(&combined) {
-                builder = builder.identity(identity);
-            }
+            let identity = reqwest::Identity::from_pem(&combined)
+                .map_err(|e| format!("加载 Kubernetes 客户端证书/私钥失败: {}", e))?;
+            builder = builder.identity(identity);
         }
 
         let mut default_headers = HeaderMap::new();
@@ -115,6 +146,7 @@ impl K8sClient {
             insecure,
             default_namespace: auth.namespace,
             ws_tls_connector,
+            ws_tunnel_addr,
             ssh_tunnel: ssh_tunnel_holder,
         })
     }
@@ -175,11 +207,32 @@ impl K8sClient {
             self.get_json("/api/v1/services"),
         );
 
-        let ver = ver_res.unwrap_or_default();
+        let mut errors = Vec::new();
+        let mut success_count = 0usize;
+
+        let ver = match ver_res {
+            Ok(v) => {
+                success_count += 1;
+                v
+            }
+            Err(e) => {
+                errors.push(format!("version: {}", e));
+                Value::Null
+            }
+        };
         let git_version = str_at(&ver, &["gitVersion"]).unwrap_or_else(|| "Unknown".to_string());
         let platform = str_at(&ver, &["platform"]).unwrap_or_else(|| "Unknown".to_string());
 
-        let nodes_v = nodes_res.unwrap_or_default();
+        let nodes_v = match nodes_res {
+            Ok(v) => {
+                success_count += 1;
+                v
+            }
+            Err(e) => {
+                errors.push(format!("nodes: {}", e));
+                Value::Null
+            }
+        };
         let mut nodes_total = 0usize;
         let mut nodes_ready = 0usize;
         if let Some(items) = nodes_v.get("items").and_then(|x| x.as_array()) {
@@ -191,12 +244,30 @@ impl K8sClient {
             }
         }
 
-        let ns_total = ns_res
-            .ok()
-            .and_then(|v| v.get("items")?.as_array().map(|a| a.len()))
-            .unwrap_or(0);
+        let ns_total = match ns_res {
+            Ok(v) => {
+                success_count += 1;
+                v.get("items")
+                    .and_then(|x| x.as_array())
+                    .map(|a| a.len())
+                    .unwrap_or(0)
+            }
+            Err(e) => {
+                errors.push(format!("namespaces: {}", e));
+                0
+            }
+        };
 
-        let pods_v = pods_res.unwrap_or_default();
+        let pods_v = match pods_res {
+            Ok(v) => {
+                success_count += 1;
+                v
+            }
+            Err(e) => {
+                errors.push(format!("pods: {}", e));
+                Value::Null
+            }
+        };
         let mut pods_total = 0usize;
         let mut pods_running = 0usize;
         if let Some(items) = pods_v.get("items").and_then(|x| x.as_array()) {
@@ -208,15 +279,37 @@ impl K8sClient {
             }
         }
 
-        let deployments_total = deploy_res
-            .ok()
-            .and_then(|v| v.get("items")?.as_array().map(|a| a.len()))
-            .unwrap_or(0);
+        let deployments_total = match deploy_res {
+            Ok(v) => {
+                success_count += 1;
+                v.get("items")
+                    .and_then(|x| x.as_array())
+                    .map(|a| a.len())
+                    .unwrap_or(0)
+            }
+            Err(e) => {
+                errors.push(format!("deployments: {}", e));
+                0
+            }
+        };
 
-        let services_total = svc_res
-            .ok()
-            .and_then(|v| v.get("items")?.as_array().map(|a| a.len()))
-            .unwrap_or(0);
+        let services_total = match svc_res {
+            Ok(v) => {
+                success_count += 1;
+                v.get("items")
+                    .and_then(|x| x.as_array())
+                    .map(|a| a.len())
+                    .unwrap_or(0)
+            }
+            Err(e) => {
+                errors.push(format!("services: {}", e));
+                0
+            }
+        };
+
+        if success_count == 0 {
+            return Err(format!("获取集群概览失败: {}", errors.join("; ")));
+        }
 
         Ok(K8sOverview {
             connected: true,
@@ -230,14 +323,43 @@ impl K8sClient {
             pods_running,
             deployments_total,
             services_total,
+            errors,
         })
     }
+}
+
+fn k8s_cfg_changed(a: &ServerConfig, b: &ServerConfig) -> bool {
+    a.host != b.host
+        || a.port != b.port
+        || a.password != b.password
+        || a.k8s_auth_mode != b.k8s_auth_mode
+        || a.k8s_kubeconfig_data != b.k8s_kubeconfig_data
+        || a.k8s_kubeconfig_path != b.k8s_kubeconfig_path
+        || a.k8s_context != b.k8s_context
+        || a.k8s_api_server != b.k8s_api_server
+        || a.k8s_auth_type != b.k8s_auth_type
+        || a.k8s_bearer_token != b.k8s_bearer_token
+        || a.k8s_ca_data != b.k8s_ca_data
+        || a.k8s_cert_data != b.k8s_cert_data
+        || a.k8s_key_data != b.k8s_key_data
+        || a.k8s_insecure_skip_tls != b.k8s_insecure_skip_tls
+        || a.k8s_namespace != b.k8s_namespace
+        || a.k8s_ssh_enabled != b.k8s_ssh_enabled
+        || a.k8s_ssh_host != b.k8s_ssh_host
+        || a.k8s_ssh_port != b.k8s_ssh_port
+        || a.k8s_ssh_user != b.k8s_ssh_user
+        || a.k8s_ssh_auth_type != b.k8s_ssh_auth_type
+        || a.k8s_ssh_password != b.k8s_ssh_password
+        || a.k8s_ssh_key_path != b.k8s_ssh_key_path
+        || a.k8s_ssh_key_data != b.k8s_ssh_key_data
+        || a.k8s_ssh_passphrase != b.k8s_ssh_passphrase
 }
 
 pub struct K8sManager {
     pub(crate) clients: RwLock<HashMap<String, K8sClient>>,
     pub(crate) configs: RwLock<HashMap<String, ServerConfig>>,
     pub(crate) exec_sessions: Arc<RwLock<HashMap<String, Arc<crate::container::k8s::exec::K8sExecSession>>>>,
+    pub(crate) connect_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 impl Default for K8sManager {
@@ -252,20 +374,50 @@ impl K8sManager {
             clients: RwLock::new(HashMap::new()),
             configs: RwLock::new(HashMap::new()),
             exec_sessions: Arc::new(RwLock::new(HashMap::new())),
+            connect_locks: Mutex::new(HashMap::new()),
         }
+    }
+
+    async fn acquire_connect_lock(&self, id: &str) -> Arc<Mutex<()>> {
+        let mut guard = self.connect_locks.lock().await;
+        if guard.len() > 64 {
+            guard.retain(|_, v| Arc::strong_count(v) > 1);
+        }
+        guard
+            .entry(id.to_string())
+            .or_insert_with(|| Arc::new(Mutex::new(())))
+            .clone()
     }
 
     pub async fn connect(&self, cfg: ServerConfig) -> Result<K8sClient, String> {
         let id = cfg.id.clone();
-        self.configs.write().await.insert(id.clone(), cfg.clone());
+        let lock = self.acquire_connect_lock(&id).await;
+        let _guard = lock.lock().await;
+
+        let changed = self
+            .configs
+            .read()
+            .await
+            .get(&id)
+            .map(|old_cfg| k8s_cfg_changed(old_cfg, &cfg))
+            .unwrap_or(false);
+
         if let Some(existing) = self.clients.read().await.get(&id).cloned() {
-            if existing.ping().await.is_ok() {
+            if !changed && existing.ping().await.is_ok() {
+                self.configs.write().await.insert(id, cfg);
                 return Ok(existing);
             }
-            existing.close().await;
+            if let Some(old) = self.clients.write().await.remove(&id) {
+                old.close().await;
+            }
         }
-        let cli = K8sClient::connect(cfg).await?;
-        cli.ping().await?;
+
+        let cli = K8sClient::connect(cfg.clone()).await?;
+        if let Err(e) = cli.ping().await {
+            cli.close().await;
+            return Err(e);
+        }
+        self.configs.write().await.insert(id.clone(), cfg);
         if let Some(old) = self.clients.write().await.insert(id, cli.clone()) {
             old.close().await;
         }
@@ -297,6 +449,14 @@ impl K8sManager {
         }
         if let Some(cli) = self.clients.write().await.remove(server_id) {
             cli.close().await;
+        }
+        {
+            let mut locks = self.connect_locks.lock().await;
+            if let Some(l) = locks.get(server_id) {
+                if Arc::strong_count(l) == 1 {
+                    locks.remove(server_id);
+                }
+            }
         }
         Ok(())
     }
@@ -370,6 +530,10 @@ impl K8sManager {
             c.close().await;
         }
         self.configs.write().await.clear();
+        self.connect_locks
+            .lock()
+            .await
+            .retain(|_, v| Arc::strong_count(v) > 1);
     }
 }
 

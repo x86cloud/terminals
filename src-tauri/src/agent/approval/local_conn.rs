@@ -69,6 +69,58 @@ pub async fn authorize_local_write(
     .await
 }
 
+/// Authorization gate for `wiki_write` and `wiki_ingest_raw`.
+pub async fn authorize_wiki_write(
+    runtime: &AgentRuntime,
+    action_kind: &'static str,
+    vault_root: &str,
+    rel_path: &str,
+    write_mode: &str,
+    existed: bool,
+    content: &str,
+    reason: &str,
+    ctx: &ToolCtx,
+) -> Result<(), String> {
+    let bytes = content.len();
+    let (preview, preview_truncated) = build_write_preview(content);
+    let session_key = format!("wiki:{}", vault_root.trim().replace('\\', "/"));
+    let prefix = format!("{}:{}", action_kind, rel_path);
+    let cmd_display = format!("{} ({}) {}", action_kind, write_mode, rel_path);
+    let deny_error = if action_kind == "wiki_ingest_raw" {
+        "用户拒绝归档该原始资料到 Wiki".to_string()
+    } else {
+        "用户拒绝写入该 Wiki 页面".to_string()
+    };
+    authorize_guarded_action(
+        runtime,
+        None,
+        "",
+        "",
+        ctx,
+        GuardedAction {
+            kind: action_kind,
+            action_label: "Wiki 写入",
+            risk: RiskLevel::Modify,
+            session_key: &session_key,
+            prefix: &prefix,
+            cmd_display: &cmd_display,
+            file_path: rel_path,
+            preview: Some(&preview),
+            reason,
+            verifier_reason: None,
+            allow_verifier: false,
+            allow_whitelist: false,
+            can_always_allow: false,
+            write_mode: Some(write_mode),
+            existed: Some(existed),
+            bytes: Some(bytes),
+            preview_truncated: Some(preview_truncated),
+            deny_error,
+        },
+    )
+    .await
+}
+
 /// Authorization gate for `conn_create` and `conn_activate`.
 pub async fn authorize_conn_action(
     runtime: &AgentRuntime,

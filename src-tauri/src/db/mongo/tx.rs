@@ -149,7 +149,6 @@ pub async fn mongo_transaction(
 
     let start = Instant::now();
     let mut results = Vec::with_capacity(parsed_ops.len());
-    let mut tx_err: Option<String> = None;
 
     for (i, op) in parsed_ops.into_iter().enumerate() {
         let c = mc
@@ -231,28 +230,22 @@ pub async fn mongo_transaction(
         match res {
             Ok(()) => results.push(serde_json::Value::Object(step)),
             Err(e) => {
-                tx_err = Some(e);
-                break;
+                let _ = session.abort_transaction().await;
+                mc.track(start, true);
+                return Err(e);
             }
         }
     }
 
-    if tx_err.is_none() {
-        if let Err(e) = session.commit_transaction().await {
-            tx_err = Some(format!("提交事务失败: {}", e));
-        }
-    } else {
-        let _ = session.abort_transaction().await;
+    if let Err(e) = session.commit_transaction().await {
+        mc.track(start, true);
+        return Err(format!("提交事务失败: {}", e));
     }
 
-    mc.track(start, tx_err.is_some());
-    let mut out = serde_json::json!({
+    mc.track(start, false);
+    Ok(serde_json::json!({
         "results": results,
-        "committed": tx_err.is_none(),
+        "committed": true,
         "durationMs": start.elapsed().as_millis() as i64,
-    });
-    if let Some(err_str) = tx_err {
-        out["error"] = serde_json::Value::String(err_str);
-    }
-    Ok(out)
+    }))
 }

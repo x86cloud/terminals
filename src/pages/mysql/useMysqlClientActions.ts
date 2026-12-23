@@ -185,7 +185,7 @@ export function useMysqlClientActions({
                         .map((item) => item.key)
                     if (dbTabKeys.length && !(await protectDrafts(scope, dbTabKeys))) return
                     try {
-                        await API.mysqlDropDatabase(serverId, dbName)
+                        await API.mysqlDropDatabase(serverId, dbName, true)
                         forceCloseTabs(dbTabKeys)
                         await refreshDatabasesOnly()
                     } catch (e: any) {
@@ -212,7 +212,7 @@ export function useMysqlClientActions({
                         if (isView) {
                             await API.mysqlRun(serverId, dbName, `DROP VIEW \`${table.replace(/`/g, '``')}\``)
                         } else {
-                            await API.mysqlDropTable(serverId, dbName, table)
+                            await API.mysqlDropTable(serverId, dbName, table, true)
                         }
                         forceCloseTabs([tabKey])
                         await loadTables(dbName)
@@ -235,7 +235,7 @@ export function useMysqlClientActions({
                 onConfirm: async () => {
                     setConfirm(emptyConfirm)
                     try {
-                        await API.mysqlTruncateTable(serverId, dbName, table)
+                        await API.mysqlTruncateTable(serverId, dbName, table, true)
                         await loadTables(dbName)
                         refreshTabs([JSON.stringify(['table', dbName, table])])
                     } catch (e: any) {

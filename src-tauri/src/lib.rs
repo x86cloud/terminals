@@ -301,6 +301,7 @@ pub fn run() {
             redis::redis_hash_field_del,
             redis::redis_list_push,
             redis::redis_list_pop,
+            redis::redis_list_remove_at,
             redis::redis_set_add,
             redis::redis_set_rem,
             redis::redis_zset_add,

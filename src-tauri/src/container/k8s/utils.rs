@@ -539,30 +539,39 @@ pub(crate) fn resolve_resource_paths(
                 if api_version.is_empty() {
                     return Err(format!("不支持的资源类型: {}", kind));
                 }
-                let prefix = if api_version.contains('/') {
-                    format!("/apis/{}", api_version)
+                let prefix = if let Some((group, version)) = api_version.split_once('/') {
+                    if version.contains('/') {
+                        return Err(format!("apiVersion 包含非法斜杠: {}", api_version));
+                    }
+                    let enc_group = encode_k8s_segment(group, "apiGroup")?;
+                    let enc_version = encode_k8s_segment(version, "apiVersion")?;
+                    format!("/apis/{}/{}", enc_group, enc_version)
                 } else {
-                    format!("/api/{}", api_version)
+                    let enc_version = encode_k8s_segment(api_version, "apiVersion")?;
+                    format!("/api/{}", enc_version)
                 };
                 let plural_str = if k_lower.ends_with('s') {
                     k_lower.clone()
                 } else {
                     format!("{}s", k_lower)
                 };
-                let coll = format!("{}/namespaces/{}/{}", prefix, ns, plural_str);
-                let item = format!("{}/{}", coll, name);
+                let enc_plural = encode_k8s_segment(&plural_str, "resource")?;
+                let enc_ns = encode_k8s_segment(ns, "namespace")?;
+                let enc_name = encode_k8s_segment(name, "name")?;
+                let coll = format!("{}/namespaces/{}/{}", prefix, enc_ns, enc_plural);
+                let item = format!("{}/{}", coll, enc_name);
                 return Ok((coll, item, api_version.to_string(), kind.to_string()));
             }
         };
 
     let coll_path = if namespaced {
-        validate_k8s_segment(ns, "namespace")?;
-        format!("{}/namespaces/{}/{}", base_prefix, ns, plural)
+        let enc_ns = encode_k8s_segment(ns, "namespace")?;
+        format!("{}/namespaces/{}/{}", base_prefix, enc_ns, plural)
     } else {
         format!("{}/{}", base_prefix, plural)
     };
-    validate_k8s_segment(name, "name")?;
-    let item_path = format!("{}/{}", coll_path, name);
+    let enc_name = encode_k8s_segment(name, "name")?;
+    let item_path = format!("{}/{}", coll_path, enc_name);
     Ok((
         coll_path,
         item_path,
@@ -575,7 +584,8 @@ pub(crate) fn validate_k8s_segment(val: &str, field: &str) -> Result<(), String>
     if val.is_empty() {
         return Err(format!("{} 不能为空", field));
     }
-    if val.contains('/')
+    if val == "."
+        || val.contains('/')
         || val.contains('\\')
         || val.contains('?')
         || val.contains('#')
@@ -586,6 +596,19 @@ pub(crate) fn validate_k8s_segment(val: &str, field: &str) -> Result<(), String>
         return Err(format!("{} 包含非法字符: {}", field, val));
     }
     Ok(())
+}
+
+pub(crate) fn encode_k8s_segment(val: &str, field: &str) -> Result<String, String> {
+    validate_k8s_segment(val, field)?;
+    let mut out = String::with_capacity(val.len());
+    for b in val.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    Ok(out)
 }
 
 pub(crate) fn parse_yaml_documents(yaml_content: &str) -> Result<Vec<Value>, String> {
@@ -642,5 +665,53 @@ pub fn parse_yaml_resource_summaries(
         .collect();
     summary_parts.sort();
     (list, summary_parts.join(", "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_builtin_resource_paths_valid_and_encoded() {
+        let (coll, item, ver, kind) =
+            resolve_resource_paths("Pod", "", "prod-ns", "my-pod").unwrap();
+        assert_eq!(coll, "/api/v1/namespaces/prod-ns/pods");
+        assert_eq!(item, "/api/v1/namespaces/prod-ns/pods/my-pod");
+        assert_eq!(ver, "v1");
+        assert_eq!(kind, "Pod");
+
+        let (_, cr_item, _, _) =
+            resolve_resource_paths("ClusterRole", "", "", "system:discovery").unwrap();
+        assert_eq!(
+            cr_item,
+            "/apis/rbac.authorization.k8s.io/v1/clusterroles/system%3Adiscovery"
+        );
+    }
+
+    #[test]
+    fn resolve_crd_fallback_validates_all_segments() {
+        let (coll, item, _, _) =
+            resolve_resource_paths("Widget", "example.io/v1alpha1", "team-a", "w-1").unwrap();
+        assert_eq!(coll, "/apis/example.io/v1alpha1/namespaces/team-a/widgets");
+        assert_eq!(
+            item,
+            "/apis/example.io/v1alpha1/namespaces/team-a/widgets/w-1"
+        );
+
+        assert!(resolve_resource_paths("Widget", "a/b/c", "default", "w-1").is_err());
+        assert!(resolve_resource_paths("Widget", "../v1", "default", "w-1").is_err());
+        assert!(resolve_resource_paths("Widget", "example.io/v1?x=1", "default", "w-1").is_err());
+        assert!(resolve_resource_paths("Widget", "example.io/v1", "../kube-system", "w-1").is_err());
+        assert!(resolve_resource_paths("Widget", "example.io/v1", "default", "a/b").is_err());
+        assert!(resolve_resource_paths("Widget#bad", "example.io/v1", "default", "w-1").is_err());
+    }
+
+    #[test]
+    fn encode_k8s_segment_rejects_traversal_and_specials() {
+        for bad in ["", ".", "..", "a/b", "a\\b", "a?b", "a#b", "a%20b", "a b", "a\nb"] {
+            assert!(encode_k8s_segment(bad, "name").is_err(), "should reject {bad:?}");
+        }
+        assert_eq!(encode_k8s_segment("app-1.0_test~v", "name").unwrap(), "app-1.0_test~v");
+    }
 }
 

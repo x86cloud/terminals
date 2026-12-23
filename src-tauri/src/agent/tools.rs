@@ -4,7 +4,7 @@ use futures_util::StreamExt;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::OnceLock;
 use std::time::Duration;
 use url::Url;
@@ -35,20 +35,18 @@ fn search_http_client() -> Result<&'static reqwest::Client, String> {
         .map_err(|e| e.clone())
 }
 
-fn fetch_http_client() -> Result<&'static reqwest::Client, String> {
-    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
-    CLIENT
-        .get_or_init(|| {
-            reqwest::Client::builder()
-                .timeout(Duration::from_secs(15))
-                .pool_idle_timeout(Duration::from_secs(90))
-                .redirect(reqwest::redirect::Policy::none())
-                .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
-                .build()
-                .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))
-        })
-        .as_ref()
-        .map_err(|e| e.clone())
+fn build_pinned_fetch_client(host: &str, addrs: &[SocketAddr]) -> Result<reqwest::Client, String> {
+    let mut builder = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36");
+    let host_clean = host.trim_matches(['[', ']']);
+    if host_clean.parse::<IpAddr>().is_err() && !addrs.is_empty() {
+        builder = builder.resolve_to_addrs(host_clean, addrs);
+    }
+    builder
+        .build()
+        .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))
 }
 
 fn re_tags() -> &'static Regex {
@@ -162,7 +160,7 @@ fn is_forbidden_ip(ip: IpAddr) -> bool {
     }
 }
 
-async fn validate_public_url(url: &Url) -> Result<(), String> {
+async fn validate_public_url(url: &Url) -> Result<Vec<SocketAddr>, String> {
     let scheme = url.scheme().to_ascii_lowercase();
     if scheme != "http" && scheme != "https" {
         return Err("仅支持抓取 http:// 或 https:// 协议的网页".to_string());
@@ -174,27 +172,29 @@ async fn validate_public_url(url: &Url) -> Result<(), String> {
     if host_lower == "localhost" || host_lower.ends_with(".localhost") {
         return Err("安全拦截：禁止访问本地或内网地址".to_string());
     }
+    let port = url
+        .port_or_known_default()
+        .unwrap_or(if scheme == "https" { 443 } else { 80 });
     if let Ok(ip) = host.trim_matches(['[', ']']).parse::<IpAddr>() {
         if is_forbidden_ip(ip) {
             return Err("安全拦截：禁止访问回环、链路本地或内网 IP 地址".to_string());
         }
-        return Ok(());
+        return Ok(vec![SocketAddr::new(ip, port)]);
     }
-    let port = url.port_or_known_default().unwrap_or(80);
     let addrs = tokio::net::lookup_host((host, port))
         .await
         .map_err(|e| format!("DNS 解析失败: {}", e))?;
-    let mut any = false;
+    let mut validated = Vec::new();
     for addr in addrs {
-        any = true;
         if is_forbidden_ip(addr.ip()) {
             return Err("安全拦截：目标域名解析到内网或保留 IP 地址".to_string());
         }
+        validated.push(addr);
     }
-    if !any {
+    if validated.is_empty() {
         return Err("DNS 解析未返回任何可用地址".to_string());
     }
-    Ok(())
+    Ok(validated)
 }
 
 async fn search_duckduckgo_html(
@@ -382,16 +382,19 @@ pub struct FetchedWebPage {
     pub content: String,
 }
 
-/// Fetches an HTTP/HTTPS web page with SSRF protection and streaming 1MB cap.
+/// Fetches an HTTP/HTTPS web page with SSRF protection (pinned DNS per hop) and streaming 1MB cap.
 pub async fn fetch_url_text(raw_url: &str, max_chars: usize) -> Result<FetchedWebPage, String> {
     let trimmed = raw_url.trim().to_string();
     let mut current_url =
         Url::parse(&trimmed).map_err(|e| format!("URL 格式无效: {}", e))?;
-    let client = fetch_http_client()?;
 
     let mut resp = None;
     for _ in 0..=MAX_REDIRECTS {
-        validate_public_url(&current_url).await?;
+        let validated_addrs = validate_public_url(&current_url).await?;
+        let host = current_url
+            .host_str()
+            .ok_or_else(|| "URL 缺少合法的主机名".to_string())?;
+        let client = build_pinned_fetch_client(host, &validated_addrs)?;
         let r = client
             .get(current_url.clone())
             .header(

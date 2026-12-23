@@ -16,7 +16,7 @@ pub async fn redis_pipeline(
     let rc = state.redis.get(&id).await?;
     let mut valid_cmds = Vec::new();
     for line in &commands {
-        if let Some(c) = parse_cmd_line(line) {
+        if let Some(c) = parse_cmd_line(line)? {
             valid_cmds.push(c);
         }
     }
@@ -67,26 +67,58 @@ pub async fn redis_transaction(
     commands: Vec<String>,
 ) -> Result<RedisTransactionResult, String> {
     let rc = state.redis.get(&id).await?;
-    if !watch.is_empty() {
-        let mut w_cmd = redis::cmd("WATCH");
-        for k in &watch {
-            if !k.trim().is_empty() {
-                w_cmd.arg(k.trim());
-            }
+    let mut clean_watch = Vec::with_capacity(watch.len());
+    for k in &watch {
+        let trimmed = k.trim();
+        if trimmed.is_empty() {
+            return Err("WATCH 键名不能为空或仅包含空白字符".to_string());
         }
-        let _ = rc.exec_cmd(&w_cmd).await;
+        clean_watch.push(trimmed.to_string());
     }
 
     let mut pipe = redis::pipe();
     pipe.atomic();
     for line in &commands {
-        if let Some(c) = parse_cmd_line(line) {
+        if let Some(c) = parse_cmd_line(line)? {
             pipe.add_command(c);
         }
     }
 
+    let exec_res = if let Some(cli) = &rc.single_client {
+        // Dedicated non-shared connection ensures WATCH and MULTI/EXEC stay on the same session.
+        let mut dedicated = cli
+            .get_multiplexed_async_connection()
+            .await
+            .map_err(|e| format!("获取独立事务连接失败: {}", e))?;
+        let cur_db = rc.cur_db.load(Ordering::Relaxed);
+        if cur_db > 0 {
+            let _: redis::Value = redis::cmd("SELECT")
+                .arg(cur_db)
+                .query_async(&mut dedicated)
+                .await
+                .map_err(|e| format!("切换事务连接数据库失败: {}", e))?;
+        }
+        if !clean_watch.is_empty() {
+            let mut w_cmd = redis::cmd("WATCH");
+            for k in &clean_watch {
+                w_cmd.arg(k);
+            }
+            let _: redis::Value = w_cmd
+                .query_async(&mut dedicated)
+                .await
+                .map_err(|e| format!("WATCH 执行失败: {}", e))?;
+        }
+        pipe.query_async::<redis::Value>(&mut dedicated)
+            .await
+            .map_err(|e| e.to_string())
+    } else if !clean_watch.is_empty() {
+        return Err("集群模式下暂不支持带 WATCH 的事务".to_string());
+    } else {
+        rc.exec_pipe(&pipe).await
+    };
+
     let mut results = Vec::new();
-    match rc.exec_pipe(&pipe).await {
+    match exec_res {
         Ok(redis::Value::Nil) => Ok(RedisTransactionResult {
             results,
             aborted: true,
@@ -151,6 +183,28 @@ pub async fn redis_queue_enqueue(
     Ok("ok".to_string())
 }
 
+fn parse_stream_entry(entry: &[redis::Value]) -> (String, serde_json::Value) {
+    let entry_id = entry.first().map(value_to_string).unwrap_or_default();
+    let mut payload_val = serde_json::Value::Null;
+    if let Some(redis::Value::Array(kvs)) = entry.get(1) {
+        let mut map = serde_json::Map::new();
+        let mut i = 0;
+        while i + 1 < kvs.len() {
+            map.insert(
+                value_to_string(&kvs[i]),
+                serde_json::Value::String(value_to_string(&kvs[i + 1])),
+            );
+            i += 2;
+        }
+        payload_val = if map.len() == 1 && map.contains_key("payload") {
+            map.remove("payload").unwrap_or(serde_json::Value::Null)
+        } else {
+            serde_json::Value::Object(map)
+        };
+    }
+    (entry_id, payload_val)
+}
+
 #[tauri::command]
 pub async fn redis_queue_dequeue(
     state: State<'_, AppState>,
@@ -161,39 +215,80 @@ pub async fn redis_queue_dequeue(
 ) -> Result<Option<RedisQueueItem>, String> {
     let rc = state.redis.get(&id).await?;
     if mode == "stream" {
-        let mut c = redis::cmd("XREAD");
-        c.arg("COUNT").arg(1);
-        if timeout > 0 {
-            c.arg("BLOCK").arg(timeout * 1000);
+        if timeout <= 0 {
+            // Atomic read + delete via Lua so concurrent consumers cannot receive the same message.
+            const SCRIPT: &str = r#"
+local entries = redis.call('XRANGE', KEYS[1], '-', '+', 'COUNT', 1)
+if #entries == 0 then return nil end
+local entry = entries[1]
+redis.call('XDEL', KEYS[1], entry[1])
+return entry
+"#;
+            let mut eval = redis::cmd("EVAL");
+            eval.arg(SCRIPT).arg(1).arg(&queue);
+            let val = rc.exec_cmd(&eval).await?;
+            if let redis::Value::Array(entry) = val {
+                let (entry_id, payload_val) = parse_stream_entry(&entry);
+                return Ok(Some(RedisQueueItem {
+                    id: entry_id,
+                    payload: payload_val,
+                    empty: false,
+                }));
+            }
+            return Ok(Some(RedisQueueItem {
+                id: String::new(),
+                payload: serde_json::Value::Null,
+                empty: true,
+            }));
         }
-        c.arg("STREAMS").arg(&queue).arg("0-0");
-        let val = rc.exec_cmd(&c).await?;
+
+        let cli = rc
+            .single_client
+            .as_ref()
+            .ok_or_else(|| "集群模式下暂不支持阻塞 Stream 出队".to_string())?;
+        let mut dedicated = cli
+            .get_multiplexed_async_connection()
+            .await
+            .map_err(|e| format!("获取独立 Stream 连接失败: {}", e))?;
+        let cur_db = rc.cur_db.load(Ordering::Relaxed);
+        if cur_db > 0 {
+            let _: redis::Value = redis::cmd("SELECT")
+                .arg(cur_db)
+                .query_async(&mut dedicated)
+                .await
+                .map_err(|e| format!("切换 Stream 连接数据库失败: {}", e))?;
+        }
+        let val: redis::Value = redis::cmd("XREAD")
+            .arg("COUNT")
+            .arg(1)
+            .arg("BLOCK")
+            .arg(timeout * 1000)
+            .arg("STREAMS")
+            .arg(&queue)
+            .arg("0-0")
+            .query_async(&mut dedicated)
+            .await
+            .map_err(|e| e.to_string())?;
         if let redis::Value::Array(streams) = val {
             if let Some(redis::Value::Array(stream_pair)) = streams.first() {
                 if let Some(redis::Value::Array(entries)) = stream_pair.get(1) {
                     if let Some(redis::Value::Array(entry)) = entries.first() {
-                        let entry_id = entry.first().map(value_to_string).unwrap_or_default();
-                        let mut payload_val = serde_json::Value::Null;
-                        if let Some(redis::Value::Array(kvs)) = entry.get(1) {
-                            let mut map = serde_json::Map::new();
-                            let mut i = 0;
-                            while i + 1 < kvs.len() {
-                                map.insert(
-                                    value_to_string(&kvs[i]),
-                                    serde_json::Value::String(value_to_string(&kvs[i + 1])),
-                                );
-                                i += 2;
-                            }
-                            payload_val = if map.len() == 1 && map.contains_key("payload") {
-                                map.remove("payload").unwrap_or(serde_json::Value::Null)
-                            } else {
-                                serde_json::Value::Object(map)
-                            };
-                        }
+                        let (entry_id, payload_val) = parse_stream_entry(entry);
                         if !entry_id.is_empty() {
-                            let mut del = redis::cmd("XDEL");
-                            del.arg(&queue).arg(&entry_id);
-                            let _ = rc.exec_cmd(&del).await;
+                            let deleted: redis::Value = redis::cmd("XDEL")
+                                .arg(&queue)
+                                .arg(&entry_id)
+                                .query_async(&mut dedicated)
+                                .await
+                                .map_err(|e| {
+                                    format!("Stream 出队后删除消息 {} 失败: {}", entry_id, e)
+                                })?;
+                            if value_to_i64(&deleted).unwrap_or(0) == 0 {
+                                return Err(format!(
+                                    "Stream 消息 {} 已被其他消费者移除或删除失败",
+                                    entry_id
+                                ));
+                            }
                         }
                         return Ok(Some(RedisQueueItem {
                             id: entry_id,
@@ -290,10 +385,7 @@ pub async fn redis_slow_log(
     let n = if count <= 0 { 50 } else { count };
     let mut c = redis::cmd("SLOWLOG");
     c.arg("GET").arg(n);
-    let val = match rc.exec_cmd(&c).await {
-        Ok(v) => v,
-        Err(_) => return Ok(Vec::new()),
-    };
+    let val = rc.exec_cmd(&c).await?;
     let mut entries = Vec::new();
     if let redis::Value::Array(items) = val {
         for item in items {

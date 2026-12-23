@@ -125,14 +125,14 @@ export const mysqlApi = {
     mysqlCloseEx: mysqlClose,
     mysqlCreateDatabase: (serverId: string, name: string, charset: string): Promise<void> =>
         invoke<void>('mysql_create_database', { serverId, name, charset }),
-    mysqlDropDatabase: (serverId: string, name: string): Promise<void> =>
-        invoke<void>('mysql_drop_database', { serverId, name }),
+    mysqlDropDatabase: (serverId: string, name: string, confirmed = false): Promise<void> =>
+        invoke<void>('mysql_drop_database', { serverId, name, confirmed }),
     mysqlCreateTable: (serverId: string, dbName: string, table: string, defs: string): Promise<void> =>
         invoke<void>('mysql_create_table', { serverId, dbName, table, defs }),
-    mysqlDropTable: (serverId: string, dbName: string, table: string): Promise<void> =>
-        invoke<void>('mysql_drop_table', { serverId, dbName, table }),
-    mysqlTruncateTable: (serverId: string, dbName: string, table: string): Promise<void> =>
-        invoke<void>('mysql_truncate_table', { serverId, dbName, table }),
+    mysqlDropTable: (serverId: string, dbName: string, table: string, confirmed = false): Promise<void> =>
+        invoke<void>('mysql_drop_table', { serverId, dbName, table, confirmed }),
+    mysqlTruncateTable: (serverId: string, dbName: string, table: string, confirmed = false): Promise<void> =>
+        invoke<void>('mysql_truncate_table', { serverId, dbName, table, confirmed }),
     mysqlTableStatus: (serverId: string, dbName: string): Promise<Array<Record<string, any>>> =>
         invoke<Array<Record<string, any>>>('mysql_table_status', { serverId, dbName }).then(
             (r) => r || []
@@ -167,8 +167,8 @@ export const mysqlApi = {
         lock: boolean
     ): Promise<void> =>
         invoke<void>('mysql_create_user', { serverId, user, host, password, authPlugin, lock }),
-    mysqlDropUser: (serverId: string, user: string, host: string): Promise<void> =>
-        invoke<void>('mysql_drop_user', { serverId, user, host }),
+    mysqlDropUser: (serverId: string, user: string, host: string, confirmed = false): Promise<void> =>
+        invoke<void>('mysql_drop_user', { serverId, user, host, confirmed }),
     mysqlChangeUserPassword: (
         serverId: string,
         user: string,
@@ -190,7 +190,8 @@ export const mysqlApi = {
         dbName: string,
         table: string,
         privs: string[],
-        withGrantOption: boolean
+        withGrantOption: boolean,
+        confirmed = false
     ): Promise<void> =>
         invoke<void>('mysql_grant_privileges', {
             serverId,
@@ -200,6 +201,7 @@ export const mysqlApi = {
             table,
             privs,
             withGrantOption,
+            confirmed,
         }),
     mysqlRevokePrivileges: (
         serverId: string,
@@ -210,8 +212,13 @@ export const mysqlApi = {
         privs: string[]
     ): Promise<void> =>
         invoke<void>('mysql_revoke_privileges', { serverId, user, host, dbName, table, privs }),
-    mysqlRevokeAllPrivileges: (serverId: string, user: string, host: string): Promise<void> =>
-        invoke<void>('mysql_revoke_all_privileges', { serverId, user, host }),
+    mysqlRevokeAllPrivileges: (
+        serverId: string,
+        user: string,
+        host: string,
+        confirmed = false
+    ): Promise<void> =>
+        invoke<void>('mysql_revoke_all_privileges', { serverId, user, host, confirmed }),
     mysqlStatus: (serverId: string): Promise<Record<string, any>> =>
         invoke<Record<string, any>>('mysql_status', { serverId }).then((r) => r || {}),
     mysqlVariables: (serverId: string): Promise<Record<string, any>> =>

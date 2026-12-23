@@ -189,6 +189,8 @@ pub async fn redis_get(
         ttl,
         value: String::new(),
         size: 0,
+        truncated: false,
+        loaded_count: 0,
         raw_json: None,
     };
 
@@ -198,6 +200,8 @@ pub async fn redis_get(
             c.arg(&key);
             let s = value_to_string(&rc.exec_cmd(&c).await?);
             val.size = s.len() as i64;
+            val.loaded_count = s.len();
+            val.truncated = false;
             if rc.ser == "json" {
                 if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&s) {
                     val.raw_json = Some(parsed);
@@ -220,7 +224,11 @@ pub async fn redis_get(
             let res = rc.exec_cmd(&c).await?;
             let mut map = serde_json::Map::new();
             let mut lines = Vec::new();
+            let mut scan_incomplete = false;
             if let redis::Value::Array(outer) = res {
+                if let Some(cur_val) = outer.first() {
+                    scan_incomplete = value_to_string(cur_val) != "0";
+                }
                 if let Some(items) = outer.get(1) {
                     match items {
                         redis::Value::Array(arr) => {
@@ -247,7 +255,9 @@ pub async fn redis_get(
                     }
                 }
             }
+            val.loaded_count = map.len();
             val.size = if total_len > 0 { total_len } else { map.len() as i64 };
+            val.truncated = scan_incomplete || (total_len > 0 && (map.len() as i64) < total_len);
             val.value = lines.join("\n");
             val.raw_json = Some(serde_json::Value::Object(map));
         }
@@ -270,7 +280,9 @@ pub async fn redis_get(
                     list.push(value_to_string(&item));
                 }
             }
+            val.loaded_count = list.len();
             val.size = if total_len > 0 { total_len } else { list.len() as i64 };
+            val.truncated = total_len > 0 && (list.len() as i64) < total_len;
             val.value = list.join("\n");
             val.raw_json = Some(serde_json::json!(list));
         }
@@ -288,14 +300,20 @@ pub async fn redis_get(
             c.arg(&key).arg(0).arg("COUNT").arg(500);
             let res = rc.exec_cmd(&c).await?;
             let mut members = Vec::new();
+            let mut scan_incomplete = false;
             if let redis::Value::Array(outer) = res {
+                if let Some(cur_val) = outer.first() {
+                    scan_incomplete = value_to_string(cur_val) != "0";
+                }
                 if let Some(redis::Value::Array(arr) | redis::Value::Set(arr)) = outer.get(1) {
                     for item in arr {
                         members.push(value_to_string(item));
                     }
                 }
             }
+            val.loaded_count = members.len();
             val.size = if total_len > 0 { total_len } else { members.len() as i64 };
+            val.truncated = scan_incomplete || (total_len > 0 && (members.len() as i64) < total_len);
             val.value = members.join("\n");
             val.raw_json = Some(serde_json::json!(members));
         }
@@ -329,11 +347,22 @@ pub async fn redis_get(
                     i += 2;
                 }
             }
+            val.loaded_count = z_list.len();
             val.size = if total_len > 0 { total_len } else { z_list.len() as i64 };
+            val.truncated = total_len > 0 && (z_list.len() as i64) < total_len;
             val.value = lines.join("\n");
             val.raw_json = Some(serde_json::Value::Array(z_list));
         }
         "stream" => {
+            let mut xlen_cmd = redis::cmd("XLEN");
+            xlen_cmd.arg(&key);
+            let total_len = rc
+                .exec_cmd(&xlen_cmd)
+                .await
+                .ok()
+                .and_then(|v| value_to_i64(&v))
+                .unwrap_or(0);
+
             let mut c = redis::cmd("XREVRANGE");
             c.arg(&key).arg("+").arg("-").arg("COUNT").arg(100);
             let res = rc.exec_cmd(&c).await?;
@@ -365,7 +394,9 @@ pub async fn redis_get(
                     }
                 }
             }
-            val.size = stream_list.len() as i64;
+            val.loaded_count = stream_list.len();
+            val.size = if total_len > 0 { total_len } else { stream_list.len() as i64 };
+            val.truncated = total_len > 0 && (stream_list.len() as i64) < total_len;
             val.value = lines.join("\n---\n");
             val.raw_json = Some(serde_json::Value::Array(stream_list));
         }
@@ -390,19 +421,30 @@ pub async fn redis_set(
     typ: String,
     val: String,
     ttl: i64,
+    overwrite: Option<bool>,
 ) -> Result<(), String> {
     let rc = state.redis.get(&id).await?;
+    let allow_overwrite = overwrite.unwrap_or(false);
+    let exists_err = || format!("键 \"{}\" 已存在，如需覆盖请勾选允许覆盖", key);
+
     if typ == "string" {
         let mut c = redis::cmd("SET");
         c.arg(&key).arg(&val);
+        if !allow_overwrite {
+            c.arg("NX");
+        }
         if ttl > 0 {
             c.arg("EX").arg(ttl);
         }
-        rc.exec_cmd(&c).await?;
+        let res = rc.exec_cmd(&c).await?;
+        if !allow_overwrite && matches!(res, redis::Value::Nil) {
+            return Err(exists_err());
+        }
         return Ok(());
     }
 
     if typ == "stream" {
+        let mut entries: Vec<Vec<(String, String)>> = Vec::new();
         for line in split_lines(&val) {
             let trimmed = line.trim();
             if trimmed.is_empty() || trimmed == "---" {
@@ -415,18 +457,138 @@ pub async fn redis_set(
                 }
             }
             if !fields.is_empty() {
-                let mut xa = redis::cmd("XADD");
-                xa.arg(&key).arg("*");
-                for (fk, fv) in fields {
-                    xa.arg(fk).arg(fv);
-                }
-                rc.exec_cmd(&xa).await?;
+                entries.push(fields);
             }
+        }
+        if !allow_overwrite {
+            const SCRIPT: &str = r#"
+if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
+local ttl = tonumber(ARGV[1])
+local i = 2
+while i <= #ARGV do
+    local cnt = tonumber(ARGV[i])
+    i = i + 1
+    if cnt and cnt > 0 then
+        redis.call('XADD', KEYS[1], '*', unpack(ARGV, i, i + cnt - 1))
+        i = i + cnt
+    end
+end
+if ttl and ttl > 0 then redis.call('EXPIRE', KEYS[1], ttl) end
+return 1
+"#;
+            let mut eval = redis::cmd("EVAL");
+            eval.arg(SCRIPT).arg(1).arg(&key).arg(ttl);
+            for fields in entries {
+                eval.arg(fields.len() * 2);
+                for (fk, fv) in fields {
+                    eval.arg(fk).arg(fv);
+                }
+            }
+            let res = rc.exec_cmd(&eval).await?;
+            if value_to_i64(&res) == Some(0) {
+                return Err(exists_err());
+            }
+            return Ok(());
+        }
+        for fields in entries {
+            let mut xa = redis::cmd("XADD");
+            xa.arg(&key).arg("*");
+            for (fk, fv) in fields {
+                xa.arg(fk).arg(fv);
+            }
+            rc.exec_cmd(&xa).await?;
         }
         if ttl > 0 {
             let mut exp = redis::cmd("EXPIRE");
             exp.arg(&key).arg(ttl);
-            let _ = rc.exec_cmd(&exp).await;
+            rc.exec_cmd(&exp).await?;
+        }
+        return Ok(());
+    }
+
+    if !allow_overwrite {
+        let mut args: Vec<String> = Vec::new();
+        let write_cmd = match typ.as_str() {
+            "list" => {
+                let items: Vec<String> = serde_json::from_str(&val)
+                    .ok()
+                    .unwrap_or_else(|| split_lines(&val));
+                args = items;
+                "RPUSH"
+            }
+            "set" => {
+                let items: Vec<String> = serde_json::from_str(&val)
+                    .ok()
+                    .unwrap_or_else(|| split_lines(&val));
+                args = items;
+                "SADD"
+            }
+            "hash" => {
+                let pairs: Vec<(String, String)> =
+                    if let Ok(map) = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&val) {
+                        map.into_iter()
+                            .map(|(k, v)| {
+                                let s = match v {
+                                    serde_json::Value::String(s) => s,
+                                    other => other.to_string(),
+                                };
+                                (k, s)
+                            })
+                            .collect()
+                    } else {
+                        pairs_to_map(&val)
+                    };
+                for (fk, fv) in pairs {
+                    args.push(fk);
+                    args.push(fv);
+                }
+                "HSET"
+            }
+            "zset" => {
+                let pairs: Vec<(String, f64)> =
+                    if let Ok(arr) = serde_json::from_str::<Vec<serde_json::Value>>(&val) {
+                        arr.into_iter()
+                            .filter_map(|item| {
+                                let m = item.get("member")?.as_str()?.to_string();
+                                let s = item.get("score")?.as_f64().unwrap_or(0.0);
+                                Some((m, s))
+                            })
+                            .collect()
+                    } else {
+                        zset_to_pairs(&val)
+                    };
+                for (member, score) in pairs {
+                    args.push(score.to_string());
+                    args.push(member);
+                }
+                "ZADD"
+            }
+            _ => return Err(format!("不支持的 keyType: {}", typ)),
+        };
+
+        let script = format!(
+            r#"
+if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
+if #ARGV > 1 then
+    for i = 2, #ARGV, 1000 do
+        local j = math.min(i + 999, #ARGV)
+        redis.call('{}', KEYS[1], unpack(ARGV, i, j))
+    end
+    local ttl = tonumber(ARGV[1])
+    if ttl and ttl > 0 then redis.call('EXPIRE', KEYS[1], ttl) end
+end
+return 1
+"#,
+            write_cmd
+        );
+        let mut eval = redis::cmd("EVAL");
+        eval.arg(script).arg(1).arg(&key).arg(ttl);
+        for a in args {
+            eval.arg(a);
+        }
+        let res = rc.exec_cmd(&eval).await?;
+        if value_to_i64(&res) == Some(0) {
+            return Err(exists_err());
         }
         return Ok(());
     }
@@ -572,7 +734,7 @@ pub async fn redis_raw(
     cmd: String,
 ) -> Result<serde_json::Value, String> {
     let rc = state.redis.get(&id).await?;
-    let c = parse_cmd_line(&cmd).ok_or_else(|| "命令不能为空".to_string())?;
+    let c = parse_cmd_line(&cmd)?.ok_or_else(|| "命令不能为空".to_string())?;
     let val = rc.exec_cmd(&c).await?;
     Ok(serde_json::json!({
         "result": format_redis_result(&val),
@@ -690,6 +852,41 @@ pub async fn redis_list_pop(
     c.arg(&key);
     let val = rc.exec_cmd(&c).await?;
     Ok(value_to_string(&val))
+}
+
+#[tauri::command]
+pub async fn redis_list_remove_at(
+    state: State<'_, AppState>,
+    id: String,
+    key: String,
+    index: i64,
+    expected_value: String,
+) -> Result<(), String> {
+    let rc = state.redis.get(&id).await?;
+    let sentinel = format!("__terminal_list_del_{}__", uuid::Uuid::new_v4());
+    const SCRIPT: &str = r#"
+local idx = tonumber(ARGV[1])
+local cur = redis.call('LINDEX', KEYS[1], idx)
+if cur == false then return -1 end
+if cur ~= ARGV[2] then return -2 end
+local sentinel = ARGV[3]
+redis.call('LSET', KEYS[1], idx, sentinel)
+return redis.call('LREM', KEYS[1], 1, sentinel)
+"#;
+    let mut eval = redis::cmd("EVAL");
+    eval.arg(SCRIPT)
+        .arg(1)
+        .arg(&key)
+        .arg(index)
+        .arg(&expected_value)
+        .arg(&sentinel);
+    let res = rc.exec_cmd(&eval).await?;
+    match value_to_i64(&res) {
+        Some(1) => Ok(()),
+        Some(-1) => Err(format!("索引 [{}] 处元素已不存在，请刷新列表后重试", index)),
+        Some(-2) => Err(format!("索引 [{}] 处元素已被并发修改，请刷新列表后重试", index)),
+        _ => Err(format!("删除索引 [{}] 处元素失败，请刷新列表后重试", index)),
+    }
 }
 
 #[tauri::command]

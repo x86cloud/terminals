@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui'
 import { Plus, Link as LinkIcon, BarChart2, Bot, BookOpen } from 'lucide-react'
@@ -7,17 +7,6 @@ import SessionPaneRenderer from '@/components/app/SessionPaneRenderer'
 import a from '@/components/app/Stage.module.less'
 import { AppSettings } from '@/types'
 import { useSession } from '@/contexts/SessionContext'
-
-const hiddenPane = { display: 'none' as const }
-const shownPane = {
-    display: 'flex' as const,
-    flexDirection: 'column' as const,
-    flex: 1,
-    minHeight: 0,
-    minWidth: 0,
-    width: '100%',
-    height: '100%',
-}
 
 const SESSION_KINDS = [
     'docker',
@@ -29,6 +18,50 @@ const SESSION_KINDS = [
     'mongo',
     'sqlite',
 ] as const
+
+type SessionPaneKind = 'ssh' | (typeof SESSION_KINDS)[number]
+
+const StageSessionPane = memo(function StageSessionPane({
+    kind,
+    session,
+    active,
+    nativeDrop,
+    settings,
+    onPathChange,
+    onCloseSession,
+    onRedisDbChange,
+    onDbSelect,
+}: {
+    kind: SessionPaneKind
+    session: any
+    active: boolean
+    nativeDrop?: boolean
+    settings?: AppSettings
+    onPathChange?: (sessionId: string, p: string) => void
+    onCloseSession: (kind: SessionPaneKind, id: string) => void
+    onRedisDbChange?: (id: string, db: number, dbSize: number) => void
+    onDbSelect?: (dbKind: 'mysql' | 'postgres' | 'mongo', id: string, database: string) => void
+}) {
+    const handleClose = useCallback(() => {
+        onCloseSession(kind, session.id)
+    }, [kind, onCloseSession, session.id])
+
+    return (
+        <div className={active ? `${a.paneLayer} ${a.paneLayerActive}` : a.paneLayer} aria-hidden={!active}>
+            <SessionPaneRenderer
+                kind={kind}
+                session={session}
+                active={active}
+                nativeDrop={nativeDrop}
+                settings={settings}
+                onPathChange={onPathChange}
+                onClose={handleClose}
+                onRedisDbChange={onRedisDbChange}
+                onDbSelect={onDbSelect}
+            />
+        </div>
+    )
+})
 
 export interface StageProps {
     nativeDrop: boolean
@@ -61,6 +94,17 @@ export default function Stage({
     } = useSession()
 
     const activeSshId = activeTarget?.kind === 'ssh' ? activeTarget.id : null
+
+    const handleCloseSession = useCallback(
+        (kind: SessionPaneKind, id: string) => {
+            void closeSession(kind, id)
+        },
+        [closeSession],
+    )
+    const handleCloseDevtools = useCallback(() => closeTool('devtools'), [closeTool])
+    const handleCloseApi = useCallback(() => closeTool('api'), [closeTool])
+    const handleCloseAgent = useCallback(() => closeTool('agent'), [closeTool])
+    const handleCloseWiki = useCallback(() => closeTool('wiki'), [closeTool])
 
     const handleRedisDbChange = useCallback(
         (id: string, db: number, dbSize: number) => updateSession('redis', id, { db, dbSize }),
@@ -124,7 +168,7 @@ export default function Stage({
             {sessions.ssh
                 .filter((s) => !detachedKeys.has(`ssh:${s.id}`))
                 .map((s) => (
-                    <SessionPaneRenderer
+                    <StageSessionPane
                         key={s.id}
                         kind="ssh"
                         session={s}
@@ -132,71 +176,79 @@ export default function Stage({
                         nativeDrop={nativeDrop}
                         settings={settings}
                         onPathChange={onPathChange}
-                        onClose={() => void closeSession('ssh', s.id)}
+                        onCloseSession={handleCloseSession}
                     />
                 ))}
 
             {SESSION_KINDS.map((kind) =>
                 sessions[kind]
                     .filter((s) => !detachedKeys.has(`${kind}:${s.id}`))
-                    .map((s) => {
-                        const isActive = activeTarget?.kind === kind && activeTarget.id === s.id
-                        return (
-                            <div key={s.id} style={isActive ? shownPane : hiddenPane}>
-                                <SessionPaneRenderer
-                                    kind={kind}
-                                    session={s}
-                                    active={isActive}
-                                    onClose={() => void closeSession(kind, s.id)}
-                                    onRedisDbChange={handleRedisDbChange}
-                                    onDbSelect={handleDbSelect}
-                                />
-                            </div>
-                        )
-                    })
+                    .map((s) => (
+                        <StageSessionPane
+                            key={s.id}
+                            kind={kind}
+                            session={s}
+                            active={activeTarget?.kind === kind && activeTarget.id === s.id}
+                            onCloseSession={handleCloseSession}
+                            onRedisDbChange={handleRedisDbChange}
+                            onDbSelect={handleDbSelect}
+                        />
+                    ))
             )}
 
             {tools.devtools.open && !detachedKeys.has('devtools') && (
-                <div style={activeTarget?.kind === 'devtools' ? shownPane : hiddenPane}>
+                <div
+                    className={activeTarget?.kind === 'devtools' ? `${a.paneLayer} ${a.paneLayerActive}` : a.paneLayer}
+                    aria-hidden={activeTarget?.kind !== 'devtools'}
+                >
                     <SessionPaneRenderer
                         kind="devtools"
                         active={activeTarget?.kind === 'devtools'}
-                        onClose={() => closeTool('devtools')}
+                        onClose={handleCloseDevtools}
                     />
                 </div>
             )}
 
             {tools.api.open && !detachedKeys.has('api') && (
-                <div style={activeTarget?.kind === 'api' ? shownPane : hiddenPane}>
+                <div
+                    className={activeTarget?.kind === 'api' ? `${a.paneLayer} ${a.paneLayerActive}` : a.paneLayer}
+                    aria-hidden={activeTarget?.kind !== 'api'}
+                >
                     <SessionPaneRenderer
                         kind="api"
                         active={activeTarget?.kind === 'api'}
-                        onClose={() => closeTool('api')}
+                        onClose={handleCloseApi}
                     />
                 </div>
             )}
 
             {tools.agent.open && (
-                <div style={activeTarget?.kind === 'agent' ? shownPane : hiddenPane}>
+                <div
+                    className={activeTarget?.kind === 'agent' ? `${a.paneLayer} ${a.paneLayerActive}` : a.paneLayer}
+                    aria-hidden={activeTarget?.kind !== 'agent'}
+                >
                     <SessionPaneRenderer
                         kind="agent"
                         active={activeTarget?.kind === 'agent'}
                         settings={settings}
                         onOpenSettings={onOpenSettings}
                         onAwaitingApprovalChange={setAgentAwaitingApproval}
-                        onClose={() => closeTool('agent')}
+                        onClose={handleCloseAgent}
                     />
                 </div>
             )}
 
             {tools.wiki.open && !detachedKeys.has('wiki') && (
-                <div style={activeTarget?.kind === 'wiki' ? shownPane : hiddenPane}>
+                <div
+                    className={activeTarget?.kind === 'wiki' ? `${a.paneLayer} ${a.paneLayerActive}` : a.paneLayer}
+                    aria-hidden={activeTarget?.kind !== 'wiki'}
+                >
                     <SessionPaneRenderer
                         kind="wiki"
                         active={activeTarget?.kind === 'wiki'}
                         settings={settings}
                         onUpdateSettings={onUpdateSettings}
-                        onClose={() => closeTool('wiki')}
+                        onClose={handleCloseWiki}
                     />
                 </div>
             )}

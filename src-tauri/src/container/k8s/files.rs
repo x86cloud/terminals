@@ -68,14 +68,27 @@ async fn write_pod_file_bytes(
     remote_path: &str,
     data: &[u8],
 ) -> Result<(), String> {
+    if data.len() > MAX_K8S_TRANSFER_BYTES {
+        return Err(format!(
+            "文件超过 {} MB Pod Exec 传输上限",
+            MAX_K8S_TRANSFER_BYTES / (1024 * 1024)
+        ));
+    }
     let b64 = BASE64.encode(data);
     let b64_bytes = b64.as_bytes();
+    let (parent_dir, file_name) = split_parent_and_name(remote_path)?;
+    let tmp_name = format!(".{}.xterminal-tmp-{}", file_name, uuid::Uuid::new_v4().simple());
+    let tmp_path = join_container_path(&parent_dir, &tmp_name);
     let q = shell_quote(remote_path);
-    let (parent_dir, _) = split_parent_and_name(remote_path)?;
     let q_parent = shell_quote(&parent_dir);
+    let q_tmp = shell_quote(&tmp_path);
     let script = format!(
-        "mkdir -p {q_parent} && head -c {len} | base64 -d > {q}",
+        "set -e; mkdir -p {q_parent}; trap 'rm -f {q_tmp}' EXIT; \
+         head -c {len} | base64 -d > {q_tmp}; \
+         if [ -f {q} ]; then chmod --reference={q} {q_tmp} 2>/dev/null || true; fi; \
+         mv -f {q_tmp} {q}; trap - EXIT",
         q_parent = q_parent,
+        q_tmp = q_tmp,
         len = b64_bytes.len(),
         q = q
     );
@@ -240,8 +253,16 @@ pub async fn k8s_upload_container_data(
     remote_path: String,
     data_base64: String,
 ) -> Result<(), String> {
+    let trimmed_b64 = data_base64.trim();
+    let max_b64_len = (MAX_K8S_TRANSFER_BYTES.saturating_mul(4) / 3).saturating_add(1024);
+    if trimmed_b64.len() > max_b64_len {
+        return Err(format!(
+            "文件超过 {} MB Pod Exec 传输上限",
+            MAX_K8S_TRANSFER_BYTES / (1024 * 1024)
+        ));
+    }
     let bytes = BASE64
-        .decode(data_base64.trim())
+        .decode(trimmed_b64)
         .map_err(|e| format!("解码上传数据失败: {}", e))?;
     if bytes.len() > MAX_K8S_TRANSFER_BYTES {
         return Err(format!(

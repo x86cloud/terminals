@@ -62,6 +62,42 @@ impl MongoStats {
     }
 }
 
+pub(crate) struct TempPemGuard {
+    path: PathBuf,
+}
+
+impl TempPemGuard {
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+impl Drop for TempPemGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+fn write_temp_pem(safe_id: &str, contents: &[u8]) -> Result<TempPemGuard, String> {
+    use std::io::Write;
+    let filename = format!("xterminal_mongo_{}_{}.pem", safe_id, uuid::Uuid::new_v4().simple());
+    let tmp_path = std::env::temp_dir().join(filename);
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts
+        .open(&tmp_path)
+        .map_err(|e| format!("创建 MongoDB 临时证书文件失败: {}", e))?;
+    let guard = TempPemGuard { path: tmp_path };
+    file.write_all(contents)
+        .map_err(|e| format!("写入 MongoDB 客户端证书失败: {}", e))?;
+    Ok(guard)
+}
+
 #[allow(dead_code)]
 pub(crate) struct MongoClientEntry {
     pub(crate) id: String,
@@ -72,6 +108,7 @@ pub(crate) struct MongoClientEntry {
     pub(crate) conn_token: u64,
     pub(crate) app: Option<AppHandle>,
     pub(crate) disconnected: Arc<AtomicBool>,
+    pub(crate) temp_pem: Mutex<Option<TempPemGuard>>,
 }
 
 impl MongoClientEntry {
@@ -81,6 +118,8 @@ impl MongoClientEntry {
         for (_, tx) in streams.drain() {
             let _ = tx.send(());
         }
+        drop(streams);
+        let _ = self.temp_pem.lock().await.take();
     }
 
     pub(crate) fn track(&self, start: Instant, is_err: bool) {
@@ -152,7 +191,7 @@ impl MongoManager {
         cfg: ServerConfig,
         app: Option<AppHandle>,
     ) -> Result<(), String> {
-        let mut opts = build_mongo_options(&cfg).await?;
+        let (mut opts, temp_pem) = build_mongo_options(&cfg).await?;
         let conn_token = next_conn_token();
         let dc_flag = Arc::new(AtomicBool::new(false));
         let was_reachable = Arc::new(AtomicBool::new(false));
@@ -237,6 +276,7 @@ impl MongoManager {
             conn_token,
             app,
             disconnected: dc_flag,
+            temp_pem: Mutex::new(temp_pem),
         });
 
         let old = {
@@ -336,6 +376,48 @@ impl MongoManager {
 
 // ===================== URI 与 BSON 辅助函数 =====================
 
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// RFC 3986 percent-encoding for URI userinfo (preserves unreserved chars, encodes `+` as `%2B`).
+pub(crate) fn percent_encode_userinfo(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for &b in input.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(&mut out, "%{:02X}", b);
+        }
+    }
+    out
+}
+
+/// RFC 3986 percent-decoding for URI userinfo (preserves literal `+`).
+pub(crate) fn percent_decode_userinfo(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(h), Some(l)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2])) {
+                out.push((h << 4) | l);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 pub(crate) fn parse_mongo_uri_inner(raw: &str) -> Result<MongoURIInfo, String> {
     let raw = raw.trim();
     if raw.is_empty() {
@@ -370,15 +452,11 @@ pub(crate) fn parse_mongo_uri_inner(raw: &str) -> Result<MongoURIInfo, String> {
     if let Some(ui) = userinfo {
         match ui.split_once(':') {
             Some((u, p)) => {
-                username = url::form_urlencoded::parse(u.as_bytes())
-                    .map(|(k, v)| if v.is_empty() { k } else { format!("{}={}", k, v).into() })
-                    .collect();
-                password = url::form_urlencoded::parse(p.as_bytes())
-                    .map(|(k, v)| if v.is_empty() { k } else { format!("{}={}", k, v).into() })
-                    .collect();
+                username = percent_decode_userinfo(u);
+                password = percent_decode_userinfo(p);
             }
             None => {
-                username = ui.to_string();
+                username = percent_decode_userinfo(ui);
             }
         }
     }
@@ -441,13 +519,10 @@ pub(crate) fn build_mongo_uri(cfg: &ServerConfig) -> String {
     let mut out = format!("{}://", scheme);
     let user = cfg.username.trim();
     if !user.is_empty() {
-        let enc_u: String = url::form_urlencoded::byte_serialize(user.as_bytes()).collect();
-        out.push_str(&enc_u);
+        out.push_str(&percent_encode_userinfo(user));
         if !cfg.password.is_empty() {
-            let enc_p: String =
-                url::form_urlencoded::byte_serialize(cfg.password.as_bytes()).collect();
             out.push(':');
-            out.push_str(&enc_p);
+            out.push_str(&percent_encode_userinfo(&cfg.password));
         }
         out.push('@');
     }
@@ -472,7 +547,9 @@ pub(crate) fn build_mongo_uri(cfg: &ServerConfig) -> String {
     out
 }
 
-pub(crate) async fn build_mongo_options(cfg: &ServerConfig) -> Result<ClientOptions, String> {
+pub(crate) async fn build_mongo_options(
+    cfg: &ServerConfig,
+) -> Result<(ClientOptions, Option<TempPemGuard>), String> {
     let uri = build_mongo_uri(cfg);
     let mut opts = ClientOptions::parse(&uri)
         .await
@@ -527,6 +604,7 @@ pub(crate) async fn build_mongo_options(cfg: &ServerConfig) -> Result<ClientOpti
         other => return Err(format!("不支持的认证机制: {}", other)),
     }
 
+    let mut temp_pem: Option<TempPemGuard> = None;
     if cfg.mongo_tls_enabled || mech == "MONGODB-X509" {
         let mut tls_opts = TlsOptions::default();
         if cfg.mongo_tls_insecure {
@@ -550,11 +628,9 @@ pub(crate) async fn build_mongo_options(cfg: &ServerConfig) -> Result<ClientOpti
                 .chars()
                 .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
                 .collect();
-            let tmp_path = std::env::temp_dir().join(format!("xterminal_mongo_{}.pem", safe_id));
-            tokio::fs::write(&tmp_path, combined.as_bytes())
-                .await
-                .map_err(|e| format!("写入 MongoDB 客户端证书失败: {}", e))?;
-            tls_opts.cert_key_file_path = Some(tmp_path);
+            let guard = write_temp_pem(&safe_id, combined.as_bytes())?;
+            tls_opts.cert_key_file_path = Some(guard.path().to_path_buf());
+            temp_pem = Some(guard);
         } else if !cert_str.is_empty() {
             tls_opts.cert_key_file_path = Some(PathBuf::from(cert_str));
         }
@@ -619,7 +695,7 @@ pub(crate) async fn build_mongo_options(cfg: &ServerConfig) -> Result<ClientOpti
         opts.app_name = Some("xTerminal".to_string());
     }
 
-    Ok(opts)
+    Ok((opts, temp_pem))
 }
 
 pub(crate) fn parse_json_doc(text: &str) -> Result<Document, String> {
@@ -757,5 +833,44 @@ pub(crate) fn ensure_update_operators(update: Document) -> Document {
         }
     }
     update
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn userinfo_rfc3986_preserves_plus_and_decodes_username_only() {
+        assert_eq!(percent_encode_userinfo("a+b c@d:e/f"), "a%2Bb%20c%40d%3Ae%2Ff");
+        assert_eq!(percent_decode_userinfo("a+b%20c%40d%3Ae%2Ff"), "a+b c@d:e/f");
+
+        let info = parse_mongo_uri_inner("mongodb://user+1:p+a%20s%40s@localhost:27017/app").unwrap();
+        assert_eq!(info.username, "user+1");
+        assert_eq!(info.password, "p+a s@s");
+
+        let user_only = parse_mongo_uri_inner("mongodb://alice%40example.com@localhost:27017/app").unwrap();
+        assert_eq!(user_only.username, "alice@example.com");
+        assert_eq!(user_only.password, "");
+
+        let mut cfg = ServerConfig::default();
+        cfg.host = "127.0.0.1".to_string();
+        cfg.port = 27017;
+        cfg.username = "u+1".to_string();
+        cfg.password = "p+2 3@4".to_string();
+        let built = build_mongo_uri(&cfg);
+        assert!(built.contains("u%2B1:p%2B2%203%404@"));
+        let reparsed = parse_mongo_uri_inner(&built).unwrap();
+        assert_eq!(reparsed.username, "u+1");
+        assert_eq!(reparsed.password, "p+2 3@4");
+    }
+
+    #[test]
+    fn temp_pem_guard_removes_file_on_drop() {
+        let guard = write_temp_pem("test_conn", b"PEM").unwrap();
+        let p = guard.path().to_path_buf();
+        assert!(p.exists());
+        drop(guard);
+        assert!(!p.exists());
+    }
 }
 

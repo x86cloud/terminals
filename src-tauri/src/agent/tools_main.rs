@@ -57,6 +57,29 @@ impl AgentTool for ListAgentsTool {
 // dispatch_task
 // ============================================================================
 
+struct SubAgentRunGuard<'a> {
+    runtime: &'a AgentRuntime,
+    app: Option<tauri::AppHandle>,
+    conversation_id: &'a str,
+    run_id: &'a str,
+    agent_id: &'a str,
+    reg_token: u64,
+}
+
+impl Drop for SubAgentRunGuard<'_> {
+    fn drop(&mut self) {
+        self.runtime
+            .unregister_agent_cancel(self.agent_id, self.reg_token);
+        self.runtime.set_agent_running(
+            self.app.as_ref(),
+            self.conversation_id,
+            self.run_id,
+            self.agent_id,
+            false,
+        );
+    }
+}
+
 pub struct DispatchTaskTool {
     // One tool instance per parent run. Protect shared target memory without blocking other targets.
     pub target_locks: tokio::sync::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -185,13 +208,18 @@ impl AgentTool for DispatchTaskTool {
         // Re-check enabled state after waiting on semaphore
         if !self.runtime.is_agent_enabled(&agent_id) {
             drop(permit);
-            return ToolResult::success(json!({
-                "status": "cancelled",
-                "summary": "用户已禁用该子 Agent",
-                "commands": [],
-                "keyOutput": "",
-                "conclusion": "任务因用户关闭子 Agent 开关而终止"
-            }));
+            return ToolResult {
+                ok: false,
+                data: json!({
+                    "status": "cancelled",
+                    "cancelled": true,
+                    "summary": "用户已禁用该子 Agent",
+                    "commands": [],
+                    "keyOutput": "",
+                    "conclusion": "任务因用户关闭子 Agent 开关而终止"
+                }),
+                error: Some("用户已禁用该子 Agent，任务已取消".to_string()),
+            };
         }
 
         let sub_run_id = format!("sub_{}", Uuid::new_v4());
@@ -199,6 +227,14 @@ impl AgentTool for DispatchTaskTool {
         let reg_token = self
             .runtime
             .register_agent_cancel(&agent_id, sub_cancel.clone());
+        let run_guard = SubAgentRunGuard {
+            runtime: &self.runtime,
+            app: ctx.app.clone(),
+            conversation_id: &ctx.conversation_id,
+            run_id: &ctx.run_id,
+            agent_id: &agent_id,
+            reg_token,
+        };
 
         self.runtime.set_agent_running(
             ctx.app.as_ref(),
@@ -319,14 +355,7 @@ impl AgentTool for DispatchTaskTool {
         .await;
         let duration_ms = started.elapsed().as_millis() as u64;
 
-        self.runtime.unregister_agent_cancel(&agent_id, reg_token);
-        self.runtime.set_agent_running(
-            ctx.app.as_ref(),
-            &ctx.conversation_id,
-            &ctx.run_id,
-            &agent_id,
-            false,
-        );
+        drop(run_guard);
         drop(permit);
 
         match run_res {
@@ -406,7 +435,18 @@ impl AgentTool for DispatchTaskTool {
                     },
                 );
                 if disabled_by_user {
-                    ToolResult::success(json!(report))
+                    ToolResult {
+                        ok: false,
+                        data: json!({
+                            "status": "cancelled",
+                            "cancelled": true,
+                            "summary": report.summary,
+                            "commands": report.commands,
+                            "keyOutput": report.key_output,
+                            "conclusion": report.conclusion,
+                        }),
+                        error: Some("用户已禁用该子 Agent，任务已取消".to_string()),
+                    }
                 } else {
                     ToolResult::err(err_msg)
                 }

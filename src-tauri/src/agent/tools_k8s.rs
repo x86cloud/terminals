@@ -15,6 +15,13 @@ use crate::container::k8s::manager::K8sManager;
 use crate::container::k8s::utils::parse_yaml_resource_summaries;
 use crate::core::{K8sOrchestrationRecord, Store};
 
+const MAX_K8S_LOG_CHARS: usize = 14_000;
+const MAX_K8S_YAML_CHARS: usize = 16_000;
+const MAX_K8S_EXEC_STDOUT_CHARS: usize = 12_000;
+const MAX_K8S_EXEC_STDERR_CHARS: usize = 4_000;
+const MAX_K8S_YAML_PREVIEW_CHARS: usize = 1_200;
+const MAX_K8S_LIST_PAGE_BYTES: usize = 24_000;
+
 fn redact_secret_json(val: Value) -> Value {
     match val {
         Value::Array(items) => Value::Array(items.into_iter().map(redact_secret_json).collect()),
@@ -80,7 +87,7 @@ fn resource_page(action: &str, mut items: Vec<Value>, args: &Value) -> Value {
     let limit = args["limit"].as_u64().unwrap_or(50).clamp(1, 100) as usize;
     let total = items.len();
     let mut page = Vec::new();
-    let mut remaining = 24_000;
+    let mut remaining = MAX_K8S_LIST_PAGE_BYTES;
     for item in items.into_iter().skip(offset).take(limit) {
         let bytes = item.to_string().len() + 1;
         if bytes > remaining {
@@ -203,7 +210,7 @@ impl AgentTool for K8sCliTool {
                     .await
                 {
                     Ok(logs) => {
-                        let (clipped, truncated) = truncate_head_tail(&logs, 14_000);
+                        let (clipped, truncated) = truncate_head_tail(&logs, MAX_K8S_LOG_CHARS);
                         Ok(json!({
                             "namespace": ns,
                             "pod": pod,
@@ -228,7 +235,7 @@ impl AgentTool for K8sCliTool {
                             Ok(yaml) => yaml,
                             Err(err) => return ToolResult::err(err),
                         };
-                        let (clipped, truncated) = truncate_head_tail(&safe_yaml, 16_000);
+                        let (clipped, truncated) = truncate_head_tail(&safe_yaml, MAX_K8S_YAML_CHARS);
                         Ok(json!({
                             "kind": kind,
                             "namespace": ns,
@@ -379,8 +386,36 @@ impl AgentTool for K8sExecTool {
 
         match exec_res {
             Ok((stdout, stderr, exit_code)) => {
-                let (out_clip, out_trunc) = truncate_head_tail(&stdout, 12_000);
-                let (err_clip, err_trunc) = truncate_head_tail(&stderr, 4_000);
+                let timed_out = exit_code == 124 && stderr.contains("[Execution timed out after ");
+                let (out_clip, out_trunc) = truncate_head_tail(&stdout, MAX_K8S_EXEC_STDOUT_CHARS);
+                let (err_clip, mut err_trunc) =
+                    truncate_head_tail(&stderr, MAX_K8S_EXEC_STDERR_CHARS);
+                if timed_out {
+                    let mut warn_stderr = err_clip;
+                    warn_stderr.push_str(
+                        "\n[远端 Pod 命令执行超时，进程可能仍在运行，请先核对 Pod 状态后再重试。]",
+                    );
+                    let (final_err, final_trunc) =
+                        truncate_head_tail(&warn_stderr, MAX_K8S_EXEC_STDERR_CHARS);
+                    err_trunc = err_trunc || final_trunc;
+                    return ToolResult {
+                        ok: false,
+                        data: json!({
+                            "namespace": namespace,
+                            "pod": pod,
+                            "container": container,
+                            "exitCode": Value::Null,
+                            "stdout": out_clip,
+                            "stderr": final_err,
+                            "truncated": out_trunc || err_trunc,
+                            "outcomeUnknown": true,
+                        }),
+                        error: Some(format!(
+                            "Pod 命令执行超时 ({}s)，远端进程可能仍在运行，执行结果未知，请先核对状态",
+                            timeout_sec
+                        )),
+                    };
+                }
                 let val = json!({
                     "namespace": namespace,
                     "pod": pod,
@@ -389,6 +424,7 @@ impl AgentTool for K8sExecTool {
                     "stdout": out_clip,
                     "stderr": err_clip,
                     "truncated": out_trunc || err_trunc,
+                    "outcomeUnknown": false,
                 });
                 ToolResult::process_result(val)
             }
@@ -477,7 +513,7 @@ impl AgentTool for K8sYamlTool {
                         "resourcesSummary": r.resources_summary,
                         "resources": r.resources,
                         "updatedAt": r.updated_at,
-                        "yamlPreview": truncate_head_tail(&redact_secret_yaml(&r.yaml_content).unwrap_or_else(|e| e), 1200).0,
+                        "yamlPreview": truncate_head_tail(&redact_secret_yaml(&r.yaml_content).unwrap_or_else(|e| e), MAX_K8S_YAML_PREVIEW_CHARS).0,
                     })
                 })
                 .collect();
@@ -569,12 +605,36 @@ impl AgentTool for K8sYamlTool {
                     Err(e) => return ToolResult::err(e),
                 };
 
+                let failed_items: Vec<String> = results
+                    .iter()
+                    .filter(|r| r.action == "failed")
+                    .map(|r| {
+                        let target = if r.namespace.is_empty() {
+                            format!("{}/{}", r.kind, r.name)
+                        } else {
+                            format!("{}/{}/{}", r.namespace, r.kind, r.name)
+                        };
+                        format!("{}: {}", target, r.message)
+                    })
+                    .collect();
+                let succeeded_count = results
+                    .iter()
+                    .filter(|r| r.action == "created" || r.action == "configured")
+                    .count();
+                let apply_status = if results.is_empty() || (failed_items.len() == results.len()) {
+                    "failed"
+                } else if !failed_items.is_empty() {
+                    "partial"
+                } else {
+                    "deployed"
+                };
+
                 let now = Utc::now().to_rfc3339();
                 let record = if let Some(mut rec) = existing {
                     rec.name = rec_name;
                     rec.namespace = ns;
                     rec.yaml_content = yaml_content;
-                    rec.status = "deployed".to_string();
+                    rec.status = apply_status.to_string();
                     rec.resources = resources;
                     rec.resources_summary = resources_summary;
                     rec.updated_at = now;
@@ -586,7 +646,7 @@ impl AgentTool for K8sYamlTool {
                         name: rec_name,
                         namespace: ns,
                         yaml_content,
-                        status: "deployed".to_string(),
+                        status: apply_status.to_string(),
                         resources,
                         resources_summary,
                         created_at: now.clone(),
@@ -595,20 +655,25 @@ impl AgentTool for K8sYamlTool {
                 };
                 let saved = match self.store.save_k8s_orchestration_record(record) {
                     Ok(s) => s,
-                    Err(e) => return ToolResult::err(format!("YAML applied, but failed to persist audit record: {}", e)),
+                    Err(e) => return ToolResult::err(format!("YAML apply finished (status={}), but failed to persist audit record: {}", apply_status, e)),
                 };
-                if let Some(app) = ctx.app.as_ref() {
-                    let _ = app.emit(
-                        "k8s:mutate",
-                        json!({
-                            "serverId": self.server_id,
-                            "action": "apply",
-                            "recordId": saved.id,
-                        }),
-                    );
+                if succeeded_count > 0 {
+                    if let Some(app) = ctx.app.as_ref() {
+                        let _ = app.emit(
+                            "k8s:mutate",
+                            json!({
+                                "serverId": self.server_id,
+                                "action": "apply",
+                                "recordId": saved.id,
+                            }),
+                        );
+                    }
                 }
-                ToolResult::success(json!({
+                let payload = json!({
                     "action": "apply",
+                    "status": apply_status,
+                    "succeededCount": succeeded_count,
+                    "failedCount": failed_items.len(),
                     "record": {
                         "id": saved.id,
                         "name": saved.name,
@@ -618,7 +683,23 @@ impl AgentTool for K8sYamlTool {
                         "updatedAt": saved.updated_at,
                     },
                     "results": serde_json::to_value(results).unwrap_or(Value::Null),
-                }))
+                });
+                if !failed_items.is_empty() || succeeded_count == 0 {
+                    let msg = if failed_items.is_empty() {
+                        "YAML 未包含可应用的有效资源".to_string()
+                    } else if succeeded_count > 0 {
+                        format!("部分 Kubernetes 资源应用失败: {}", failed_items.join("; "))
+                    } else {
+                        format!("Kubernetes 资源应用失败: {}", failed_items.join("; "))
+                    };
+                    ToolResult {
+                        ok: false,
+                        data: payload,
+                        error: Some(msg),
+                    }
+                } else {
+                    ToolResult::success(payload)
+                }
             }
             "delete" => {
                 let mut existing = if !record_id_arg.is_empty() {
@@ -690,10 +771,36 @@ impl AgentTool for K8sYamlTool {
                     Err(e) => return ToolResult::err(e),
                 };
 
+                let failed_items: Vec<String> = results
+                    .iter()
+                    .filter(|r| r.action == "failed")
+                    .map(|r| {
+                        let target = if r.namespace.is_empty() {
+                            format!("{}/{}", r.kind, r.name)
+                        } else {
+                            format!("{}/{}/{}", r.namespace, r.kind, r.name)
+                        };
+                        format!("{}: {}", target, r.message)
+                    })
+                    .collect();
+                let succeeded_count = results
+                    .iter()
+                    .filter(|r| r.action == "deleted" || r.action == "not_found")
+                    .count();
+                let delete_status = if !failed_items.is_empty() {
+                    if succeeded_count > 0 {
+                        "partial"
+                    } else {
+                        "failed"
+                    }
+                } else {
+                    "not_deployed"
+                };
+
                 let now = Utc::now().to_rfc3339();
-                // Keep the orchestration record in Store with status = "not_deployed" for full audit trail & 1-click redeploy.
+                // Keep the orchestration record in Store for full audit trail & 1-click redeploy.
                 let record = if let Some(mut rec) = existing {
-                    rec.status = "not_deployed".to_string();
+                    rec.status = delete_status.to_string();
                     rec.yaml_content = yaml_snapshot;
                     if !resources.is_empty() {
                         rec.resources = resources;
@@ -708,7 +815,7 @@ impl AgentTool for K8sYamlTool {
                         name: rec_name,
                         namespace: ns,
                         yaml_content: yaml_snapshot,
-                        status: "not_deployed".to_string(),
+                        status: delete_status.to_string(),
                         resources,
                         resources_summary,
                         created_at: now.clone(),
@@ -717,20 +824,25 @@ impl AgentTool for K8sYamlTool {
                 };
                 let saved = match self.store.save_k8s_orchestration_record(record) {
                     Ok(s) => s,
-                    Err(e) => return ToolResult::err(format!("Resources deleted, but failed to persist audit record: {}", e)),
+                    Err(e) => return ToolResult::err(format!("YAML delete finished (status={}), but failed to persist audit record: {}", delete_status, e)),
                 };
-                if let Some(app) = ctx.app.as_ref() {
-                    let _ = app.emit(
-                        "k8s:mutate",
-                        json!({
-                            "serverId": self.server_id,
-                            "action": "delete",
-                            "recordId": saved.id,
-                        }),
-                    );
+                if succeeded_count > 0 {
+                    if let Some(app) = ctx.app.as_ref() {
+                        let _ = app.emit(
+                            "k8s:mutate",
+                            json!({
+                                "serverId": self.server_id,
+                                "action": "delete",
+                                "recordId": saved.id,
+                            }),
+                        );
+                    }
                 }
-                ToolResult::success(json!({
+                let payload = json!({
                     "action": "delete",
+                    "status": delete_status,
+                    "succeededCount": succeeded_count,
+                    "failedCount": failed_items.len(),
                     "record": {
                         "id": saved.id,
                         "name": saved.name,
@@ -740,7 +852,21 @@ impl AgentTool for K8sYamlTool {
                         "updatedAt": saved.updated_at,
                     },
                     "results": serde_json::to_value(results).unwrap_or(Value::Null),
-                }))
+                });
+                if !failed_items.is_empty() {
+                    let msg = if succeeded_count > 0 {
+                        format!("部分 Kubernetes 资源删除失败: {}", failed_items.join("; "))
+                    } else {
+                        format!("Kubernetes 资源删除失败: {}", failed_items.join("; "))
+                    };
+                    ToolResult {
+                        ok: false,
+                        data: payload,
+                        error: Some(msg),
+                    }
+                } else {
+                    ToolResult::success(payload)
+                }
             }
             other => ToolResult::err(format!("Unsupported action: {}", other)),
         }

@@ -44,7 +44,7 @@ pub(crate) struct PendingAsk {
 
 pub struct AgentRuntime {
     pub(crate) settings: RwLock<AppSettings>,
-    pub(crate) store: Arc<AgentBrainStore>,
+    pub(crate) store: RwLock<Result<Arc<AgentBrainStore>, String>>,
     pub(crate) enabled_agents: RwLock<HashSet<String>>,
     pub(crate) running_convs: Mutex<HashMap<String, (String, Arc<RunCancel>)>>,
     pub(crate) running_agent_cancels: Mutex<HashMap<String, Vec<(u64, Arc<RunCancel>)>>>,
@@ -60,12 +60,20 @@ pub struct AgentRuntime {
 
 impl AgentRuntime {
     pub fn new(initial_settings: AppSettings) -> Self {
-        let store =
-            AgentBrainStore::open_default().expect("failed to initialize Agent SQLite store");
+        let store_res = match AgentBrainStore::open_default() {
+            Ok(store) => Ok(Arc::new(store)),
+            Err(err) => {
+                crate::core::storage::log_error(format!(
+                    "[Agent] 初始化 Agent SQLite 存储失败（已降级运行）: {}",
+                    err
+                ));
+                Err(err)
+            }
+        };
         let max_par = initial_settings.ai_max_parallel.clamp(1, 16) as usize;
         Self {
             settings: RwLock::new(initial_settings),
-            store: Arc::new(store),
+            store: RwLock::new(store_res),
             enabled_agents: RwLock::new(HashSet::new()),
             running_convs: Mutex::new(HashMap::new()),
             running_agent_cancels: Mutex::new(HashMap::new()),
@@ -80,8 +88,39 @@ impl AgentRuntime {
         }
     }
 
-    pub fn store(&self) -> Arc<AgentBrainStore> {
-        self.store.clone()
+    pub fn require_store(&self) -> Result<Arc<AgentBrainStore>, String> {
+        if let Ok(guard) = self.store.read() {
+            if let Ok(ref s) = *guard {
+                return Ok(s.clone());
+            }
+        }
+        let mut guard = self
+            .store
+            .write()
+            .map_err(|_| "Agent 数据库状态锁异常".to_string())?;
+        if let Ok(ref s) = *guard {
+            return Ok(s.clone());
+        }
+        match AgentBrainStore::open_default() {
+            Ok(store) => {
+                let arc = Arc::new(store);
+                *guard = Ok(arc.clone());
+                crate::core::storage::log_info("[Agent] Agent SQLite 存储重连成功");
+                Ok(arc)
+            }
+            Err(err) => {
+                let msg = format!("Agent 本地数据库不可用: {}", err);
+                *guard = Err(err);
+                Err(msg)
+            }
+        }
+    }
+
+    pub fn store_init_error(&self) -> Option<String> {
+        self.store
+            .read()
+            .ok()
+            .and_then(|g| g.as_ref().err().cloned())
     }
 
     pub fn update_settings(&self, new_settings: AppSettings) {
@@ -270,11 +309,28 @@ impl AgentRuntime {
         cancel
     }
 
+    pub fn try_register_conv_cancel_for_run(
+        &self,
+        conversation_id: &str,
+        run_id: &str,
+    ) -> Result<Arc<RunCancel>, String> {
+        let cancel = Arc::new(RunCancel::new());
+        let mut guard = self
+            .running_convs
+            .lock()
+            .map_err(|_| "Agent 运行状态锁异常".to_string())?;
+        if guard.contains_key(conversation_id) {
+            return Err("该对话仍有正在执行的任务，请先停止当前任务后再发送新消息".to_string());
+        }
+        guard.insert(conversation_id.to_string(), (run_id.to_string(), cancel.clone()));
+        Ok(cancel)
+    }
+
     pub fn clear_conv_cancel(&self, conversation_id: &str, run_id: &str) {
         if let Ok(mut guard) = self.running_convs.lock() {
             let matches = guard
                 .get(conversation_id)
-                .map(|(rid, _)| run_id.is_empty() || rid == run_id)
+                .map(|(rid, _)| rid == run_id)
                 .unwrap_or(false);
             if matches {
                 guard.remove(conversation_id);

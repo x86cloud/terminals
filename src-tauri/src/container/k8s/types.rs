@@ -23,6 +23,8 @@ pub struct K8sOverview {
     pub pods_running: usize,
     pub deployments_total: usize,
     pub services_total: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub errors: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

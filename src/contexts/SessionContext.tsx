@@ -145,21 +145,47 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         }
 
         if (kind === 'api' || kind === 'devtools' || kind === 'agent' || kind === 'wiki') {
-            setActiveTarget({ kind, id: null })
-            setTools((prev) => ({
-                api: { open: kind === 'api' ? true : prev.api.open, active: kind === 'api' },
-                devtools: { open: kind === 'devtools' ? true : prev.devtools.open, active: kind === 'devtools' },
-                agent: { ...prev.agent, open: true, active: kind === 'agent' },
-                wiki: { open: kind === 'wiki' ? true : prev.wiki.open, active: kind === 'wiki' },
-            }))
+            setActiveTarget((prev) => (prev?.kind === kind && !prev?.id ? prev : { kind, id: null }))
+            setTools((prev) => {
+                const nextApiOpen = kind === 'api' ? true : prev.api.open
+                const nextApiActive = kind === 'api'
+                const nextDevOpen = kind === 'devtools' ? true : prev.devtools.open
+                const nextDevActive = kind === 'devtools'
+                const nextAgentActive = kind === 'agent'
+                const nextWikiOpen = kind === 'wiki' ? true : prev.wiki.open
+                const nextWikiActive = kind === 'wiki'
+                if (
+                    prev.api.open === nextApiOpen &&
+                    prev.api.active === nextApiActive &&
+                    prev.devtools.open === nextDevOpen &&
+                    prev.devtools.active === nextDevActive &&
+                    prev.agent.open &&
+                    prev.agent.active === nextAgentActive &&
+                    prev.wiki.open === nextWikiOpen &&
+                    prev.wiki.active === nextWikiActive
+                ) {
+                    return prev
+                }
+                return {
+                    api: { open: nextApiOpen, active: nextApiActive },
+                    devtools: { open: nextDevOpen, active: nextDevActive },
+                    agent: { ...prev.agent, open: true, active: nextAgentActive },
+                    wiki: { open: nextWikiOpen, active: nextWikiActive },
+                }
+            })
         } else {
-            setActiveTarget({ kind, id })
-            setTools((prev) => ({
-                api: { ...prev.api, active: false },
-                devtools: { ...prev.devtools, active: false },
-                agent: { ...prev.agent, open: true, active: false },
-                wiki: { ...prev.wiki, active: false },
-            }))
+            setActiveTarget((prev) => (prev?.kind === kind && prev?.id === id ? prev : { kind, id }))
+            setTools((prev) => {
+                if (!prev.api.active && !prev.devtools.active && prev.agent.open && !prev.agent.active && !prev.wiki.active) {
+                    return prev
+                }
+                return {
+                    api: { ...prev.api, active: false },
+                    devtools: { ...prev.devtools, active: false },
+                    agent: { ...prev.agent, open: true, active: false },
+                    wiki: { ...prev.wiki, active: false },
+                }
+            })
         }
     }, [])
 

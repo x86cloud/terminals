@@ -131,7 +131,13 @@ pub fn is_read_query(sql: &str) -> bool {
     let upper = s.to_uppercase();
     for p in ["SELECT", "SHOW", "EXPLAIN", "DESC", "DESCRIBE", "WITH"] {
         if upper.starts_with(p) {
-            return true;
+            let next = upper.as_bytes().get(p.len()).copied();
+            if next
+                .map(|b| !b.is_ascii_alphanumeric() && b != b'_')
+                .unwrap_or(true)
+            {
+                return true;
+            }
         }
     }
     false

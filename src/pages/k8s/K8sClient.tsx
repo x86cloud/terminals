@@ -102,6 +102,14 @@ export default function K8sClient({ session, active = true }: Props) {
             if (seq !== reqSeqRef.current) return
             setOverview(ov)
             setNamespaces(nsList)
+            if (ov.errors?.length) {
+                toast.warning(
+                    t('client.overviewPartialFail', {
+                        defaultValue: '部分集群概览信息获取失败: {{error}}',
+                        error: ov.errors.join('; '),
+                    })
+                )
+            }
             const t1 = performance.now()
             setPingMs(Math.round(t1 - t0))
         } catch (err: any) {

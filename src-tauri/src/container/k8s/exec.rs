@@ -11,12 +11,16 @@ use tauri::{AppHandle, Emitter, State};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::protocol::Message as WsMessage;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+
+const K8S_EXEC_CHANNEL_CAP: usize = 256;
 
 pub struct K8sExecSession {
     pub id: String,
     pub server_id: String,
-    tx: mpsc::UnboundedSender<Vec<u8>>,
+    tx: mpsc::Sender<Vec<u8>>,
+    cancel: CancellationToken,
 }
 
 impl K8sExecSession {
@@ -24,9 +28,10 @@ impl K8sExecSession {
         let mut frame = Vec::with_capacity(1 + data.len());
         frame.push(0u8); // Channel 0: stdin
         frame.extend_from_slice(data.as_bytes());
-        self.tx
-            .send(frame)
-            .map_err(|_| "终端会话已关闭".to_string())
+        self.tx.try_send(frame).map_err(|e| match e {
+            mpsc::error::TrySendError::Full(_) => "终端输入缓冲区已满，请稍后重试".to_string(),
+            mpsc::error::TrySendError::Closed(_) => "终端会话已关闭".to_string(),
+        })
     }
 
     pub fn resize(&self, cols: u32, rows: u32) -> Result<(), String> {
@@ -41,12 +46,78 @@ impl K8sExecSession {
         let mut frame = Vec::with_capacity(1 + msg.len());
         frame.push(4u8); // Channel 4: resize
         frame.extend_from_slice(msg.as_bytes());
-        let _ = self.tx.send(frame);
+        let _ = self.tx.try_send(frame);
         Ok(())
     }
 
     pub fn close(&self) {
-        let _ = self.tx.send(Vec::new());
+        self.cancel.cancel();
+    }
+}
+
+type K8sWsStream = tokio_tungstenite::WebSocketStream<
+    tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+>;
+
+async fn connect_k8s_exec_ws(
+    cli: &K8sClient,
+    req: tokio_tungstenite::tungstenite::http::Request<()>,
+    timeout_msg: &str,
+    err_prefix: &str,
+) -> Result<K8sWsStream, String> {
+    let connector = cli.ws_tls_connector.clone();
+    let connect_fut = async {
+        if let Some(tunnel_addr) = cli.ws_tunnel_addr {
+            let tcp = tokio::net::TcpStream::connect(tunnel_addr)
+                .await
+                .map_err(|e| format!("{}: {}", err_prefix, e))?;
+            let (ws_stream, _) =
+                tokio_tungstenite::client_async_tls_with_config(req, tcp, None, connector)
+                    .await
+                    .map_err(|e| format!("{}: {}", err_prefix, e))?;
+            Ok::<_, String>(ws_stream)
+        } else {
+            let (ws_stream, _) =
+                tokio_tungstenite::connect_async_tls_with_config(req, None, false, connector)
+                    .await
+                    .map_err(|e| format!("{}: {}", err_prefix, e))?;
+            Ok::<_, String>(ws_stream)
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(15), connect_fut)
+        .await
+        .map_err(|_| timeout_msg.to_string())?
+}
+
+fn parse_exec_status_frame(payload: &str, stderr_buf: &mut String) -> Option<i32> {
+    let st = serde_json::from_str::<serde_json::Value>(payload).ok()?;
+    let status_str = st.get("status").and_then(|v| v.as_str()).unwrap_or("");
+    if status_str.eq_ignore_ascii_case("Success") {
+        Some(0)
+    } else if !status_str.is_empty() {
+        let code = st
+            .get("details")
+            .and_then(|d| d.get("causes"))
+            .and_then(|c| c.as_array())
+            .and_then(|arr| {
+                arr.iter().find(|item| {
+                    item.get("reason").and_then(|r| r.as_str()) == Some("ExitCode")
+                })
+            })
+            .and_then(|item| item.get("message").and_then(|m| m.as_str()))
+            .and_then(|s| s.parse::<i32>().ok())
+            .unwrap_or(1);
+        if let Some(msg_txt) = st.get("message").and_then(|v| v.as_str()) {
+            if !msg_txt.is_empty() && !stderr_buf.contains(msg_txt) {
+                if !stderr_buf.is_empty() && !stderr_buf.ends_with('\n') {
+                    stderr_buf.push('\n');
+                }
+                stderr_buf.push_str(msg_txt);
+            }
+        }
+        Some(code)
+    } else {
+        None
     }
 }
 
@@ -69,34 +140,8 @@ impl K8sClient {
             return Err("执行命令不能为空".to_string());
         }
 
-        let res = self
-            .run_exec_once(ns, pod_name, container, &["sh", "-c", cmd_trimmed], timeout)
-            .await;
-
-        match res {
-            Ok((out, err, code)) => {
-                // If sh isn't installed (e.g., distroless/scratch container), retry splitting command directly
-                let lower_err = err.to_ascii_lowercase();
-                if code != 0
-                    && out.is_empty()
-                    && (lower_err.contains("executable file not found")
-                        || lower_err.contains("no such file or directory")
-                        || lower_err.contains("not found in $path"))
-                {
-                    let tokens: Vec<&str> = cmd_trimmed.split_whitespace().collect();
-                    if !tokens.is_empty() && tokens[0] != "sh" {
-                        if let Ok(fallback) = self
-                            .run_exec_once(ns, pod_name, container, &tokens, timeout)
-                            .await
-                        {
-                            return Ok(fallback);
-                        }
-                    }
-                }
-                Ok((out, err, code))
-            }
-            Err(e) => Err(e),
-        }
+        self.run_exec_once(ns, pod_name, container, &["sh", "-c", cmd_trimmed], timeout)
+            .await
     }
 
     async fn run_exec_once(
@@ -107,8 +152,8 @@ impl K8sClient {
         cmd_args: &[&str],
         timeout: Duration,
     ) -> Result<(String, String, i32), String> {
-        crate::container::k8s::utils::validate_k8s_segment(ns, "namespace")?;
-        crate::container::k8s::utils::validate_k8s_segment(pod_name, "pod_name")?;
+        let enc_ns = crate::container::k8s::utils::encode_k8s_segment(ns, "namespace")?;
+        let enc_pod = crate::container::k8s::utils::encode_k8s_segment(pod_name, "pod_name")?;
         if !container.trim().is_empty() {
             crate::container::k8s::utils::validate_k8s_segment(container.trim(), "container")?;
         }
@@ -123,7 +168,7 @@ impl K8sClient {
 
         let mut ws_url = url::Url::parse(&format!(
             "{}/api/v1/namespaces/{}/pods/{}/exec",
-            ws_base, ns, pod_name
+            ws_base, enc_ns, enc_pod
         ))
         .map_err(|e| format!("构造 Exec URL 失败: {}", e))?;
 
@@ -156,20 +201,20 @@ impl K8sClient {
             }
         }
 
-        let connector = self.ws_tls_connector.clone();
-        let (ws_stream, _) = tokio::time::timeout(
-            Duration::from_secs(15),
-            tokio_tungstenite::connect_async_tls_with_config(req, None, false, connector),
+        let ws_stream = connect_k8s_exec_ws(
+            self,
+            req,
+            "连接 Pod Exec WebSocket 超时",
+            "连接 Pod 远程执行通道失败",
         )
-        .await
-        .map_err(|_| "连接 Pod Exec WebSocket 超时".to_string())?
-        .map_err(|e| format!("连接 Pod 远程执行通道失败: {}", e))?;
+        .await?;
 
         let (_ws_sink, mut ws_source) = ws_stream.split();
         const MAX_EXEC_OUTPUT: usize = 16 * 1024 * 1024;
         let mut stdout_buf = String::new();
         let mut stderr_buf = String::new();
-        let mut exit_code: i32 = 0;
+        let mut exit_code: Option<i32> = None;
+        let mut ws_error: Option<String> = None;
 
         let read_loop = async {
             while let Some(msg) = ws_source.next().await {
@@ -194,41 +239,21 @@ impl K8sClient {
                                     }
                                 }
                                 3 => {
-                                    if let Ok(st) = serde_json::from_str::<serde_json::Value>(&payload) {
-                                        let status_str =
-                                            st.get("status").and_then(|v| v.as_str()).unwrap_or("");
-                                        if status_str.eq_ignore_ascii_case("Success") {
-                                            exit_code = 0;
-                                        } else {
-                                            exit_code = st
-                                                .get("details")
-                                                .and_then(|d| d.get("causes"))
-                                                .and_then(|c| c.as_array())
-                                                .and_then(|arr| {
-                                                    arr.iter().find(|item| {
-                                                        item.get("reason").and_then(|r| r.as_str())
-                                                            == Some("ExitCode")
-                                                    })
-                                                })
-                                                .and_then(|item| item.get("message").and_then(|m| m.as_str()))
-                                                .and_then(|s| s.parse::<i32>().ok())
-                                                .unwrap_or(1);
-                                            if let Some(msg_txt) = st.get("message").and_then(|v| v.as_str()) {
-                                                if !msg_txt.is_empty() && !stderr_buf.contains(msg_txt) {
-                                                    if !stderr_buf.is_empty() && !stderr_buf.ends_with('\n') {
-                                                        stderr_buf.push('\n');
-                                                    }
-                                                    stderr_buf.push_str(msg_txt);
-                                                }
-                                            }
-                                        }
+                                    if let Some(code) =
+                                        parse_exec_status_frame(&payload, &mut stderr_buf)
+                                    {
+                                        exit_code = Some(code);
                                     }
                                 }
                                 _ => {}
                             }
                         }
                     }
-                    Ok(WsMessage::Close(_)) | Err(_) => break,
+                    Ok(WsMessage::Close(_)) => break,
+                    Err(e) => {
+                        ws_error = Some(e.to_string());
+                        break;
+                    }
                     _ => {}
                 }
             }
@@ -239,10 +264,22 @@ impl K8sClient {
                 stderr_buf.push('\n');
             }
             stderr_buf.push_str(&format!("[Execution timed out after {}s]", timeout.as_secs()));
-            exit_code = 124;
+            exit_code = Some(124);
         }
 
-        Ok((stdout_buf, stderr_buf, exit_code))
+        match exit_code {
+            Some(code) => Ok((stdout_buf, stderr_buf, code)),
+            None => {
+                if let Some(err) = ws_error {
+                    Err(format!(
+                        "Pod Exec WebSocket 异常断开且未收到退出状态: {}",
+                        err
+                    ))
+                } else {
+                    Err("Pod Exec WebSocket 在收到退出状态前关闭，执行结果未知".to_string())
+                }
+            }
+        }
     }
 
     pub async fn run_exec_with_stdin(
@@ -259,8 +296,8 @@ impl K8sClient {
         } else {
             namespace.trim()
         };
-        crate::container::k8s::utils::validate_k8s_segment(ns, "namespace")?;
-        crate::container::k8s::utils::validate_k8s_segment(pod_name, "pod_name")?;
+        let enc_ns = crate::container::k8s::utils::encode_k8s_segment(ns, "namespace")?;
+        let enc_pod = crate::container::k8s::utils::encode_k8s_segment(pod_name, "pod_name")?;
         if !container.trim().is_empty() {
             crate::container::k8s::utils::validate_k8s_segment(container.trim(), "container")?;
         }
@@ -275,7 +312,7 @@ impl K8sClient {
 
         let mut ws_url = url::Url::parse(&format!(
             "{}/api/v1/namespaces/{}/pods/{}/exec",
-            ws_base, ns, pod_name
+            ws_base, enc_ns, enc_pod
         ))
         .map_err(|e| format!("构造 Exec URL 失败: {}", e))?;
 
@@ -308,14 +345,13 @@ impl K8sClient {
             }
         }
 
-        let connector = self.ws_tls_connector.clone();
-        let (ws_stream, _) = tokio::time::timeout(
-            Duration::from_secs(15),
-            tokio_tungstenite::connect_async_tls_with_config(req, None, false, connector),
+        let ws_stream = connect_k8s_exec_ws(
+            self,
+            req,
+            "连接 Pod Exec WebSocket 超时",
+            "连接 Pod 远程执行通道失败",
         )
-        .await
-        .map_err(|_| "连接 Pod Exec WebSocket 超时".to_string())?
-        .map_err(|e| format!("连接 Pod 远程执行通道失败: {}", e))?;
+        .await?;
 
         let (mut ws_sink, mut ws_source) = ws_stream.split();
         for chunk in stdin_bytes.chunks(32 * 1024) {
@@ -332,7 +368,8 @@ impl K8sClient {
         const MAX_EXEC_OUTPUT: usize = 16 * 1024 * 1024;
         let mut stdout_buf = String::new();
         let mut stderr_buf = String::new();
-        let mut exit_code: i32 = 0;
+        let mut exit_code: Option<i32> = None;
+        let mut ws_error: Option<String> = None;
 
         let read_loop = async {
             while let Some(msg) = ws_source.next().await {
@@ -357,41 +394,21 @@ impl K8sClient {
                                     }
                                 }
                                 3 => {
-                                    if let Ok(st) = serde_json::from_str::<serde_json::Value>(&payload) {
-                                        let status_str =
-                                            st.get("status").and_then(|v| v.as_str()).unwrap_or("");
-                                        if status_str.eq_ignore_ascii_case("Success") {
-                                            exit_code = 0;
-                                        } else {
-                                            exit_code = st
-                                                .get("details")
-                                                .and_then(|d| d.get("causes"))
-                                                .and_then(|c| c.as_array())
-                                                .and_then(|arr| {
-                                                    arr.iter().find(|item| {
-                                                        item.get("reason").and_then(|r| r.as_str())
-                                                            == Some("ExitCode")
-                                                    })
-                                                })
-                                                .and_then(|item| item.get("message").and_then(|m| m.as_str()))
-                                                .and_then(|s| s.parse::<i32>().ok())
-                                                .unwrap_or(1);
-                                            if let Some(msg_txt) = st.get("message").and_then(|v| v.as_str()) {
-                                                if !msg_txt.is_empty() && !stderr_buf.contains(msg_txt) {
-                                                    if !stderr_buf.is_empty() && !stderr_buf.ends_with('\n') {
-                                                        stderr_buf.push('\n');
-                                                    }
-                                                    stderr_buf.push_str(msg_txt);
-                                                }
-                                            }
-                                        }
+                                    if let Some(code) =
+                                        parse_exec_status_frame(&payload, &mut stderr_buf)
+                                    {
+                                        exit_code = Some(code);
                                     }
                                 }
                                 _ => {}
                             }
                         }
                     }
-                    Ok(WsMessage::Close(_)) | Err(_) => break,
+                    Ok(WsMessage::Close(_)) => break,
+                    Err(e) => {
+                        ws_error = Some(e.to_string());
+                        break;
+                    }
                     _ => {}
                 }
             }
@@ -402,11 +419,23 @@ impl K8sClient {
                 stderr_buf.push('\n');
             }
             stderr_buf.push_str(&format!("[Execution timed out after {}s]", timeout.as_secs()));
-            exit_code = 124;
+            exit_code = Some(124);
         }
 
         let _ = ws_sink.close().await;
-        Ok((stdout_buf, stderr_buf, exit_code))
+        match exit_code {
+            Some(code) => Ok((stdout_buf, stderr_buf, code)),
+            None => {
+                if let Some(err) = ws_error {
+                    Err(format!(
+                        "Pod Exec WebSocket 异常断开且未收到退出状态: {}",
+                        err
+                    ))
+                } else {
+                    Err("Pod Exec WebSocket 在收到退出状态前关闭，执行结果未知".to_string())
+                }
+            }
+        }
     }
 }
 
@@ -436,8 +465,8 @@ impl K8sManager {
         let cols_val = if cols == 0 { 120 } else { cols };
         let rows_val = if rows == 0 { 32 } else { rows };
 
-        crate::container::k8s::utils::validate_k8s_segment(ns, "namespace")?;
-        crate::container::k8s::utils::validate_k8s_segment(pod_name, "pod_name")?;
+        let enc_ns = crate::container::k8s::utils::encode_k8s_segment(ns, "namespace")?;
+        let enc_pod = crate::container::k8s::utils::encode_k8s_segment(pod_name, "pod_name")?;
         if !container.trim().is_empty() {
             crate::container::k8s::utils::validate_k8s_segment(container.trim(), "container")?;
         }
@@ -452,7 +481,7 @@ impl K8sManager {
 
         let mut ws_url = url::Url::parse(&format!(
             "{}/api/v1/namespaces/{}/pods/{}/exec",
-            ws_base, ns, pod_name
+            ws_base, enc_ns, enc_pod
         ))
         .map_err(|e| format!("构造 Exec URL 失败: {}", e))?;
 
@@ -483,23 +512,24 @@ impl K8sManager {
             }
         }
 
-        let connector = k8s_cli.ws_tls_connector.clone();
-        let (ws_stream, _) = tokio::time::timeout(
-            Duration::from_secs(15),
-            tokio_tungstenite::connect_async_tls_with_config(req, None, false, connector),
+        let ws_stream = connect_k8s_exec_ws(
+            k8s_cli,
+            req,
+            "连接 Pod 远程终端超时",
+            "连接 Pod 远程终端失败",
         )
-        .await
-        .map_err(|_| "连接 Pod 远程终端超时".to_string())?
-        .map_err(|e| format!("连接 Pod 远程终端失败: {}", e))?;
+        .await?;
 
         let (mut ws_sink, mut ws_source) = ws_stream.split();
-        let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
+        let (tx, mut rx) = mpsc::channel::<Vec<u8>>(K8S_EXEC_CHANNEL_CAP);
+        let cancel = CancellationToken::new();
 
         let exec_id = Uuid::new_v4().to_string();
         let session = Arc::new(K8sExecSession {
             id: exec_id.clone(),
             server_id: k8s_cli.cfg.id.clone(),
             tx,
+            cancel: cancel.clone(),
         });
         let _ = session.resize(cols_val, rows_val);
 
@@ -518,6 +548,10 @@ impl K8sManager {
 
             loop {
                 tokio::select! {
+                    _ = cancel.cancelled() => {
+                        let _ = ws_sink.close().await;
+                        break;
+                    }
                     maybe_out = rx.recv() => {
                         match maybe_out {
                             Some(frame) if !frame.is_empty() => {

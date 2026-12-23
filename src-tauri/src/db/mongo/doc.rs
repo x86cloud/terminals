@@ -44,16 +44,15 @@ pub async fn mongo_find(
         find_opts.skip = Some(q_spec.skip as u64);
     }
     if !q_spec.collation.trim().is_empty() {
-        if let Ok(col) = serde_json::from_str::<Collation>(&q_spec.collation) {
-            find_opts.collation = Some(col);
-        }
+        let col = serde_json::from_str::<Collation>(&q_spec.collation)
+            .map_err(|e| format!("排序规则(collation) JSON 解析失败: {}", e))?;
+        find_opts.collation = Some(col);
     }
     let h = q_spec.hint.trim();
     if !h.is_empty() {
         if h.starts_with('{') {
-            if let Ok(hd) = parse_json_doc(h) {
-                find_opts.hint = Some(Hint::Keys(hd));
-            }
+            let hd = parse_json_doc(h).map_err(|e| format!("索引提示(hint) {}", e))?;
+            find_opts.hint = Some(Hint::Keys(hd));
         } else {
             find_opts.hint = Some(Hint::Name(h.to_string()));
         }
@@ -190,9 +189,8 @@ pub async fn mongo_explain(
         "filter": filter,
     };
     if !q_spec.projection.trim().is_empty() {
-        if let Ok(p) = parse_json_doc(&q_spec.projection) {
-            inner.insert("projection", p);
-        }
+        let p = parse_json_doc(&q_spec.projection).map_err(|e| format!("投影字段 {}", e))?;
+        inner.insert("projection", p);
     }
     if q_spec.limit > 0 {
         inner.insert("limit", q_spec.limit);
@@ -201,21 +199,18 @@ pub async fn mongo_explain(
         inner.insert("skip", q_spec.skip);
     }
     if !q_spec.sort.trim().is_empty() {
-        if let Ok(s) = parse_json_doc(&q_spec.sort) {
-            inner.insert("sort", s);
-        }
+        let s = parse_json_doc(&q_spec.sort).map_err(|e| format!("排序条件 {}", e))?;
+        inner.insert("sort", s);
     }
     if !q_spec.collation.trim().is_empty() {
-        if let Ok(c) = parse_json_doc(&q_spec.collation) {
-            inner.insert("collation", c);
-        }
+        let c = parse_json_doc(&q_spec.collation).map_err(|e| format!("排序规则(collation) {}", e))?;
+        inner.insert("collation", c);
     }
     let h = q_spec.hint.trim();
     if !h.is_empty() {
         if h.starts_with('{') {
-            if let Ok(hd) = parse_json_doc(h) {
-                inner.insert("hint", hd);
-            }
+            let hd = parse_json_doc(h).map_err(|e| format!("索引提示(hint) {}", e))?;
+            inner.insert("hint", hd);
         } else {
             inner.insert("hint", h);
         }
@@ -302,6 +297,9 @@ async fn mongo_update_internal(
 ) -> Result<serde_json::Value, String> {
     let mc = state.mongo.must_mongo(&id).await?;
     let filter = parse_json_doc(&filter_json).map_err(|e| format!("过滤条件 {}", e))?;
+    if !many && filter.is_empty() {
+        return Err("Refusing single-document write/delete with empty filter {}".to_string());
+    }
     let update = parse_json_doc(&update_json).map_err(|e| format!("更新内容 {}", e))?;
     if update.is_empty() {
         return Err("更新内容不能为空".to_string());
@@ -318,6 +316,9 @@ async fn mongo_update_internal(
     let r = res.map_err(|e| e.to_string())?;
     let upserted = if r.upserted_id.is_some() { 1 } else { 0 };
     Ok(serde_json::json!({
+        "matchedCount": r.matched_count,
+        "modifiedCount": r.modified_count,
+        "upsertedCount": upserted,
         "matched": r.matched_count,
         "modified": r.modified_count,
         "upserted": upserted,
@@ -362,6 +363,9 @@ pub async fn mongo_replace_one(
 ) -> Result<serde_json::Value, String> {
     let mc = state.mongo.must_mongo(&id).await?;
     let filter = parse_json_doc(&filter_json).map_err(|e| format!("过滤条件 {}", e))?;
+    if filter.is_empty() {
+        return Err("Refusing single-document write/delete with empty filter {}".to_string());
+    }
     let doc = parse_json_doc(&doc_json).map_err(|e| format!("替换文档 {}", e))?;
     let start = Instant::now();
     let res = mc
@@ -375,6 +379,9 @@ pub async fn mongo_replace_one(
     let r = res.map_err(|e| e.to_string())?;
     let upserted = if r.upserted_id.is_some() { 1 } else { 0 };
     Ok(serde_json::json!({
+        "matchedCount": r.matched_count,
+        "modifiedCount": r.modified_count,
+        "upsertedCount": upserted,
         "matched": r.matched_count,
         "modified": r.modified_count,
         "upserted": upserted,
@@ -393,6 +400,9 @@ async fn mongo_delete_internal(
     let filter = parse_json_doc(&filter_json)?;
     if filter.is_empty() && many {
         return Err("批量删除必须指定过滤条件，如需清空请删除集合".to_string());
+    }
+    if filter.is_empty() {
+        return Err("Refusing single-document write/delete with empty filter {}".to_string());
     }
     let c = mc.client.database(&db_name).collection::<Document>(&coll);
     let start = Instant::now();

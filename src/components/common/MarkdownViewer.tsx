@@ -39,6 +39,41 @@ const md = new MarkdownIt({
     typographer: false,
 })
 
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|jpg|gif|webp);base64,[a-z0-9+/=\s]+$/i
+
+// 严格白名单校验链接与图片 URL，阻止 javascript:/vbscript:/data:text/html 等危险协议
+md.validateLink = (rawUrl: string): boolean => {
+    const url = String(rawUrl || '').trim()
+    if (!url) return false
+    if (url.startsWith('#') || url.startsWith('/') || url.startsWith('./') || url.startsWith('../')) {
+        return true
+    }
+    const compact = url.replace(/[\u0000-\u0020]+/g, '')
+    const colonIdx = compact.indexOf(':')
+    if (colonIdx === -1) {
+        return true
+    }
+    const slashIdx = compact.indexOf('/')
+    const queryIdx = compact.indexOf('?')
+    const hashIdx = compact.indexOf('#')
+    const firstDelim = Math.min(
+        slashIdx === -1 ? Infinity : slashIdx,
+        queryIdx === -1 ? Infinity : queryIdx,
+        hashIdx === -1 ? Infinity : hashIdx
+    )
+    if (colonIdx > firstDelim) {
+        return true
+    }
+    const scheme = compact.slice(0, colonIdx + 1).toLowerCase()
+    if (scheme === 'http:' || scheme === 'https:' || scheme === 'mailto:') {
+        return true
+    }
+    if (scheme === 'data:') {
+        return SAFE_DATA_IMAGE_RE.test(url)
+    }
+    return false
+}
+
 const MAX_CODE_CARD_CACHE = 200
 const codeCardCache = new Map<string, string>()
 

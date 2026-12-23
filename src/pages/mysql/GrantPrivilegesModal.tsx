@@ -195,7 +195,8 @@ export const GrantPrivilegesModal: React.FC<Props> = ({
                 dbName,
                 tblName,
                 checkedPrivs,
-                withGrantOption
+                withGrantOption,
+                true
             )
 
             onSuccess()

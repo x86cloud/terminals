@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react'
 import { Modal, Input, InputNumber, Segmented, Button, Inline, Tag, Alert, Select } from '@/components/ui'
-import { Plus, Trash2, Sparkles, Minimize2, Key, Database, Clock, Layers } from 'lucide-react'
+import { Plus, Trash2, Sparkles, Minimize2, Key, Database, Clock, Layers, ShieldAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import CodeEditor from '@/components/CodeEditor'
 
@@ -20,7 +20,7 @@ interface Props {
     open: boolean
     currentDb: number
     onClose: () => void
-    onCreate: (key: string, type: RedisKeyType, serializedValue: string, ttl: number) => Promise<void>
+    onCreate: (key: string, type: RedisKeyType, serializedValue: string, ttl: number, overwrite: boolean) => Promise<void>
 }
 
 export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: Props) {
@@ -28,6 +28,7 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
     const [key, setKey] = useState('')
     const [type, setType] = useState<RedisKeyType>('string')
     const [ttl, setTtl] = useState<number>(-1)
+    const [overwrite, setOverwrite] = useState(false)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState('')
 
@@ -84,6 +85,7 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
         setKey('')
         setType('string')
         setTtl(-1)
+        setOverwrite(false)
         setError('')
         setStringValue('{\n  "msg": "hello redis"\n}')
         setHashPairs([
@@ -150,7 +152,7 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
         setBusy(true)
         setError('')
         try {
-            await onCreate(trimmedKey, type, serialized, ttl)
+            await onCreate(trimmedKey, type, serialized, ttl, overwrite)
             resetForm()
             onClose()
         } catch (e: any) {
@@ -231,24 +233,49 @@ export default function CreateKeyModal({ open, currentDb, onClose, onCreate }: P
                     </div>
                 </div>
 
-                {/* 2. 数据类型切换 */}
-                <div>
-                    <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
-                        <Layers size={13} color="var(--accent)" />
-                        <span>{t('create.keyType')}</span>
+                {/* 2. 数据类型与覆盖策略并排两栏网格（与键名/TTL 对齐） */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 220px', gap: 14 }}>
+                    <div>
+                        <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
+                            <Layers size={13} color="var(--accent)" />
+                            <span>{t('create.keyType')}</span>
+                        </div>
+                        <Segmented
+                            block
+                            value={type}
+                            onValueChange={(v) => setType(v as RedisKeyType)}
+                            options={[
+                                { label: 'String', value: 'string' },
+                                { label: 'Hash', value: 'hash' },
+                                { label: 'List', value: 'list' },
+                                { label: 'Set', value: 'set' },
+                                { label: 'ZSet', value: 'zset' },
+                            ]}
+                        />
                     </div>
-                    <Segmented
-                        block
-                        value={type}
-                        onValueChange={(v) => setType(v as RedisKeyType)}
-                        options={[
-                            { label: 'String', value: 'string' },
-                            { label: 'Hash', value: 'hash' },
-                            { label: 'List', value: 'list' },
-                            { label: 'Set', value: 'set' },
-                            { label: 'ZSet', value: 'zset' },
-                        ]}
-                    />
+
+                    <div>
+                        <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 5 }}>
+                            <ShieldAlert size={13} color={overwrite ? 'var(--warn)' : 'var(--accent)'} />
+                            <span>{t('create.overwritePolicy', '已存在 Key 策略')}</span>
+                        </div>
+                        <Segmented
+                            block
+                            value={overwrite ? 'overwrite' : 'deny'}
+                            onValueChange={(v) => setOverwrite(v === 'overwrite')}
+                            options={[
+                                { label: t('create.denyOverwrite', '禁止覆盖'), value: 'deny' },
+                                {
+                                    label: (
+                                        <span style={overwrite ? { color: 'var(--warn-text)', fontWeight: 600 } : undefined}>
+                                            {t('create.allowOverwriteShort', '允许覆盖')}
+                                        </span>
+                                    ),
+                                    value: 'overwrite',
+                                },
+                            ]}
+                        />
+                    </div>
                 </div>
 
                 {/* 3. 动态数据表单 */}

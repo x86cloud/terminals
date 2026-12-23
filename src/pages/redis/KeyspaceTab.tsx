@@ -14,7 +14,9 @@ export default function KeyspaceTab({
     ksEvent,
     setKsEvent,
     slowLogs,
+    ksWatching,
     startKeyspace,
+    stopKeyspace,
 }: {
     sessionId: string
     active?: boolean
@@ -24,7 +26,9 @@ export default function KeyspaceTab({
     ksEvent: string
     setKsEvent: (v: string) => void
     slowLogs: RedisSlowLogEntry[]
+    ksWatching: boolean
     startKeyspace: () => Promise<void>
+    stopKeyspace: () => Promise<void>
 }) {
     const { t } = useTranslation('redis')
     const [ksMessages, setKsMessages] = useState<RedisKeyspaceMessage[]>([])
@@ -66,6 +70,9 @@ export default function KeyspaceTab({
                     <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{t('keyspace.events', '事件:')}</span>
                     <Input size="sm" style={{ maxWidth: 220 }} placeholder="expired / set / del ..." value={ksEvent} onChange={(e) => setKsEvent(e.target.value)} />
                     <Button size="sm" variant="primary" onClick={startKeyspace}>{t('keyspace.startWatch', '开始监听')}</Button>
+                    {ksWatching && (
+                        <Button size="sm" variant="secondary" onClick={stopKeyspace}>{t('keyspace.stopWatch', '停止监听')}</Button>
+                    )}
                 </div>
             </div>
             <div className={ks.msgList}>

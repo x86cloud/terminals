@@ -83,11 +83,11 @@ impl PostgresManager {
                 ix.indisprimary AS is_primary,
                 ix.indisunique AS is_unique,
                 pg_size_pretty(pg_relation_size(i.oid)) AS index_size,
-                COALESCE(
-                    (SELECT string_agg(COALESCE(a.attname, ''), ',' ORDER BY k.ord)
-                     FROM unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord)
-                     LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum),
-                    ''
+                ARRAY(
+                    SELECT COALESCE(a.attname::text, pg_catalog.pg_get_indexdef(i.oid, k.ord::int, true), '')
+                    FROM unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord)
+                    LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.attnum
+                    ORDER BY k.ord
                 ) AS index_cols
             FROM pg_catalog.pg_class c
             JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -158,9 +158,10 @@ impl PostgresManager {
         let mut indexes = Vec::new();
         if let Ok(idx_rows) = idx_res {
             for r in idx_rows {
-                let cols_str = row_str(&r, 5);
-                let idx_cols: Vec<String> = cols_str
-                    .split(',')
+                let idx_cols: Vec<String> = r
+                    .try_get::<_, Vec<String>>(5)
+                    .unwrap_or_default()
+                    .into_iter()
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty())
                     .collect();

@@ -1,4 +1,6 @@
+use crate::agent::approval::authorize_wiki_write;
 use crate::agent::tool::{AgentTool, ToolCtx, ToolResult};
+use crate::agent::AgentRuntime;
 use crate::core::storage;
 use crate::wiki::commands::emit_wiki_changed;
 use crate::wiki::vault::{
@@ -258,6 +260,7 @@ impl AgentTool for WikiReadTool {
 
 pub struct WikiWriteTool {
     pub wiki: Arc<WikiManager>,
+    pub runtime: Arc<AgentRuntime>,
 }
 
 #[async_trait]
@@ -334,6 +337,45 @@ impl AgentTool for WikiWriteTool {
         if content.len() > MAX_WIKI_FILE_BYTES {
             return ToolResult::err("写入内容超出 2MB 上限");
         }
+        if ctx.cancel.is_cancelled() {
+            return ToolResult::err("任务已取消");
+        }
+
+        let wiki_probe = self.wiki.clone();
+        let clean_req_probe = clean_req.clone();
+        let (vault_key, target_rel, existed) = match tokio::task::spawn_blocking(move || {
+            let (root, _) = wiki_probe.resolve_vault()?;
+            let sandbox = sandbox_for_vault(&root)?;
+            let (clean_rel, _abs, existed) = sandbox.resolve_for_write(&clean_req_probe)?;
+            Ok::<_, String>((root.to_string_lossy().to_string(), clean_rel, existed))
+        })
+        .await
+        {
+            Ok(Ok(info)) => info,
+            Ok(Err(e)) => return ToolResult::err(e),
+            Err(e) => return ToolResult::err(format!("Wiki 路径校验异常: {}", e)),
+        };
+
+        let approval_reason = if !log_summary.is_empty() {
+            format!("{} [{} {}]", log_summary, mode, target_rel)
+        } else {
+            format!("写入 Wiki 页面 [{} {}]", mode, target_rel)
+        };
+        if let Err(deny_err) = authorize_wiki_write(
+            &self.runtime,
+            "wiki_write",
+            &vault_key,
+            &target_rel,
+            mode,
+            existed,
+            content,
+            &approval_reason,
+            ctx,
+        )
+        .await
+        {
+            return ToolResult::err(deny_err);
+        }
 
         let content_owned = content.to_string();
         let content_len = content_owned.len();
@@ -396,6 +438,7 @@ impl AgentTool for WikiWriteTool {
 
 pub struct WikiIngestRawTool {
     pub wiki: Arc<WikiManager>,
+    pub runtime: Arc<AgentRuntime>,
 }
 
 #[async_trait]
@@ -440,6 +483,9 @@ impl AgentTool for WikiIngestRawTool {
     }
 
     async fn execute(&self, ctx: &ToolCtx, arguments: &str) -> ToolResult {
+        if ctx.cancel.is_cancelled() {
+            return ToolResult::err("任务已取消");
+        }
         let args: Value = serde_json::from_str(arguments).unwrap_or_else(|_| json!({}));
         let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
         let content = args.get("content").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -448,6 +494,40 @@ impl AgentTool for WikiIngestRawTool {
             .and_then(|v| v.as_str())
             .unwrap_or("agent-session")
             .to_string();
+
+        if content.len() > MAX_WIKI_FILE_BYTES {
+            return ToolResult::err("归档内容超出 2MB 上限");
+        }
+
+        let wiki_probe = self.wiki.clone();
+        let vault_key = match tokio::task::spawn_blocking(move || {
+            let (root, _) = wiki_probe.resolve_vault()?;
+            Ok::<_, String>(root.to_string_lossy().to_string())
+        })
+        .await
+        {
+            Ok(Ok(k)) => k,
+            Ok(Err(e)) => return ToolResult::err(e),
+            Err(e) => return ToolResult::err(format!("Wiki 路径校验异常: {}", e)),
+        };
+
+        let target_label = format!("raw/{}", if title.trim().is_empty() { "untitled" } else { title.trim() });
+        let approval_reason = format!("归档原始资料到 {}（来源: {}）", target_label, source_label);
+        if let Err(deny_err) = authorize_wiki_write(
+            &self.runtime,
+            "wiki_ingest_raw",
+            &vault_key,
+            &target_label,
+            "create",
+            false,
+            &content,
+            &approval_reason,
+            ctx,
+        )
+        .await
+        {
+            return ToolResult::err(deny_err);
+        }
 
         let wiki = self.wiki.clone();
         let res = match tokio::task::spawn_blocking(move || {

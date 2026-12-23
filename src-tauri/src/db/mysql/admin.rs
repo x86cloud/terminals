@@ -43,7 +43,11 @@ pub async fn mysql_drop_database(
     state: State<'_, AppState>,
     server_id: String,
     name: String,
+    confirmed: Option<bool>,
 ) -> Result<(), String> {
+    if !confirmed.unwrap_or(false) {
+        return Err("删除数据库操作需要显式确认".to_string());
+    }
     storage::log_info(format!("MySQL 删除数据库 [ServerID={}, DB={}]", server_id, name));
     let (mc, mut conn) = state.mysql.get_conn_with_db(&server_id, "").await?;
     let sql = format!("DROP DATABASE {}", quote_ident(&name));
@@ -92,7 +96,11 @@ pub async fn mysql_drop_table(
     server_id: String,
     db_name: String,
     table: String,
+    confirmed: Option<bool>,
 ) -> Result<(), String> {
+    if !confirmed.unwrap_or(false) {
+        return Err("删除数据表操作需要显式确认".to_string());
+    }
     storage::log_info(format!(
         "MySQL 删除数据表 [ServerID={}, DB={}, Table={}]",
         server_id, db_name, table
@@ -116,7 +124,11 @@ pub async fn mysql_truncate_table(
     server_id: String,
     db_name: String,
     table: String,
+    confirmed: Option<bool>,
 ) -> Result<(), String> {
+    if !confirmed.unwrap_or(false) {
+        return Err("清空数据表操作需要显式确认".to_string());
+    }
     storage::log_info(format!(
         "MySQL 清空数据表 [ServerID={}, DB={}, Table={}]",
         server_id, db_name, table
@@ -242,7 +254,11 @@ pub async fn mysql_drop_user(
     server_id: String,
     user: String,
     host: String,
+    confirmed: Option<bool>,
 ) -> Result<(), String> {
+    if !confirmed.unwrap_or(false) {
+        return Err("删除用户操作需要显式确认".to_string());
+    }
     state.mysql.drop_user(&server_id, &user, &host).await
 }
 
@@ -284,7 +300,11 @@ pub async fn mysql_grant_privileges(
     table: String,
     privs: Vec<String>,
     with_grant_option: Option<bool>,
+    confirmed: Option<bool>,
 ) -> Result<(), String> {
+    if !confirmed.unwrap_or(false) {
+        return Err("授权操作需要显式确认".to_string());
+    }
     state
         .mysql
         .grant_privileges(
@@ -321,7 +341,11 @@ pub async fn mysql_revoke_all_privileges(
     server_id: String,
     user: String,
     host: String,
+    confirmed: Option<bool>,
 ) -> Result<(), String> {
+    if !confirmed.unwrap_or(false) {
+        return Err("撤销全部权限操作需要显式确认".to_string());
+    }
     state
         .mysql
         .revoke_all_privileges(&server_id, &user, &host)

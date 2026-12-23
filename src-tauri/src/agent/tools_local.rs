@@ -5,9 +5,20 @@ use crate::core::storage;
 use async_trait::async_trait;
 use chrono::{DateTime, Local};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
+
+fn acquire_append_lock(path: &Path) -> Arc<Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+    let map = LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut guard = map.lock().unwrap_or_else(|e| e.into_inner());
+    guard
+        .entry(path.to_path_buf())
+        .or_insert_with(|| Arc::new(Mutex::new(())))
+        .clone()
+}
 
 const MAX_READ_BYTES: usize = 128 * 1024;
 const MAX_WRITE_BYTES: usize = 2 * 1024 * 1024;
@@ -381,6 +392,7 @@ impl AgentTool for LocalReadTool {
             let mut acc_bytes = 0usize;
             let mut truncated = false;
             let mut actual_end = from.saturating_sub(1);
+            let mut stopped_early = false;
 
             loop {
                 raw_buf.clear();
@@ -393,6 +405,7 @@ impl AgentTool for LocalReadTool {
                 line_no += 1;
                 if let Some(to) = end_line {
                     if line_no > to {
+                        stopped_early = true;
                         break;
                     }
                 }
@@ -406,6 +419,7 @@ impl AgentTool for LocalReadTool {
                 let formatted = format!("{}: {}", line_no, line_str);
                 if acc_bytes + formatted.len() + 1 > MAX_READ_BYTES {
                     truncated = true;
+                    stopped_early = true;
                     break;
                 }
                 acc_bytes += formatted.len() + 1;
@@ -413,10 +427,33 @@ impl AgentTool for LocalReadTool {
                 out_lines.push(formatted);
             }
 
+            const MAX_COUNT_LINES: usize = 200_000;
+            let mut total_lines = line_no;
+            let mut total_lines_exact = true;
+            if stopped_early {
+                let mut skip_buf = Vec::new();
+                while total_lines < MAX_COUNT_LINES {
+                    skip_buf.clear();
+                    let n = reader
+                        .read_until(b'\n', &mut skip_buf)
+                        .map_err(|e| format!("读取文件失败 [{}]: {}", rel_path, e))?;
+                    if n == 0 {
+                        break;
+                    }
+                    total_lines += 1;
+                }
+                if total_lines >= MAX_COUNT_LINES {
+                    total_lines_exact = false;
+                }
+            }
+
+            let lines_returned = out_lines.len();
             Ok(json!({
                 "path": rel_path,
-                "totalLines": line_no,
-                "startLine": if line_no == 0 { 0 } else { from.min(line_no) },
+                "totalLines": total_lines,
+                "totalLinesExact": total_lines_exact,
+                "linesReturned": lines_returned,
+                "startLine": if total_lines == 0 || lines_returned == 0 { 0 } else { from.min(total_lines) },
                 "endLine": actual_end,
                 "truncated": truncated,
                 "content": out_lines.join("\n"),
@@ -718,15 +755,21 @@ impl AgentTool for LocalWriteTool {
         let full_path_owned = full_path.clone();
         if let Err(e) = match tokio::task::spawn_blocking(move || -> Result<(), String> {
             use std::io::Write;
-            if mode_owned == "append" && existed {
-                let mut f = fs::OpenOptions::new()
-                    .append(true)
-                    .open(&full_path_owned)
-                    .map_err(|e| format!("打开原文件以追加失败: {}", e))?;
-                f.write_all(content_owned.as_bytes())
-                    .map_err(|e| format!("追加写入失败: {}", e))?;
-                f.flush().map_err(|e| format!("刷新写入失败: {}", e))?;
-                Ok(())
+            if mode_owned == "append" {
+                let lock = acquire_append_lock(&full_path_owned);
+                let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+                if existed || full_path_owned.exists() {
+                    let mut f = fs::OpenOptions::new()
+                        .append(true)
+                        .open(&full_path_owned)
+                        .map_err(|e| format!("打开原文件以追加失败: {}", e))?;
+                    f.write_all(content_owned.as_bytes())
+                        .map_err(|e| format!("追加写入失败: {}", e))?;
+                    f.flush().map_err(|e| format!("刷新写入失败: {}", e))?;
+                    Ok(())
+                } else {
+                    storage::write_file_atomic(&full_path_owned, content_owned.as_bytes())
+                }
             } else {
                 storage::write_file_atomic(&full_path_owned, content_owned.as_bytes())
             }

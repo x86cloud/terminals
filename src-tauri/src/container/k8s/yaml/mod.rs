@@ -131,14 +131,39 @@ impl K8sClient {
                 .send()
                 .await;
 
-            if let Ok(r) = ssa_resp {
-                if r.status().is_success() {
+            match ssa_resp {
+                Ok(r) => {
+                    let st = r.status();
+                    if st.is_success() {
+                        results.push(K8sApplyResult {
+                            kind: resolved_kind,
+                            name,
+                            namespace: effective_ns,
+                            action: "configured".to_string(),
+                            message: String::new(),
+                        });
+                        continue;
+                    }
+                    // Only fall back to GET -> POST/PUT when SSA media-type/method is unsupported.
+                    if !matches!(st.as_u16(), 404 | 405 | 415) {
+                        let txt = r.text().await.unwrap_or_default();
+                        results.push(K8sApplyResult {
+                            kind: resolved_kind,
+                            name,
+                            namespace: effective_ns,
+                            action: "failed".to_string(),
+                            message: extract_k8s_error(st.as_u16(), &txt),
+                        });
+                        continue;
+                    }
+                }
+                Err(e) => {
                     results.push(K8sApplyResult {
                         kind: resolved_kind,
                         name,
                         namespace: effective_ns,
-                        action: "configured".to_string(),
-                        message: String::new(),
+                        action: "failed".to_string(),
+                        message: e.to_string(),
                     });
                     continue;
                 }
@@ -239,6 +264,13 @@ impl K8sClient {
 
         for mut doc in docs {
             if !doc.is_object() {
+                results.push(K8sDeleteResult {
+                    kind: String::new(),
+                    name: String::new(),
+                    namespace: String::new(),
+                    action: "failed".to_string(),
+                    message: "YAML 文档不是有效的 Kubernetes 资源对象".to_string(),
+                });
                 continue;
             }
             normalize_typemeta(&mut doc);
@@ -247,11 +279,25 @@ impl K8sClient {
                 .or_else(|| str_at(&doc, &["Kind"]))
                 .unwrap_or_default();
             if kind.is_empty() {
+                results.push(K8sDeleteResult {
+                    kind: String::new(),
+                    name: String::new(),
+                    namespace: String::new(),
+                    action: "failed".to_string(),
+                    message: "YAML 资源缺少 kind 定义".to_string(),
+                });
                 continue;
             }
             let api_version = str_at(&doc, &["apiVersion"]).unwrap_or_default();
             let name = str_at(&doc, &["metadata", "name"]).unwrap_or_default();
             if name.is_empty() {
+                results.push(K8sDeleteResult {
+                    kind,
+                    name: String::new(),
+                    namespace: String::new(),
+                    action: "failed".to_string(),
+                    message: "资源缺少 metadata.name".to_string(),
+                });
                 continue;
             }
             let mut ns = str_at(&doc, &["metadata", "namespace"]).unwrap_or_default();

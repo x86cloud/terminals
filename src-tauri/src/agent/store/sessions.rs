@@ -20,7 +20,7 @@ const SESSION_SELECT_COLS: &str = r#"
         COALESCE((
             SELECT m2.content FROM agent_messages m2
             WHERE m2.session_id = s.id
-            ORDER BY m2.created_at DESC
+            ORDER BY m2.created_at DESC, m2.rowid DESC
             LIMIT 1
         ), '') AS last_preview
     FROM agent_sessions s
@@ -46,7 +46,7 @@ fn map_session_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AgentSessionReco
 impl AgentBrainStore {
     pub fn list_sessions(&self) -> Result<Vec<AgentSessionRecord>, String> {
         let conn = self.lock_conn()?;
-        let sql = format!("{} ORDER BY s.updated_at DESC", SESSION_SELECT_COLS);
+        let sql = format!("{} ORDER BY s.updated_at DESC, s.rowid DESC", SESSION_SELECT_COLS);
         let mut stmt = conn
             .prepare(&sql)
             .map_err(|e| format!("查询会话列表失败: {}", e))?;
@@ -157,58 +157,82 @@ impl AgentBrainStore {
         use_knowledge: Option<bool>,
         workspace_dir: Option<String>,
     ) -> Result<(), String> {
-        let conn = self.lock_conn()?;
+        let now = Local::now().timestamp_millis();
+        let mut conn = self.lock_conn()?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("开启事务失败: {}", e))?;
+        let mut updated = false;
         if let Some(m) = model_id {
-            conn.execute(
+            tx.execute(
                 "UPDATE agent_sessions SET model_id = ?1 WHERE id = ?2",
                 params![m, session_id],
             )
             .map_err(|e| format!("更新会话模型失败: {}", e))?;
+            updated = true;
         }
         if let Some(md) = mode {
             let clean_mode = if md == "planning" { "planning" } else { "default" };
-            conn.execute(
+            tx.execute(
                 "UPDATE agent_sessions SET mode = ?1 WHERE id = ?2",
                 params![clean_mode, session_id],
             )
             .map_err(|e| format!("更新会话模式失败: {}", e))?;
+            updated = true;
         }
         if let Some(ws) = web_search {
-            conn.execute(
+            tx.execute(
                 "UPDATE agent_sessions SET web_search = ?1 WHERE id = ?2",
                 params![if ws { 1 } else { 0 }, session_id],
             )
             .map_err(|e| format!("更新会话搜索配置失败: {}", e))?;
+            updated = true;
         }
         if let Some(uk) = use_knowledge {
-            conn.execute(
+            tx.execute(
                 "UPDATE agent_sessions SET use_knowledge = ?1 WHERE id = ?2",
                 params![if uk { 1 } else { 0 }, session_id],
             )
             .map_err(|e| format!("更新会话知识库配置失败: {}", e))?;
+            updated = true;
         }
         if let Some(wd) = workspace_dir {
-            conn.execute(
+            tx.execute(
                 "UPDATE agent_sessions SET workspace_dir = ?1 WHERE id = ?2",
                 params![wd.trim(), session_id],
             )
             .map_err(|e| format!("更新会话工作目录失败: {}", e))?;
+            updated = true;
         }
+        if updated {
+            tx.execute(
+                "UPDATE agent_sessions SET updated_at = ?1 WHERE id = ?2",
+                params![now, session_id],
+            )
+            .map_err(|e| format!("更新会话时间失败: {}", e))?;
+        }
+        tx.commit()
+            .map_err(|e| format!("提交会话配置事务失败: {}", e))?;
         Ok(())
     }
 
     pub fn delete_session(&self, session_id: &str) -> Result<(), String> {
-        let conn = self.lock_conn()?;
-        conn.execute(
+        let mut conn = self.lock_conn()?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("开启事务失败: {}", e))?;
+        tx.execute(
             "DELETE FROM agent_messages WHERE session_id = ?1",
             params![session_id],
         )
         .map_err(|e| format!("删除消息记录失败: {}", e))?;
-        conn.execute(
+        tx.execute(
             "DELETE FROM agent_sessions WHERE id = ?1",
             params![session_id],
         )
         .map_err(|e| format!("删除会话失败: {}", e))?;
+        tx.commit()
+            .map_err(|e| format!("提交删除会话事务失败: {}", e))?;
         Ok(())
     }
 
@@ -220,7 +244,7 @@ impl AgentBrainStore {
                 SELECT id, session_id, role, content, reasoning_content, steps_json, citations_json, images_json, created_at
                 FROM agent_messages
                 WHERE session_id = ?1
-                ORDER BY created_at ASC
+                ORDER BY created_at ASC, rowid ASC
                 "#,
             )
             .map_err(|e| format!("查询消息记录失败: {}", e))?;
@@ -267,7 +291,7 @@ impl AgentBrainStore {
                 SELECT role, content, images_json
                 FROM agent_messages
                 WHERE session_id = ?1
-                ORDER BY created_at DESC
+                ORDER BY created_at DESC, rowid DESC
                 LIMIT ?2
                 "#,
             )
@@ -329,8 +353,11 @@ impl AgentBrainStore {
         let citations_json = serde_json::to_string(citations).unwrap_or_else(|_| "[]".to_string());
         let images_json = serde_json::to_string(images).unwrap_or_else(|_| "[]".to_string());
 
-        let conn = self.lock_conn()?;
-        conn.execute(
+        let mut conn = self.lock_conn()?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| format!("开启事务失败: {}", e))?;
+        tx.execute(
             r#"
             INSERT INTO agent_messages (id, session_id, role, content, reasoning_content, steps_json, citations_json, images_json, created_at)
             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
@@ -349,11 +376,14 @@ impl AgentBrainStore {
         )
         .map_err(|e| format!("保存消息失败: {}", e))?;
 
-        conn.execute(
+        tx.execute(
             "UPDATE agent_sessions SET updated_at = ?1 WHERE id = ?2",
             params![now, session_id],
         )
         .map_err(|e| format!("更新会话时间失败: {}", e))?;
+
+        tx.commit()
+            .map_err(|e| format!("提交保存消息事务失败: {}", e))?;
 
         Ok(AgentMessageRecord {
             id,
@@ -385,7 +415,7 @@ impl AgentBrainStore {
             FROM agent_messages m
             JOIN agent_sessions s ON s.id = m.session_id
             WHERE m.id IN ({})
-            ORDER BY m.created_at ASC
+            ORDER BY m.created_at ASC, m.rowid ASC
             "#,
             placeholders
         );

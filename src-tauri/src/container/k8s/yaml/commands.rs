@@ -122,11 +122,44 @@ pub async fn k8s_offline_orchestration(
         .await
         .map_err(|e| format!("下线资源失败: {}", e))?;
 
+    let failed: Vec<&K8sDeleteResult> = results.iter().filter(|r| r.action == "failed").collect();
+    let succeeded_count = results
+        .iter()
+        .filter(|r| r.action == "deleted" || r.action == "not_found")
+        .count();
+
+    if !failed.is_empty() {
+        let details = failed
+            .iter()
+            .map(|r| {
+                let target = if r.namespace.is_empty() {
+                    format!("{}/{}", r.kind, r.name)
+                } else {
+                    format!("{}/{}/{}", r.namespace, r.kind, r.name)
+                };
+                format!("{}: {}", target, r.message)
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        if succeeded_count > 0 {
+            rec.status = "partial".to_string();
+            let _ = state.store.save_k8s_orchestration_record(rec);
+            return Err(format!("部分资源下线失败，已保留本地编排记录: {}", details));
+        }
+        return Err(format!("下线资源失败，已保留本地编排记录: {}", details));
+    }
+
     if delete_local_file {
-        let _ = state.store.delete_k8s_orchestration_record(&record_id);
+        state
+            .store
+            .delete_k8s_orchestration_record(&record_id)
+            .map_err(|e| format!("集群资源已下线但本地记录删除失败: {}", e))?;
     } else {
         rec.status = "not_deployed".to_string();
-        let _ = state.store.save_k8s_orchestration_record(rec);
+        state
+            .store
+            .save_k8s_orchestration_record(rec)
+            .map_err(|e| format!("集群资源已下线但本地记录更新失败: {}", e))?;
     }
 
     Ok(results)

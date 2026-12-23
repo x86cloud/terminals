@@ -1,4 +1,3 @@
-import { DbContextBar } from '@/components/db/Workspace'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from '@/components/ui'
 import { Database, Zap, ShieldCheck, Radio, Bell, ListOrdered, Activity } from 'lucide-react'
@@ -22,7 +21,6 @@ import {
     TABS,
     TAB_LABEL,
     collectLeafKeys,
-    formatValue,
     quoteRedisArg,
 } from '@/pages/redis/redisTypes'
 import KeysTab from '@/pages/redis/KeysTab'
@@ -63,12 +61,7 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
     const [data, setData] = useState<RedisKeysResult>({ cursor: '0', keys: [] })
     const [selected, setSelected] = useState('')
     const [value, setValue] = useState<RedisValue | null>(null)
-    const [editor, setEditor] = useState('')
-    const [cliInput, setCliInput] = useState('')
-    const [cliResult, setCliResult] = useState('')
-    const [ttl, setTtl] = useState(0)
     const [db, setDb] = useState(session.db)
-    const [dbInput, setDbInput] = useState(String(session.db))
     const cursorRef = useRef('0')
     const activeValReqIdRef = useRef(0)
     const keysReqIdRef = useRef(0)
@@ -104,6 +97,7 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
     // ---- 键事件 ----
     const [ksDb, setKsDb] = useState(session.db)
     const [ksEvent, setKsEvent] = useState('expired')
+    const [ksWatching, setKsWatching] = useState(false)
 
     // ---- 队列 ----
     const [qName, setQName] = useState('')
@@ -203,8 +197,6 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
                 const v = await API.redisGet(session.id, key)
                 if (reqId !== activeValReqIdRef.current) return
                 setValue(v)
-                setEditor(formatValue(v))
-                setTtl(v.ttl)
             } catch (e: any) {
                 if (reqId !== activeValReqIdRef.current) return
                 flash(t('client.readFail', { defaultValue: '读取失败: {{error}}', error: e?.message || e }))
@@ -225,7 +217,7 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
         setSelected('')
         setValue(null)
         setDb(session.db)
-        setDbInput(String(session.db))
+        setKsWatching(false)
         setReading(false)
         setExpandedKeys(new Set())
         setPattern('')
@@ -233,8 +225,8 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [session.id])
 
-    const switchDb = async (target?: number) => {
-        const n = typeof target === 'number' ? target : (Number(dbInput) || 0)
+    const switchDb = async (target: number) => {
+        const n = target
         if (n === db) return
         const reqId = ++dbReqIdRef.current
         try {
@@ -246,7 +238,6 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
             setReading(false)
             setExpandedKeys(new Set())
             setDb(n)
-            setDbInput(String(n))
             setSelected('')
             setValue(null)
             cursorRef.current = '0'
@@ -259,25 +250,14 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
         }
     }
 
-    const saveValue = async () => {
-        if (!selected || !value) return
-        try {
-            await API.redisSet(session.id, selected, value.type, editor, ttl)
-            flash(t('client.saved', '已保存'))
-            await loadValue(selected)
-            loadKeys(true)
-        } catch (e: any) {
-            flash(t('client.saveFail', { defaultValue: '保存失败: {{error}}', error: e?.message || e }))
-        }
-    }
-
     const handleCreateKey = async (
         newKey: string,
         keyType: RedisKeyType,
         serializedValue: string,
-        keyTtl: number
+        keyTtl: number,
+        overwrite: boolean
     ) => {
-        await API.redisSet(session.id, newKey, keyType, serializedValue, keyTtl)
+        await API.redisSet(session.id, newKey, keyType, serializedValue, keyTtl, overwrite)
         flash(t('client.keyCreated', { defaultValue: '已成功创建键 [{{key}}]', key: newKey }))
         await loadKeys(true)
         await loadValue(newKey)
@@ -398,11 +378,13 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
         }
     }
     const doPSubscribe = async () => {
-        if (!psPattern.trim()) return
+        const pat = psPattern.trim()
+        if (!pat) return
+        const subKey = `~${pat}`
         try {
-            await API.redisPSubscribe(session.id, psPattern.trim())
-            setPsSubs((p) => (p.includes(psPattern.trim()) ? p : [...p, psPattern.trim()]))
-            flash(t('client.psubscribed', { defaultValue: '已模式订阅 {{pattern}}', pattern: psPattern }))
+            await API.redisPSubscribe(session.id, pat)
+            setPsSubs((p) => (p.includes(subKey) ? p : [...p, subKey]))
+            flash(t('client.psubscribed', { defaultValue: '已模式订阅 {{pattern}}', pattern: pat }))
         } catch (e: any) {
             flash(t('client.subFail', { defaultValue: '订阅失败: {{error}}', error: e?.message || e }))
         }
@@ -418,7 +400,7 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
     }
     const doUnsub = async (ch: string) => {
         try {
-            await API.redisUnsubscribe(session.id, ch)
+            await API.redisUnsubscribe(session.id, ch, ch.startsWith('~'))
             setPsSubs((p) => p.filter((x) => x !== ch))
         } catch (e: any) {
             flash(t('client.unsubFail', { defaultValue: '取消订阅失败: {{error}}', error: e?.message || e }))
@@ -426,12 +408,43 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
     }
 
     // ---- 键事件 ----
-    const startKeyspace = async () => {
+    const startKeyspace = async (confirmConfigSet = false) => {
+        const targetDb = Number(ksDb) || 0
+        const targetEvent = ksEvent.trim() || 'expired'
         try {
-            await API.redisKeyspaceNotify(session.id, Number(ksDb) || 0, ksEvent.trim() || 'expired')
-            flash(t('client.watching', { defaultValue: '已监听键事件 {{event}} @db{{db}}', event: ksEvent, db: ksDb }))
+            await API.redisKeyspaceNotify(session.id, targetDb, targetEvent, confirmConfigSet)
+            setKsWatching(true)
+            flash(t('client.watching', { defaultValue: '已监听键事件 {{event}} @db{{db}}', event: targetEvent, db: targetDb }))
         } catch (e: any) {
-            flash(t('client.watchFail', { defaultValue: '监听失败: {{error}}', error: e?.message || e }))
+            const msg = String(e?.message || e || '')
+            if (msg.includes('CONFIG_CONFIRM_REQUIRED:')) {
+                const detail = msg.split('CONFIG_CONFIRM_REQUIRED:')[1] || ''
+                setConfirmState({
+                    open: true,
+                    title: t('keyspace.confirmConfigTitle', '修改 Redis 全局配置'),
+                    danger: true,
+                    message: t('keyspace.confirmConfigMsg', {
+                        defaultValue: '{{detail}}。该操作会影响整个 Redis 实例（停止监听时会尝试恢复原值），是否继续？',
+                        detail,
+                    }),
+                    onConfirm: async () => {
+                        setConfirmState(emptyConfirm)
+                        await startKeyspace(true)
+                    },
+                })
+                return
+            }
+            flash(t('client.watchFail', { defaultValue: '监听失败: {{error}}', error: msg }))
+        }
+    }
+    const stopKeyspace = async () => {
+        try {
+            await API.redisKeyspaceNotify(session.id, Number(ksDb) || 0, 'off', false)
+            setKsWatching(false)
+            flash(t('client.watchStopped', '已停止键事件监听'))
+        } catch (e: any) {
+            setKsWatching(false)
+            flash(t('client.watchStopFail', { defaultValue: '停止监听失败: {{error}}', error: e?.message || e }))
         }
     }
 
@@ -536,26 +549,15 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
                     data={data}
                     selected={selected}
                     value={value}
-                    editor={editor}
-                    setEditor={setEditor}
-                    ttl={ttl}
-                    setTtl={setTtl}
                     db={db}
-                    dbInput={dbInput}
-                    setDbInput={setDbInput}
                     viewMode={viewMode}
                     setViewMode={setViewMode}
                     expandedKeys={expandedKeys}
                     toggleExpand={toggleExpand}
                     setExpandedKeys={setExpandedKeys}
-                    cliInput={cliInput}
-                    setCliInput={setCliInput}
-                    cliResult={cliResult}
-                    setCliResult={setCliResult}
                     loadKeys={loadKeys}
                     loadValue={loadValue}
                     switchDb={switchDb}
-                    saveValue={saveValue}
                     delKey={delKey}
                     onKeyDeleted={handleKeyDeleted}
                     delFolder={delFolder}
@@ -618,7 +620,9 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
                 ksEvent={ksEvent}
                 setKsEvent={setKsEvent}
                 slowLogs={slowLogs}
-                startKeyspace={startKeyspace}
+                ksWatching={ksWatching}
+                startKeyspace={() => startKeyspace(false)}
+                stopKeyspace={stopKeyspace}
             />
 
             {tab === 'queue' && (
@@ -645,7 +649,6 @@ export default function RedisClient({ session, onClose, onDbChange, active = tru
                 />
             )}
             </div>
-            <DbContextBar engine="Redis" session={session} path={['DB ' + db, tab === 'keys' ? selected : '']} />
             <CreateKeyModal
                 open={createKeyOpen}
                 currentDb={db}

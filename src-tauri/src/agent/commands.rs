@@ -89,7 +89,7 @@ pub async fn agent_set_subagent_enabled(
 pub async fn agent_list_conversations(
     state: State<'_, AppState>,
 ) -> Result<Vec<AgentSessionRecord>, String> {
-    let store = state.agent.store();
+    let store = state.agent.require_store()?;
     tokio::task::spawn_blocking(move || store.list_sessions())
         .await
         .map_err(|e| format!("查询会话列表失败: {}", e))?
@@ -100,7 +100,7 @@ pub async fn agent_get_conversation(
     state: State<'_, AppState>,
     conversation_id: String,
 ) -> Result<ConversationDetail, String> {
-    let store = state.agent.store();
+    let store = state.agent.require_store()?;
     tokio::task::spawn_blocking(move || {
         let session = store
             .get_session(&conversation_id)?
@@ -118,7 +118,7 @@ pub async fn agent_rename_conversation(
     conversation_id: String,
     title: String,
 ) -> Result<(), String> {
-    let store = state.agent.store();
+    let store = state.agent.require_store()?;
     tokio::task::spawn_blocking(move || store.rename_session(&conversation_id, &title))
         .await
         .map_err(|e| format!("重命名对话失败: {}", e))?
@@ -131,7 +131,7 @@ pub async fn agent_delete_conversation(
 ) -> Result<(), String> {
     state.agent.stop_conversation(&conversation_id);
     state.agent.clear_conversation_state(&conversation_id).await;
-    let store = state.agent.store();
+    let store = state.agent.require_store()?;
     tokio::task::spawn_blocking(move || store.delete_session(&conversation_id))
         .await
         .map_err(|e| format!("删除对话失败: {}", e))?
@@ -143,7 +143,7 @@ pub async fn agent_update_conversation_workspace(
     conversation_id: String,
     workspace_dir: String,
 ) -> Result<(), String> {
-    let store = state.agent.store();
+    let store = state.agent.require_store()?;
     tokio::task::spawn_blocking(move || {
         store.update_session_prefs(
             &conversation_id,

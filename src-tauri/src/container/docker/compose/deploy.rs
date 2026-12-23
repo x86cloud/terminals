@@ -93,7 +93,7 @@ impl DockerClient {
             return Err("Compose YAML 中未定义任何服务 (services)".to_string());
         }
 
-        let warnings = collect_compose_warnings(&spec);
+        let mut warnings = collect_compose_warnings(&spec);
 
         let version = if spec.version.is_empty() {
             "2.24.0".to_string()
@@ -103,6 +103,7 @@ impl DockerClient {
 
         let mut newly_created_containers: Vec<String> = Vec::new();
         let mut newly_created_networks: Vec<String> = Vec::new();
+        let mut newly_created_volumes: Vec<String> = Vec::new();
         let mut replaced_backups: Vec<ReplacedContainerBackup> = Vec::new();
 
         let existing_containers = self.list_containers(true).await.unwrap_or_default();
@@ -153,6 +154,7 @@ impl DockerClient {
                 &name_to_id,
                 &mut newly_created_containers,
                 &mut newly_created_networks,
+                &mut newly_created_volumes,
                 &mut replaced_backups,
             )
             .await;
@@ -160,12 +162,16 @@ impl DockerClient {
         if let Err(err) = res {
             emit_compose_progress(app, server_id, &project_name, "rollback", "", "部署异常，正在安全回滚旧容器...", None);
             for cid in newly_created_containers {
-                let _ = self.control_container(&cid, "stop").await;
-                let _ = self.control_container(&cid, "forceremove").await;
+                if let Err(e) = self.control_container(&cid, "stop").await {
+                    crate::core::storage::log_warn(format!("回滚停止新容器 [{}] 失败: {}", cid, e));
+                }
+                if let Err(e) = self.control_container(&cid, "forceremove").await {
+                    crate::core::storage::log_warn(format!("回滚删除新容器 [{}] 失败: {}", cid, e));
+                }
             }
             for backup in replaced_backups.into_iter().rev() {
                 if backup.renamed && !backup.original_name.is_empty() {
-                    let _ = self
+                    if let Err(e) = self
                         .cli
                         .rename_container(
                             &backup.id,
@@ -173,25 +179,42 @@ impl DockerClient {
                                 name: backup.original_name.as_str(),
                             },
                         )
-                        .await;
+                        .await
+                    {
+                        crate::core::storage::log_warn(format!("回滚恢复容器名 [{}] 失败: {}", backup.original_name, e));
+                    }
                 }
                 if backup.was_running {
-                    let _ = self
+                    if let Err(e) = self
                         .cli
                         .start_container(
                             &backup.id,
                             None::<bollard::container::StartContainerOptions<String>>,
                         )
-                        .await;
+                        .await
+                    {
+                        crate::core::storage::log_warn(format!("回滚重启旧容器 [{}] 失败: {}", backup.original_name, e));
+                    }
                 }
             }
             for nid in newly_created_networks {
-                let _ = self.remove_network(&nid).await;
+                if let Err(e) = self.remove_network(&nid).await {
+                    crate::core::storage::log_warn(format!("回滚删除新建网络 [{}] 失败: {}", nid, e));
+                }
+            }
+            for vol_name in newly_created_volumes {
+                if let Err(e) = self.remove_volume(&vol_name, true).await {
+                    crate::core::storage::log_warn(format!("回滚删除新建卷 [{}] 失败: {}", vol_name, e));
+                }
             }
             return Err(err);
         } else {
             for backup in replaced_backups {
-                let _ = self.control_container(&backup.id, "forceremove").await;
+                if let Err(e) = self.control_container(&backup.id, "forceremove").await {
+                    let msg = format!("清理旧备份容器 [{}] 失败: {}", backup.original_name, e);
+                    crate::core::storage::log_warn(&msg);
+                    warnings.push(msg);
+                }
             }
             emit_compose_progress(
                 app,
@@ -221,15 +244,16 @@ impl DockerClient {
         name_to_id: &HashMap<String, String>,
         newly_created_containers: &mut Vec<String>,
         newly_created_networks: &mut Vec<String>,
+        newly_created_volumes: &mut Vec<String>,
         replaced_backups: &mut Vec<ReplacedContainerBackup>,
     ) -> Result<(), String> {
         let mut network_map: HashMap<String, String> = HashMap::new();
-        let mut existing_networks: HashMap<String, String> = self
+        let mut existing_networks: HashMap<String, (String, HashMap<String, String>)> = self
             .list_networks()
             .await
-            .unwrap_or_default()
+            .map_err(|e| format!("读取现有 Docker 网络失败: {}", e))?
             .into_iter()
-            .map(|n| (n.name, n.id))
+            .map(|n| (n.name, (n.id, n.labels)))
             .collect();
 
         // Only create `{project}_default` network if at least one service uses default compose networking
@@ -255,7 +279,16 @@ impl DockerClient {
 
             let default_spec = ComposeNetworkSpec::default();
             let (default_net_id, created_now) = self
-                .ensure_network(&default_net_name, "bridge", false, &default_spec, default_labels, &mut existing_networks)
+                .ensure_network(
+                    &default_net_name,
+                    "bridge",
+                    false,
+                    &default_spec,
+                    default_labels,
+                    project_name,
+                    &req.id,
+                    &mut existing_networks,
+                )
                 .await?;
             network_map.insert("default".to_string(), default_net_id.clone());
             if created_now {
@@ -293,7 +326,16 @@ impl DockerClient {
                 labels.insert(k.clone(), v.clone());
             }
             let (n_id, created_now) = self
-                .ensure_network(&actual_name, driver, n_spec.attachable, n_spec, labels, &mut existing_networks)
+                .ensure_network(
+                    &actual_name,
+                    driver,
+                    n_spec.attachable,
+                    n_spec,
+                    labels,
+                    project_name,
+                    &req.id,
+                    &mut existing_networks,
+                )
                 .await?;
             network_map.insert(n_key.clone(), n_id.clone());
             if created_now {
@@ -302,6 +344,13 @@ impl DockerClient {
         }
 
         // Volumes
+        let existing_volumes: HashSet<String> = self
+            .list_volumes()
+            .await
+            .map_err(|e| format!("读取现有 Docker 卷失败: {}", e))?
+            .into_iter()
+            .map(|v| v.name)
+            .collect();
         for (v_key, v_spec) in &spec.volumes {
             if v_spec.external {
                 continue;
@@ -324,7 +373,12 @@ impl DockerClient {
             for (k, v) in &v_spec.labels {
                 labels.insert(k.clone(), v.clone());
             }
-            let _ = self.create_volume(actual_vol_name, driver, labels).await;
+            self.create_volume(actual_vol_name.clone(), driver, labels)
+                .await
+                .map_err(|e| format!("创建卷 [{}] 失败: {}", actual_vol_name, e))?;
+            if !existing_volumes.contains(&actual_vol_name) {
+                newly_created_volumes.push(actual_vol_name);
+            }
         }
 
         // Topological sort
@@ -716,6 +770,7 @@ impl DockerClient {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn ensure_network(
         &self,
         net_name: &str,
@@ -723,9 +778,28 @@ impl DockerClient {
         attachable: bool,
         net_spec: &ComposeNetworkSpec,
         labels: HashMap<String, String>,
-        existing_networks: &mut HashMap<String, String>,
+        project_name: &str,
+        compose_id: &str,
+        existing_networks: &mut HashMap<String, (String, HashMap<String, String>)>,
     ) -> Result<(String, bool), String> {
-        if let Some(id) = existing_networks.get(net_name) {
+        if let Some((id, existing_labels)) = existing_networks.get(net_name) {
+            let same_project = existing_labels.get(COMPOSE_PROJECT_LABEL).map(String::as_str)
+                == Some(project_name)
+                || existing_labels
+                    .get("io.docker.compose.project")
+                    .map(String::as_str)
+                    == Some(project_name);
+            let same_id = !compose_id.is_empty()
+                && existing_labels
+                    .get(TERMINAL_COMPOSE_ID_LABEL)
+                    .map(String::as_str)
+                    == Some(compose_id);
+            if !same_project && !same_id {
+                return Err(format!(
+                    "网络 [{}] 已存在且不属于当前 Compose 项目 [{}]，为防止误接管已中止部署。请将其标记为 external: true 或更换网络名称",
+                    net_name, project_name
+                ));
+            }
             return Ok((id.clone(), false));
         }
         let ipam = net_spec.ipam.as_ref().map(|ip| bollard::models::Ipam {
@@ -754,7 +828,7 @@ impl DockerClient {
             internal: net_spec.internal,
             options: net_spec.driver_opts.clone(),
             ipam: ipam.unwrap_or_default(),
-            labels,
+            labels: labels.clone(),
             ..Default::default()
         };
         let resp = self
@@ -765,7 +839,7 @@ impl DockerClient {
         let v = serde_json::to_value(&resp).unwrap_or_default();
         let id = str_field(&v, &["Id", "id"]);
         if !id.is_empty() {
-            existing_networks.insert(net_name.to_string(), id.clone());
+            existing_networks.insert(net_name.to_string(), (id.clone(), labels));
         }
         Ok((id, true))
     }

@@ -99,7 +99,7 @@ export default function StringViewer({ session, selected, value, onReload, flash
     const handleSave = async () => {
         setSaving(true)
         try {
-            await API.redisSet(session.id, selected, 'string', content, value.ttl)
+            await API.redisSet(session.id, selected, 'string', content, value.ttl, true)
             toast.success(t('viewers.string.saveSuccess'))
             if (flash) flash(t('viewers.string.saved'))
             onReload()

@@ -111,7 +111,7 @@ export default function PubSubTab({
                                 void doUnsub(s)
                             }}
                         >
-                            {s}
+                            {s.startsWith('~') ? `P: ${s.slice(1)}` : s}
                         </Tag>
                     ))}
                 </div>

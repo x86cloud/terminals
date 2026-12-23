@@ -329,38 +329,70 @@ impl DockerManager {
             let err_ev = format!("docker:logs:error:{}", sid_clone);
             let closed_ev = format!("docker:logs:closed:{}", sid_clone);
 
+            const MAX_PENDING_BYTES: usize = 256 * 1024;
             let mut pending = String::new();
-            let mut ticker = tokio::time::interval(Duration::from_millis(50));
+            let mut dropped_bytes: usize = 0;
+            let mut ticker = tokio::time::interval(Duration::from_millis(500));
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+            let flush_pending = |pending: &mut String, dropped: &mut usize| -> Result<(), ()> {
+                if pending.is_empty() && *dropped == 0 {
+                    return Ok(());
+                }
+                let mut chunk = std::mem::take(pending);
+                if *dropped > 0 {
+                    let prefix = format!("[日志输出过快，已丢弃 {} 字节]\n", *dropped);
+                    chunk.insert_str(0, &prefix);
+                    *dropped = 0;
+                }
+                app.emit(&data_ev, chunk).map_err(|_| ())
+            };
 
             loop {
                 tokio::select! {
                     item = stream.next() => {
                         match item {
                             Some(Ok(chunk)) => {
-                                pending.push_str(&chunk.to_string());
-                                if pending.len() >= 16 * 1024 {
-                                    let _ = app.emit(&data_ev, std::mem::take(&mut pending));
+                                let text = chunk.to_string();
+                                if pending.len() + text.len() > MAX_PENDING_BYTES {
+                                    // Drop oldest buffered bytes on backpressure instead of flooding IPC.
+                                    if text.len() >= MAX_PENDING_BYTES {
+                                        dropped_bytes += pending.len();
+                                        pending.clear();
+                                        let mut start = text.len() - MAX_PENDING_BYTES;
+                                        while start < text.len() && !text.is_char_boundary(start) {
+                                            start += 1;
+                                        }
+                                        dropped_bytes += start;
+                                        pending.push_str(&text[start..]);
+                                    } else {
+                                        let overflow = pending.len() + text.len() - MAX_PENDING_BYTES;
+                                        let mut cut = overflow;
+                                        while cut < pending.len() && !pending.is_char_boundary(cut) {
+                                            cut += 1;
+                                        }
+                                        dropped_bytes += cut;
+                                        pending.drain(..cut);
+                                        pending.push_str(&text);
+                                    }
+                                } else {
+                                    pending.push_str(&text);
                                 }
                             }
                             Some(Err(e)) => {
-                                if !pending.is_empty() {
-                                    let _ = app.emit(&data_ev, std::mem::take(&mut pending));
-                                }
+                                let _ = flush_pending(&mut pending, &mut dropped_bytes);
                                 let _ = app.emit(&err_ev, e.to_string());
                                 break;
                             }
                             None => {
-                                if !pending.is_empty() {
-                                    let _ = app.emit(&data_ev, std::mem::take(&mut pending));
-                                }
+                                let _ = flush_pending(&mut pending, &mut dropped_bytes);
                                 break;
                             }
                         }
                     }
                     _ = ticker.tick() => {
-                        if !pending.is_empty() {
-                            let _ = app.emit(&data_ev, std::mem::take(&mut pending));
+                        if flush_pending(&mut pending, &mut dropped_bytes).is_err() {
+                            break;
                         }
                     }
                 }

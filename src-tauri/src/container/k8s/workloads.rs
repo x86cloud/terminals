@@ -1,8 +1,8 @@
 use crate::container::k8s::manager::K8sClient;
 use crate::container::k8s::types::{K8sContainerSummary, K8sDeploymentInfo, K8sNodeInfo, K8sPodInfo};
 use crate::container::k8s::utils::{
-    extract_container_state, extract_k8s_error, format_k8s_age, format_k8s_memory_gib,
-    format_k8s_time, i32_at, is_node_ready, map_at, str_at,
+    encode_k8s_segment, extract_container_state, extract_k8s_error, format_k8s_age,
+    format_k8s_memory_gib, format_k8s_time, i32_at, is_node_ready, map_at, str_at,
 };
 use crate::AppState;
 use chrono::Utc;
@@ -87,7 +87,8 @@ impl K8sClient {
         let path = if namespace.is_empty() || namespace == "_all" {
             "/api/v1/pods".to_string()
         } else {
-            format!("/api/v1/namespaces/{}/pods", namespace)
+            let enc_ns = encode_k8s_segment(namespace, "namespace")?;
+            format!("/api/v1/namespaces/{}/pods", enc_ns)
         };
         let v = self.get_json(&path).await?;
         let mut res = Vec::new();
@@ -215,27 +216,48 @@ impl K8sClient {
         tail: i64,
         timestamps: bool,
     ) -> Result<String, String> {
-        let tail_val = if tail <= 0 { 200 } else { tail };
+        const MAX_POD_LOG_LINES: i64 = 10_000;
+        const MAX_POD_LOG_BYTES: usize = 5 * 1024 * 1024;
+
+        let tail_val = if tail <= 0 {
+            200
+        } else {
+            tail.clamp(1, MAX_POD_LOG_LINES)
+        };
         let ns = if namespace.is_empty() {
             "default"
         } else {
             namespace
         };
-        let mut url = format!(
-            "{}/api/v1/namespaces/{}/pods/{}/log?tailLines={}&timestamps={}",
-            self.base_url, ns, pod_name, tail_val, timestamps
-        );
-        if !container_name.trim().is_empty() {
-            url.push_str(&format!("&container={}", container_name.trim()));
+        let enc_ns = encode_k8s_segment(ns, "namespace")?;
+        let enc_pod = encode_k8s_segment(pod_name, "pod_name")?;
+        let mut parsed = url::Url::parse(&format!(
+            "{}/api/v1/namespaces/{}/pods/{}/log",
+            self.base_url, enc_ns, enc_pod
+        ))
+        .map_err(|e| format!("构造 Pod 日志 URL 失败: {}", e))?;
+        {
+            let mut qp = parsed.query_pairs_mut();
+            qp.append_pair("tailLines", &tail_val.to_string());
+            qp.append_pair("limitBytes", &MAX_POD_LOG_BYTES.to_string());
+            qp.append_pair("timestamps", if timestamps { "true" } else { "false" });
+            let container_trimmed = container_name.trim();
+            if !container_trimmed.is_empty() {
+                let _ = encode_k8s_segment(container_trimmed, "container_name")?;
+                qp.append_pair("container", container_trimmed);
+            }
         }
         let resp = self
             .http
-            .get(&url)
+            .get(parsed)
             .send()
             .await
             .map_err(|e| format!("读取 Pod 日志失败: {}", e))?;
         let status = resp.status();
-        let text = resp.text().await.unwrap_or_default();
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| format!("读取 Pod 日志响应失败: {}", e))?;
         if !status.is_success() {
             return Err(extract_k8s_error(status.as_u16(), &text));
         }
@@ -243,7 +265,9 @@ impl K8sClient {
     }
 
     pub async fn delete_pod(&self, namespace: &str, pod_name: &str) -> Result<(), String> {
-        let path = format!("/api/v1/namespaces/{}/pods/{}", namespace, pod_name);
+        let enc_ns = encode_k8s_segment(namespace, "namespace")?;
+        let enc_pod = encode_k8s_segment(pod_name, "pod_name")?;
+        let path = format!("/api/v1/namespaces/{}/pods/{}", enc_ns, enc_pod);
         let (code, text) = self.delete_path(&path).await?;
         if (200..300).contains(&code) {
             Ok(())
@@ -256,7 +280,8 @@ impl K8sClient {
         let path = if namespace.is_empty() || namespace == "_all" {
             "/apis/apps/v1/deployments".to_string()
         } else {
-            format!("/apis/apps/v1/namespaces/{}/deployments", namespace)
+            let enc_ns = encode_k8s_segment(namespace, "namespace")?;
+            format!("/apis/apps/v1/namespaces/{}/deployments", enc_ns)
         };
         let v = self.get_json(&path).await?;
         let mut res = Vec::new();
@@ -301,9 +326,11 @@ impl K8sClient {
         name: &str,
         replicas: i32,
     ) -> Result<(), String> {
+        let enc_ns = encode_k8s_segment(namespace, "namespace")?;
+        let enc_name = encode_k8s_segment(name, "name")?;
         let url = format!(
             "{}/apis/apps/v1/namespaces/{}/deployments/{}",
-            self.base_url, namespace, name
+            self.base_url, enc_ns, enc_name
         );
         let body = json!({
             "spec": {
@@ -327,9 +354,11 @@ impl K8sClient {
     }
 
     pub async fn restart_deployment(&self, namespace: &str, name: &str) -> Result<(), String> {
+        let enc_ns = encode_k8s_segment(namespace, "namespace")?;
+        let enc_name = encode_k8s_segment(name, "name")?;
         let url = format!(
             "{}/apis/apps/v1/namespaces/{}/deployments/{}",
-            self.base_url, namespace, name
+            self.base_url, enc_ns, enc_name
         );
         let now_str = Utc::now().to_rfc3339();
         let body = json!({
@@ -360,7 +389,9 @@ impl K8sClient {
     }
 
     pub async fn delete_deployment(&self, namespace: &str, name: &str) -> Result<(), String> {
-        let path = format!("/apis/apps/v1/namespaces/{}/deployments/{}", namespace, name);
+        let enc_ns = encode_k8s_segment(namespace, "namespace")?;
+        let enc_name = encode_k8s_segment(name, "name")?;
+        let path = format!("/apis/apps/v1/namespaces/{}/deployments/{}", enc_ns, enc_name);
         let (code, text) = self.delete_path(&path).await?;
         if (200..300).contains(&code) {
             Ok(())

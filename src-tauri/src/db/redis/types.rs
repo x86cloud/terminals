@@ -25,6 +25,8 @@ pub struct RedisValue {
     pub ttl: i64,
     pub value: String,
     pub size: i64,
+    pub truncated: bool,
+    pub loaded_count: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub raw_json: Option<serde_json::Value>,
 }

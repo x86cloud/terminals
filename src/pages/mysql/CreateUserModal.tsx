@@ -92,11 +92,11 @@ export const CreateUserModal: React.FC<Props> = ({ open, sessionId, onClose, onS
 
             // 2. Grant initial privs if selected
             if (initialPriv === 'readonly') {
-                await API.mysqlGrantPrivileges(sessionId, targetUser, targetHost, '', '', ['SELECT', 'SHOW VIEW'], false)
+                await API.mysqlGrantPrivileges(sessionId, targetUser, targetHost, '', '', ['SELECT', 'SHOW VIEW'], false, true)
             } else if (initialPriv === 'readwrite') {
-                await API.mysqlGrantPrivileges(sessionId, targetUser, targetHost, '', '', ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'EXECUTE', 'SHOW VIEW'], false)
+                await API.mysqlGrantPrivileges(sessionId, targetUser, targetHost, '', '', ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'EXECUTE', 'SHOW VIEW'], false, true)
             } else if (initialPriv === 'all') {
-                await API.mysqlGrantPrivileges(sessionId, targetUser, targetHost, '', '', ['ALL PRIVILEGES'], true)
+                await API.mysqlGrantPrivileges(sessionId, targetUser, targetHost, '', '', ['ALL PRIVILEGES'], true, true)
             }
 
             form.resetFields()

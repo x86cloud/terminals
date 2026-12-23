@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { DataTable, type DataTableColumn, Button, Inline, Tag, Tooltip, Popconfirm } from '@/components/ui'
-import { Play, Square, RotateCw, Pause, FileText, Trash2, Code, Terminal, Loader2 } from 'lucide-react'
+import { DataTable, type DataTableColumn, Button, Inline, Tag, Tooltip, Dropdown, Modal, type DropdownItem } from '@/components/ui'
+import { Play, Square, RotateCw, Pause, FileText, Trash2, Code, Terminal, Loader2, MoreHorizontal } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { DockerContainerInfo } from '@/types'
 import ContainerTerminalModal, { ContainerExecTarget } from '@/components/common/ContainerTerminalModal'
@@ -57,6 +57,7 @@ export default function ContainersTab({
     } = useContainers({ serverId, isActive, refreshSignal, onMutate })
 
     const [execTarget, setExecTarget] = useState<ContainerExecTarget | null>(null)
+    const [deleteTarget, setDeleteTarget] = useState<DockerContainerInfo | null>(null)
     const [logDrawer, setLogDrawer] = useState<{ open: boolean; container: DockerContainerInfo | null }>({
         open: false,
         container: null,
@@ -165,48 +166,64 @@ export default function ContainersTab({
         {
             title: t('containers.colActions', { defaultValue: '快捷操作' }),
             key: 'actions',
-            width: 265,
+            width: 155,
             render: (_, record) => {
                 const isRunning = record.state === 'running'
                 const isPaused = record.state === 'paused'
                 const busyAction = busyMap[record.id]
                 const isLifecycleBusy = !!busyAction && busyAction !== 'inspect'
                 const isInspecting = busyAction === 'inspect'
+
+                const moreItems: DropdownItem[] = [
+                    ...(isRunning
+                        ? [
+                              {
+                                  key: 'restart',
+                                  label: t('containers.restartTooltip', { defaultValue: '重启容器' }),
+                                  icon: <RotateCw size={13} />,
+                                  disabled: isLifecycleBusy,
+                                  onClick: () => void handleControl(record, 'restart'),
+                              },
+                              {
+                                  key: 'pause',
+                                  label: t('containers.pauseTooltip', { defaultValue: '暂停容器' }),
+                                  icon: <Pause size={13} />,
+                                  disabled: isLifecycleBusy,
+                                  onClick: () => void handleControl(record, 'pause'),
+                              },
+                          ]
+                        : []),
+                    {
+                        key: 'inspect',
+                        label: t('containers.inspectTooltip', { defaultValue: 'JSON 详情 (Inspect)' }),
+                        icon: <Code size={13} />,
+                        disabled: isInspecting,
+                        onClick: () => void openInspect(record),
+                    },
+                    { key: 'divider-danger', divider: true },
+                    {
+                        key: 'delete',
+                        label: t('containers.deleteTooltip', { defaultValue: '删除容器' }),
+                        icon: <Trash2 size={13} />,
+                        danger: true,
+                        disabled: isLifecycleBusy,
+                        onClick: () => setDeleteTarget(record),
+                    },
+                ]
+
                 return (
                     <Inline gap={4}>
                         {isRunning ? (
-                            <>
-                                <Tooltip content={t('containers.stopTooltip', { defaultValue: '停止容器' })}>
-                                    <Button
-                                        size="sm"
-                                        variant="danger-ghost"
-                                        loading={busyAction === 'stop'}
-                                        disabled={isLifecycleBusy && busyAction !== 'stop'}
-                                        icon={<Square size={13} />}
-                                        onClick={() => void handleControl(record, 'stop')}
-                                    />
-                                </Tooltip>
-                                <Tooltip content={t('containers.restartTooltip', { defaultValue: '重启容器' })}>
-                                    <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        loading={busyAction === 'restart'}
-                                        disabled={isLifecycleBusy && busyAction !== 'restart'}
-                                        icon={<RotateCw size={13} />}
-                                        onClick={() => void handleControl(record, 'restart')}
-                                    />
-                                </Tooltip>
-                                <Tooltip content={t('containers.pauseTooltip', { defaultValue: '暂停容器' })}>
-                                    <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        loading={busyAction === 'pause'}
-                                        disabled={isLifecycleBusy && busyAction !== 'pause'}
-                                        icon={<Pause size={13} />}
-                                        onClick={() => void handleControl(record, 'pause')}
-                                    />
-                                </Tooltip>
-                            </>
+                            <Tooltip content={t('containers.stopTooltip', { defaultValue: '停止容器' })}>
+                                <Button
+                                    size="sm"
+                                    variant="danger-ghost"
+                                    loading={busyAction === 'stop'}
+                                    disabled={isLifecycleBusy && busyAction !== 'stop'}
+                                    icon={<Square size={13} />}
+                                    onClick={() => void handleControl(record, 'stop')}
+                                />
+                            </Tooltip>
                         ) : isPaused ? (
                             <Tooltip content={t('containers.resumeTooltip', { defaultValue: '恢复运行' })}>
                                 <Button
@@ -242,16 +259,6 @@ export default function ContainersTab({
                             />
                         </Tooltip>
 
-                        <Tooltip content={t('containers.inspectTooltip', { defaultValue: 'JSON 详情 (Inspect)' })}>
-                            <Button
-                                size="sm"
-                                variant="ghost"
-                                loading={isInspecting}
-                                icon={<Code size={13} />}
-                                onClick={() => void openInspect(record)}
-                            />
-                        </Tooltip>
-
                         <Tooltip content={t('containers.execTooltip', { defaultValue: '终端 (Exec)' })}>
                             <Button
                                 size="sm"
@@ -270,29 +277,21 @@ export default function ContainersTab({
                             />
                         </Tooltip>
 
-                        <Popconfirm
-                            title={t('containers.deleteConfirm', { defaultValue: '确定要删除此容器吗？' })}
-                            description={
-                                isRunning
-                                    ? t('containers.deleteRunningDesc', { defaultValue: '该容器当前正在运行，将执行强制删除 (-f)' })
-                                    : t('containers.deleteDesc', { defaultValue: '此操作不可逆' })
-                            }
-                            onConfirm={() => void handleControl(record, isRunning ? 'forceremove' : 'remove')}
-                            confirmText={t('containers.deleteBtn', { defaultValue: '删除' })}
-                            cancelText={t('containers.cancelBtn', { defaultValue: '取消' })}
-                            danger
-                            disabled={isLifecycleBusy}
-                        >
-                            <Tooltip content={t('containers.deleteTooltip', { defaultValue: '删除容器' })}>
-                                <Button
-                                    size="sm"
-                                    variant="danger-ghost"
-                                    loading={busyAction === 'remove' || busyAction === 'forceremove'}
-                                    disabled={isLifecycleBusy && busyAction !== 'remove' && busyAction !== 'forceremove'}
-                                    icon={<Trash2 size={13} />}
-                                />
-                            </Tooltip>
-                        </Popconfirm>
+                        <Dropdown items={moreItems} placement="bottom-end">
+                            <Button
+                                size="sm"
+                                variant="ghost"
+                                loading={
+                                    busyAction === 'restart' ||
+                                    busyAction === 'pause' ||
+                                    busyAction === 'remove' ||
+                                    busyAction === 'forceremove' ||
+                                    isInspecting
+                                }
+                                icon={<MoreHorizontal size={13} />}
+                                aria-label={t('containers.moreActions', { defaultValue: '更多操作' })}
+                            />
+                        </Dropdown>
                     </Inline>
                 )
             },
@@ -390,6 +389,40 @@ export default function ContainersTab({
                 onClose={() => setExecTarget(null)}
                 target={execTarget}
             />
+
+            <Modal
+                open={!!deleteTarget}
+                title={t('containers.deleteConfirm', { defaultValue: '确定要删除此容器吗？' })}
+                width={420}
+                onOpenChange={(v) => { if (!v) setDeleteTarget(null) }}
+                footer={
+                    <Inline gap={8} style={{ justifyContent: 'flex-end' }}>
+                        <Button onClick={() => setDeleteTarget(null)}>
+                            {t('containers.cancelBtn', { defaultValue: '取消' })}
+                        </Button>
+                        <Button
+                            variant="danger"
+                            onClick={() => {
+                                if (!deleteTarget) return
+                                const target = deleteTarget
+                                setDeleteTarget(null)
+                                void handleControl(target, target.state === 'running' ? 'forceremove' : 'remove')
+                            }}
+                        >
+                            {t('containers.deleteBtn', { defaultValue: '删除' })}
+                        </Button>
+                    </Inline>
+                }
+            >
+                <div style={{ fontSize: 13, color: 'var(--text-dim)', lineHeight: 1.6 }}>
+                    <div style={{ color: 'var(--text)', fontWeight: 500, marginBottom: 4 }}>
+                        {deleteTarget?.name || deleteTarget?.shortId}
+                    </div>
+                    {deleteTarget?.state === 'running'
+                        ? t('containers.deleteRunningDesc', { defaultValue: '该容器当前正在运行，将执行强制删除 (-f)' })
+                        : t('containers.deleteDesc', { defaultValue: '此操作不可逆' })}
+                </div>
+            </Modal>
         </div>
     )
 }

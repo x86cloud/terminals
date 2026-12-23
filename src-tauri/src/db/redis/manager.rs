@@ -1,7 +1,7 @@
 use crate::core::{emit_conn_disconnected, next_conn_token, ServerConfig};
 use chrono::Utc;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
@@ -104,8 +104,10 @@ pub(crate) struct RedisClientEntry {
     pub(crate) conn: RwLock<RedisConnection>,
     pub(crate) single_client: Option<redis::Client>,
     pub(crate) breaker: CircuitBreaker,
-    pub(crate) pubsubs: Mutex<HashMap<String, oneshot::Sender<()>>>,
+    pub(crate) pubsubs: Mutex<HashMap<String, (u64, oneshot::Sender<()>)>>,
+    pub(crate) next_sub_id: AtomicU64,
     pub(crate) kssub: Mutex<Option<oneshot::Sender<()>>>,
+    pub(crate) original_ks_events: Mutex<Option<String>>,
     pub(crate) conn_token: u64,
     pub(crate) app: Option<AppHandle>,
     pub(crate) disconnected: Arc<AtomicBool>,
@@ -122,7 +124,7 @@ impl RedisClientEntry {
     pub(crate) async fn close(&self) {
         self.disconnected.store(true, Ordering::SeqCst);
         let mut subs = self.pubsubs.lock().await;
-        for (_, tx) in subs.drain() {
+        for (_, (_, tx)) in subs.drain() {
             let _ = tx.send(());
         }
         let mut ks = self.kssub.lock().await;
@@ -369,7 +371,9 @@ pub(crate) async fn connect_redis_entry(
         conn: RwLock::new(conn),
         single_client,
         pubsubs: Mutex::new(HashMap::new()),
+        next_sub_id: AtomicU64::new(0),
         kssub: Mutex::new(None),
+        original_ks_events: Mutex::new(None),
         conn_token,
         app,
         disconnected: dc_flag,
@@ -674,17 +678,90 @@ pub(crate) fn zset_to_pairs(s: &str) -> Vec<(String, f64)> {
     out
 }
 
-pub(crate) fn parse_cmd_line(line: &str) -> Option<redis::Cmd> {
-    let parts = shlex::split(line).unwrap_or_else(|| {
-        line.split_whitespace().map(|s| s.to_string()).collect()
-    });
+pub(crate) fn extract_config_value(v: &redis::Value, target_key: &str) -> Option<String> {
+    match v {
+        redis::Value::Array(arr) => {
+            let mut i = 0;
+            while i + 1 < arr.len() {
+                if value_to_string(&arr[i]).eq_ignore_ascii_case(target_key) {
+                    return Some(value_to_string(&arr[i + 1]));
+                }
+                i += 2;
+            }
+            None
+        }
+        redis::Value::Map(pairs) => {
+            for (k, val) in pairs {
+                if value_to_string(k).eq_ignore_ascii_case(target_key) {
+                    return Some(value_to_string(val));
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn parse_cmd_line(line: &str) -> Result<Option<redis::Cmd>, String> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let parts = shlex::split(trimmed)
+        .ok_or_else(|| "命令语法错误：存在未闭合引号或无效转义".to_string())?;
     if parts.is_empty() {
-        return None;
+        return Ok(None);
     }
     let mut c = redis::cmd(&parts[0]);
     for arg in &parts[1..] {
         c.arg(arg.as_str());
     }
-    Some(c)
+    Ok(Some(c))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_cmd_line_handles_valid_and_quoted_commands() {
+        assert!(parse_cmd_line("").unwrap().is_none());
+        assert!(parse_cmd_line("   \t  ").unwrap().is_none());
+
+        let cmd = parse_cmd_line("SET \"my key\" 'hello world'").unwrap().unwrap();
+        let packed = cmd.get_packed_command();
+        let text = String::from_utf8_lossy(&packed);
+        assert!(text.contains("SET"));
+        assert!(text.contains("my key"));
+        assert!(text.contains("hello world"));
+    }
+
+    #[test]
+    fn parse_cmd_line_rejects_unclosed_quotes_and_bad_escapes() {
+        assert!(parse_cmd_line("SET foo \"bar").is_err());
+        assert!(parse_cmd_line("SET foo 'bar").is_err());
+        assert!(parse_cmd_line("SET foo bar\\").is_err());
+    }
+
+    #[test]
+    fn extract_config_value_supports_array_and_map() {
+        let arr = redis::Value::Array(vec![
+            redis::Value::BulkString(b"notify-keyspace-events".to_vec()),
+            redis::Value::BulkString(b"Ex".to_vec()),
+        ]);
+        assert_eq!(
+            extract_config_value(&arr, "notify-keyspace-events"),
+            Some("Ex".to_string())
+        );
+
+        let map = redis::Value::Map(vec![(
+            redis::Value::BulkString(b"notify-keyspace-events".to_vec()),
+            redis::Value::BulkString(b"KEA".to_vec()),
+        )]);
+        assert_eq!(
+            extract_config_value(&map, "notify-keyspace-events"),
+            Some("KEA".to_string())
+        );
+    }
 }
 

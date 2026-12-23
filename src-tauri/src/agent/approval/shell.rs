@@ -223,11 +223,57 @@ pub fn classify_command_risk(command: &str, risk_self: &str) -> RiskLevel {
     self_risk.max(rule_risk)
 }
 
-/// Normalizes a command into its leading two whitespace-separated tokens for "Always allow" matching
-/// (e.g. `systemctl restart nginx` -> `systemctl restart`).
+/// Normalizes a command into its leading tokens for "Always allow" matching.
+/// For multi-word CLI tools (`kubectl`, `oc`, `docker`, `podman`, `helm`), keeps the verb
+/// and subcommand/resource kind (up to 3 tokens, stopping before flags) instead of blindly
+/// truncating to 2 tokens (e.g. `docker compose up -d` -> `docker compose up`,
+/// `kubectl delete pod foo` -> `kubectl delete pod`).
 pub fn normalize_cmd_prefix(command: &str) -> String {
-    let tokens: Vec<&str> = command.split_whitespace().take(2).collect();
-    tokens.join(" ").to_ascii_lowercase()
+    let raw_tokens: Vec<String> = command
+        .split_whitespace()
+        .take(4)
+        .map(|s| s.to_ascii_lowercase())
+        .collect();
+    if raw_tokens.is_empty() {
+        return String::new();
+    }
+    let tool = raw_tokens[0].as_str();
+    let keep_three = match (tool, raw_tokens.get(1).map(|s| s.as_str()), raw_tokens.get(2).map(|s| s.as_str())) {
+        ("docker" | "podman", Some("compose" | "container" | "image" | "volume" | "network" | "system" | "stack" | "service" | "swarm" | "builder"), Some(third)) => {
+            !third.starts_with('-')
+        }
+        ("kubectl" | "oc", Some("get" | "describe" | "delete" | "apply" | "patch" | "edit" | "scale" | "create" | "expose" | "label" | "annotate" | "taint" | "cordon" | "uncordon" | "drain" | "rollout" | "config" | "top"), Some(third)) => {
+            !third.starts_with('-')
+        }
+        ("helm", Some("repo" | "plugin" | "registry" | "history" | "rollback"), Some(third)) => {
+            !third.starts_with('-')
+        }
+        _ => false,
+    };
+    let take_n = if keep_three { 3 } else { 2 };
+    let mut selected = Vec::with_capacity(take_n);
+    for (idx, tok) in raw_tokens.into_iter().take(take_n).enumerate() {
+        if idx > 0 && tok.starts_with('-') {
+            break;
+        }
+        selected.push(tok);
+    }
+    selected.join(" ")
+}
+
+fn is_destructive_delete_cmd(command: &str) -> bool {
+    static PATS: OnceLock<RegexSet> = OnceLock::new();
+    let set = PATS.get_or_init(|| {
+        RegexSet::new([
+            r"(?i)\bkubectl\s+delete\b",
+            r"(?i)\bhelm\s+uninstall\b",
+            r"(?i)\b(docker|podman)\s+(rm|rmi|system\s+prune|volume\s+(rm|prune)|network\s+(rm|prune)|image\s+prune|container\s+(rm|prune)|compose\s+(down|rm))\b",
+            r"(?i)\brm\b",
+            r"(?i)\bfind\b[^\n]*\s-delete\b",
+        ])
+        .expect("valid destructive delete regex set")
+    });
+    set.is_match(command)
 }
 
 /// Two-level authorization gate for `ssh_exec`.
@@ -245,6 +291,7 @@ pub async fn authorize_ssh_command(
     let risk = classify_command_risk(command, risk_self);
     let prefix = normalize_cmd_prefix(command);
     let compound = is_compound_or_wrapper_command(command);
+    let allow_always = !compound && !is_destructive_delete_cmd(command);
     authorize_guarded_action(
         runtime,
         Some(main_profile),
@@ -263,8 +310,8 @@ pub async fn authorize_ssh_command(
             reason,
             verifier_reason: None,
             allow_verifier: true,
-            allow_whitelist: !compound,
-            can_always_allow: !compound,
+            allow_whitelist: allow_always,
+            can_always_allow: allow_always,
             write_mode: None,
             existed: None,
             bytes: None,
@@ -291,6 +338,7 @@ pub async fn authorize_docker_exec(
     let risk = classify_command_risk(command, risk_self);
     let prefix = normalize_cmd_prefix(command);
     let compound = is_compound_or_wrapper_command(command);
+    let allow_always = !compound && !is_destructive_delete_cmd(command);
     let session_key = format!("docker:{}:{}", server_id, container);
     let cmd_display = format!("docker exec {} {}", container, command);
     authorize_guarded_action(
@@ -311,8 +359,8 @@ pub async fn authorize_docker_exec(
             reason,
             verifier_reason: None,
             allow_verifier: true,
-            allow_whitelist: !compound,
-            can_always_allow: !compound,
+            allow_whitelist: allow_always,
+            can_always_allow: allow_always,
             write_mode: None,
             existed: None,
             bytes: None,
@@ -339,12 +387,17 @@ pub async fn authorize_docker_compose(
     if action == "list" {
         return Ok(());
     }
+    let norm_project = project_name
+        .trim()
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_ascii_lowercase();
     let risk = if action == "up" {
         RiskLevel::Modify
     } else {
         RiskLevel::Danger
     };
-    let session_key = format!("docker:compose:{}", server_id);
+    let session_key = format!("docker:compose:{}:{}", server_id, norm_project);
     let prefix = format!("compose {}", action);
     let cmd_display = format!("docker compose {} {}", action, project_name);
     let preview_short = yaml_content
@@ -377,8 +430,8 @@ pub async fn authorize_docker_compose(
             reason,
             verifier_reason: Some(format!("{}\nYAML Preview:\n{}", reason, preview_short)),
             allow_verifier: true,
-            allow_whitelist: true,
-            can_always_allow: true,
+            allow_whitelist: false,
+            can_always_allow: false,
             write_mode: None,
             existed: None,
             bytes: None,
@@ -406,6 +459,7 @@ pub async fn authorize_k8s_exec(
     let risk = classify_command_risk(command, risk_self);
     let prefix = normalize_cmd_prefix(command);
     let compound = is_compound_or_wrapper_command(command);
+    let allow_always = !compound && !is_destructive_delete_cmd(command);
     let session_key = format!("k8s:{}:{}:{}", server_id, namespace, pod);
     let cmd_display = format!("kubectl exec -n {} {} -- {}", namespace, pod, command);
     let file_path = format!("{}/{}", namespace, pod);
@@ -427,8 +481,8 @@ pub async fn authorize_k8s_exec(
             reason,
             verifier_reason: None,
             allow_verifier: true,
-            allow_whitelist: !compound,
-            can_always_allow: !compound,
+            allow_whitelist: allow_always,
+            can_always_allow: allow_always,
             write_mode: None,
             existed: None,
             bytes: None,
@@ -480,8 +534,8 @@ pub async fn authorize_k8s_yaml(
             reason,
             verifier_reason: None,
             allow_verifier: true,
-            allow_whitelist: true,
-            can_always_allow: true,
+            allow_whitelist: false,
+            can_always_allow: false,
             write_mode: None,
             existed: None,
             bytes: None,
@@ -490,4 +544,31 @@ pub async fn authorize_k8s_yaml(
         },
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_prefix_keeps_multiword_subcommands() {
+        assert_eq!(normalize_cmd_prefix("systemctl restart nginx"), "systemctl restart");
+        assert_eq!(normalize_cmd_prefix("docker compose up -d"), "docker compose up");
+        assert_eq!(normalize_cmd_prefix("docker compose down"), "docker compose down");
+        assert_eq!(normalize_cmd_prefix("kubectl delete pod my-pod"), "kubectl delete pod");
+        assert_eq!(normalize_cmd_prefix("kubectl apply -f deploy.yaml"), "kubectl apply");
+        assert_eq!(normalize_cmd_prefix("docker rm container1"), "docker rm");
+        assert_eq!(normalize_cmd_prefix("helm repo update"), "helm repo update");
+        assert_eq!(normalize_cmd_prefix("helm uninstall my-rel"), "helm uninstall");
+    }
+
+    #[test]
+    fn destructive_delete_commands_cannot_be_always_allowed() {
+        assert!(is_destructive_delete_cmd("kubectl delete pod nginx"));
+        assert!(is_destructive_delete_cmd("docker rm -f web"));
+        assert!(is_destructive_delete_cmd("docker compose down"));
+        assert!(is_destructive_delete_cmd("helm uninstall api"));
+        assert!(!is_destructive_delete_cmd("kubectl get pods"));
+        assert!(!is_destructive_delete_cmd("systemctl restart nginx"));
+    }
 }

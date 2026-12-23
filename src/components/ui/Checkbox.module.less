@@ -9,6 +9,10 @@
     color: @text;
     font-size: @font-size;
 
+    &:not(.disabled):hover .box:not(.checked) {
+        border-color: @accent;
+    }
+
     &.disabled {
         opacity: 0.5;
         cursor: not-allowed;
@@ -19,19 +23,24 @@
     width: 15px;
     height: 15px;
     border-radius: 4px;
-    border: 1px solid @border;
+    border: 1.5px solid @text-faint;
     background: @bg-1-solid;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     color: #fff;
     flex-shrink: 0;
-    transition: background @transition-fast ease, border-color @transition-fast ease;
+    transition: background @transition-fast ease, border-color @transition-fast ease, box-shadow @transition-fast ease;
 
     &.checked {
         background: @accent;
         border-color: @accent;
     }
+}
+
+.native:focus-visible + .box {
+    box-shadow: @focus-ring;
+    border-color: @accent;
 }
 
 .native {

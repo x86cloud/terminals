@@ -136,7 +136,7 @@ export default function UsersPanel({
             danger: true,
             onOk: async () => {
                 try {
-                    await API.mysqlDropUser(sessionId, targetUser, targetHost)
+                    await API.mysqlDropUser(sessionId, targetUser, targetHost, true)
                     notify(t('db:mysql.users.dropSuccess', { user: targetUser, host: targetHost }))
                     if (selUser?.user === targetUser && selUser?.host === targetHost) {
                         // reset selection if active
@@ -159,7 +159,7 @@ export default function UsersPanel({
             danger: true,
             onOk: async () => {
                 try {
-                    await API.mysqlRevokeAllPrivileges(sessionId, targetUser, targetHost)
+                    await API.mysqlRevokeAllPrivileges(sessionId, targetUser, targetHost, true)
                     notify(t('db:mysql.users.revokeAllSuccess', { user: targetUser, host: targetHost }))
                     if (onRefreshGrants) await onRefreshGrants()
                 } catch (e) {

@@ -29,6 +29,7 @@ fn bson_to_value(b: &mongodb::bson::Bson) -> Value {
 
 // A non-string filter used to silently fall back to {}, broadening writes and reads.
 fn validate_mongo_args(op: &str, args: &Value) -> Result<(), String> {
+    let mut parsed_filter: Option<Document> = None;
     for field in ["filter", "projection", "sort", "update", "document", "pipeline"] {
         if let Some(value) = args.get(field) {
             let raw = value.as_str().filter(|s| !s.trim().is_empty())
@@ -36,12 +37,31 @@ fn validate_mongo_args(op: &str, args: &Value) -> Result<(), String> {
             if field == "pipeline" || (field == "document" && op == "insert_many") {
                 parse_json_array(raw)?;
             } else {
-                parse_json_doc(raw)?;
+                let doc = parse_json_doc(raw)?;
+                if field == "filter" {
+                    parsed_filter = Some(doc);
+                }
             }
         }
     }
-    if matches!(op, "delete_one" | "delete_many" | "update_one" | "update_many") && args.get("filter").is_none() {
-        return Err("An explicit filter is required for updates and deletes. Check the matching documents first.".into());
+    if matches!(op, "delete_one" | "delete_many" | "update_one" | "update_many" | "replace_one") {
+        let filter_doc = parsed_filter.ok_or_else(|| {
+            "An explicit filter is required for updates and deletes. Check the matching documents first.".to_string()
+        })?;
+        if filter_doc.is_empty() {
+            if matches!(op, "delete_one" | "update_one" | "replace_one") {
+                return Err("Refusing single-document write/delete with empty filter {}".into());
+            }
+            let allow_empty = args
+                .get("allow_empty_filter")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if !allow_empty {
+                return Err(
+                    "Refusing unscoped multi-document write/delete with empty filter {}. Pass allow_empty_filter=true explicitly if you intend to affect every document.".into(),
+                );
+            }
+        }
     }
     let required = match op {
         "update_one" | "update_many" => "update",
@@ -251,7 +271,11 @@ impl AgentTool for MongoQueryTool {
                 },
                 "filter": {
                     "type": "string",
-                    "description": "JSON filter document string, mandatory for updates and deletes (e.g. '{\"status\": \"active\"}')."
+                    "description": "JSON filter document string, mandatory and non-empty for updates and deletes (e.g. '{\"status\": \"active\"}')."
+                },
+                "allow_empty_filter": {
+                    "type": "boolean",
+                    "description": "Explicitly allow an empty '{}' filter on update_many or delete_many only (never allowed on single-document write/delete)."
                 },
                 "projection": {
                     "type": "string",
@@ -318,6 +342,7 @@ impl AgentTool for MongoQueryTool {
             return ToolResult::err(e);
         }
         let filter_str = args.get("filter").and_then(|v| v.as_str());
+        let allow_empty_filter = args.get("allow_empty_filter").and_then(Value::as_bool).unwrap_or(false);
         let pipeline_str = args.get("pipeline").and_then(|v| v.as_str());
         let doc_str = args.get("document").and_then(|v| v.as_str());
         let update_str = args.get("update").and_then(|v| v.as_str());
@@ -479,7 +504,11 @@ impl AgentTool for MongoQueryTool {
                     Ok(json!({ "operation": "insert_many", "insertedCount": r.inserted_ids.len() }))
                 }
                 "update_one" => {
-                    let filter = parse_json_doc(filter_str.unwrap_or("{}"))?;
+                    let raw_filter = filter_str.ok_or_else(|| "filter is required for update_one".to_string())?;
+                    let filter = parse_json_doc(raw_filter)?;
+                    if filter.is_empty() {
+                        return Err("Refusing single-document write/delete with empty filter {}".to_string());
+                    }
                     let update_raw = parse_json_doc(update_str.unwrap_or(""))?;
                     let update = ensure_update_operators(update_raw);
                     let r = coll
@@ -493,7 +522,11 @@ impl AgentTool for MongoQueryTool {
                     }))
                 }
                 "update_many" => {
-                    let filter = parse_json_doc(filter_str.unwrap_or("{}"))?;
+                    let raw_filter = filter_str.ok_or_else(|| "filter is required for update_many".to_string())?;
+                    let filter = parse_json_doc(raw_filter)?;
+                    if filter.is_empty() && !allow_empty_filter {
+                        return Err("Refusing unscoped update_many with empty filter {}".to_string());
+                    }
                     let update_raw = parse_json_doc(update_str.unwrap_or(""))?;
                     let update = ensure_update_operators(update_raw);
                     let r = coll
@@ -507,12 +540,20 @@ impl AgentTool for MongoQueryTool {
                     }))
                 }
                 "delete_one" => {
-                    let filter = parse_json_doc(filter_str.unwrap_or("{}"))?;
+                    let raw_filter = filter_str.ok_or_else(|| "filter is required for delete_one".to_string())?;
+                    let filter = parse_json_doc(raw_filter)?;
+                    if filter.is_empty() {
+                        return Err("Refusing single-document write/delete with empty filter {}".to_string());
+                    }
                     let r = coll.delete_one(filter).await.map_err(|e| format!("delete_one failed: {}", e))?;
                     Ok(json!({ "operation": "delete_one", "deletedCount": r.deleted_count }))
                 }
                 "delete_many" => {
-                    let filter = parse_json_doc(filter_str.unwrap_or("{}"))?;
+                    let raw_filter = filter_str.ok_or_else(|| "filter is required for delete_many".to_string())?;
+                    let filter = parse_json_doc(raw_filter)?;
+                    if filter.is_empty() && !allow_empty_filter {
+                        return Err("Refusing unscoped delete_many with empty filter {}".to_string());
+                    }
                     let r = coll.delete_many(filter).await.map_err(|e| format!("delete_many failed: {}", e))?;
                     Ok(json!({ "operation": "delete_many", "deletedCount": r.deleted_count }))
                 }
@@ -574,12 +615,30 @@ mod tests {
 
     #[test]
     fn write_filters_cannot_silently_become_unscoped() {
-        for op in ["delete_one", "delete_many", "update_one", "update_many"] {
-            for args in [json!({}), json!({"filter":null}), json!({"filter":{"id":1}}),
-                json!({"filter":" "}), json!({"filter":"[]"}), json!({"filter":"oops"})] {
-                assert!(validate_mongo_args(op, &args).is_err());
+        for op in ["delete_one", "delete_many", "update_one", "update_many", "replace_one"] {
+            for args in [
+                json!({}),
+                json!({"filter":null}),
+                json!({"filter":{"id":1}}),
+                json!({"filter":" "}),
+                json!({"filter":"[]"}),
+                json!({"filter":"oops"}),
+                json!({"filter":"{}","update":"{\"state\":2}"}),
+                json!({"filter":"{   }","update":"{\"state\":2}"}),
+                json!({"filter":"{}","update":"{\"state\":2}","allow_empty_filter":false}),
+                json!({"filter":"{}","update":"{\"state\":2}","allow_empty_filter":"true"}),
+            ] {
+                assert!(validate_mongo_args(op, &args).is_err(), "expected err for {op} with {args}");
             }
             assert!(validate_mongo_args(op, &json!({"filter":"{\"id\":1}","update":"{\"state\":2}"})).is_ok());
+        }
+        // Single-doc ops reject {} even if allow_empty_filter is true.
+        for op in ["delete_one", "update_one", "replace_one"] {
+            assert!(validate_mongo_args(op, &json!({"filter":"{}","update":"{\"state\":2}","allow_empty_filter":true})).is_err());
+        }
+        // Multi-doc ops permit {} only when allow_empty_filter is explicitly true.
+        for op in ["delete_many", "update_many"] {
+            assert!(validate_mongo_args(op, &json!({"filter":"{}","update":"{\"state\":2}","allow_empty_filter":true})).is_ok());
         }
         assert!(validate_mongo_args("find", &json!({})).is_ok());
         assert!(validate_mongo_args("find", &json!({"projection":{"token":0}})).is_err());

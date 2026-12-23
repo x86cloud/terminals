@@ -1,5 +1,5 @@
 use crate::db::mongo::manager::{
-    bson_to_json, collect_fields, doc_to_json, parse_json_doc,
+    bson_to_json, collect_fields, detect_topology, doc_to_json, parse_json_doc,
 };
 use crate::AppState;
 use futures_util::{StreamExt, TryStreamExt};
@@ -178,7 +178,46 @@ pub async fn mongo_validate_document(
 ) -> Result<Option<serde_json::Value>, String> {
     let mc = state.mongo.must_mongo(&id).await?;
     let doc = parse_json_doc(&doc_json)?;
-    let collection = mc.client.database(&db_name).collection::<Document>(&coll);
+    let db = mc.client.database(&db_name);
+    let collection = db.collection::<Document>(&coll);
+
+    // Detect standalone topology first so we never send a doomed transactional write.
+    let is_standalone = mc
+        .client
+        .database("admin")
+        .run_command(doc! { "hello": 1 })
+        .await
+        .map(|h| detect_topology(&h) == "standalone")
+        .unwrap_or(false);
+
+    if is_standalone {
+        let mut cur = db
+            .list_collections()
+            .filter(doc! { "name": &coll })
+            .await
+            .map_err(|e| e.to_string())?;
+        let has_validator = match cur.try_next().await.map_err(|e| e.to_string())? {
+            Some(spec) => spec
+                .options
+                .validator
+                .as_ref()
+                .map(|v| !v.is_empty())
+                .unwrap_or(false),
+            None => false,
+        };
+        if !has_validator {
+            return Ok(Some(serde_json::json!({
+                "valid": true,
+                "mode": "no_validator",
+                "note": "当前集合未配置校验规则（独立节点无需事务写入校验）",
+            })));
+        }
+        return Ok(Some(serde_json::json!({
+            "valid": false,
+            "unsupported": true,
+            "error": "当前 MongoDB 为独立节点（不支持事务），为避免向集合写入脏数据及触发 ChangeStream，无法执行非事务写入校验",
+        })));
+    }
 
     if let Ok(mut session) = mc.client.start_session().await {
         if session.start_transaction().await.is_ok() {
@@ -189,9 +228,19 @@ pub async fn mongo_validate_document(
                 }
                 Err(e) => {
                     let _ = session.abort_transaction().await;
+                    let msg = e.to_string();
+                    if msg.contains("Transaction numbers are only allowed")
+                        || msg.contains("does not support retryable writes")
+                    {
+                        return Ok(Some(serde_json::json!({
+                            "valid": false,
+                            "unsupported": true,
+                            "error": "当前 MongoDB 不支持事务，为避免向集合写入脏数据及触发 ChangeStream，已拒绝非事务写入校验",
+                        })));
+                    }
                     return Ok(Some(serde_json::json!({
                         "valid": false,
-                        "error": e.to_string(),
+                        "error": msg,
                     })));
                 }
             }
@@ -200,7 +249,8 @@ pub async fn mongo_validate_document(
 
     Ok(Some(serde_json::json!({
         "valid": false,
-        "error": "当前 MongoDB 为独立节点（不支持事务），为避免向线上集合写入脏数据及触发 ChangeStream，已拒绝非事务写入校验",
+        "unsupported": true,
+        "error": "当前 MongoDB 不支持事务，为避免向线上集合写入脏数据及触发 ChangeStream，已拒绝非事务写入校验",
     })))
 }
 

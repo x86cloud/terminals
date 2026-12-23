@@ -295,7 +295,7 @@ export default function SessionWorkspace({
     }, [isDragging])
 
     return (
-        <div ref={rootRef} className={w.workspace} style={{ display: active ? 'block' : 'none' }}>
+        <div ref={rootRef} className={w.workspace}>
             {/* 底层全屏终端视图（100% 宽度，无论侧栏如何开闭均不被挤压变形） */}
             <div
                 className={w.terminalPane}

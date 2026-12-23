@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react'
-import { Input, Button, Segmented, Select, Tooltip, Dropdown, toast, type DropdownItem } from '@/components/ui'
+import { Input, Button, Segmented, Select, Tooltip, Dropdown, Alert, toast, type DropdownItem } from '@/components/ui'
 import { Folder, Table as TableIcon, Search, RotateCw, CornerDownLeft, Loader2, Plus, Database, Trash2, Copy } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { RedisKeysResult, RedisSessionInfo, RedisValue, RedisValueType } from '@/types'
@@ -25,26 +25,15 @@ interface KeysTabProps {
     data: RedisKeysResult
     selected: string
     value: RedisValue | null
-    editor: string
-    setEditor: (e: string) => void
-    ttl: number
-    setTtl: (t: number) => void
     db: number
-    dbInput: string
-    setDbInput: (v: string) => void
     viewMode: 'tree' | 'flat'
     setViewMode: (v: 'tree' | 'flat') => void
     expandedKeys: Set<string>
     toggleExpand: (nodeKey: string) => void
     setExpandedKeys: React.Dispatch<React.SetStateAction<Set<string>>>
-    cliInput: string
-    setCliInput: (v: string) => void
-    cliResult: string
-    setCliResult: (v: string) => void
     loadKeys: (reset?: boolean, query?: string) => Promise<void>
     loadValue: (key: string) => Promise<void>
-    switchDb: (target?: number) => Promise<void>
-    saveValue: () => Promise<void>
+    switchDb: (target: number) => Promise<void>
     delKey: (keyName?: string) => void
     onKeyDeleted?: (keyName: string) => void
     delFolder: (node: KeyTreeNode) => void
@@ -400,6 +389,18 @@ function KeysTabInner({
                                 }}
                                 onKeyDeleted={() => onKeyDeleted?.(selected)}
                             />
+
+                            {value.truncated && (
+                                <Alert
+                                    variant="warning"
+                                    style={{ margin: '8px 12px 0' }}
+                                    title={t('keys.truncatedWarning', {
+                                        defaultValue: '数据已截断：当前仅加载 {{loaded}} / {{total}} 条记录，请勿盲目全量覆盖。',
+                                        loaded: value.loadedCount ?? 0,
+                                        total: value.size ?? '?',
+                                    })}
+                                />
+                            )}
 
                             {value.type === 'string' && (
                                 <StringViewer

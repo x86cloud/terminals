@@ -44,6 +44,7 @@ async fn exec_once(
 
     let mut stdout_buf = Vec::new();
     let mut stderr_buf = Vec::new();
+    let mut stream_err: Option<String> = None;
     const MAX_OUT: usize = 8 * 1024 * 1024;
 
     if let bollard::exec::StartExecResults::Attached { mut output, .. } = started {
@@ -63,22 +64,39 @@ async fn exec_once(
                         }
                     }
                     Ok(_) => {}
-                    Err(_) => break,
+                    Err(e) => {
+                        stream_err = Some(e.to_string());
+                        break;
+                    }
                 }
             }
         };
         if tokio::time::timeout(timeout, read_fut).await.is_err() {
-            return Err(format!("容器命令执行超时 ({}s)", timeout.as_secs()));
+            return Err(format!(
+                "容器命令执行超时 ({}s)，远端执行结果未知，请先复核状态后再重试",
+                timeout.as_secs()
+            ));
         }
     }
 
-    let exit_code = docker_cli
+    if let Some(err) = stream_err {
+        return Err(format!(
+            "读取容器命令输出流失败 ({})，远端执行结果可能不完整",
+            err
+        ));
+    }
+
+    let info = docker_cli
         .cli
         .inspect_exec(&created.id)
         .await
-        .ok()
-        .and_then(|i| i.exit_code)
-        .unwrap_or(0);
+        .map_err(|e| format!("获取容器命令退出状态失败: {}", e))?;
+    if info.running == Some(true) {
+        return Err("容器命令仍在运行，退出状态未知".to_string());
+    }
+    let exit_code = info
+        .exit_code
+        .ok_or_else(|| "容器命令未返回退出码，执行结果未知".to_string())?;
 
     Ok((
         String::from_utf8_lossy(&stdout_buf).to_string(),
@@ -326,9 +344,29 @@ pub async fn docker_create_container_file(
     id: String,
     container_id: String,
     path: String,
+    overwrite: Option<bool>,
 ) -> Result<(), String> {
     let cli = state.docker.get_client(&id).await?;
     let norm = normalize_container_path(&path);
+    if !overwrite.unwrap_or(false) {
+        let q = shell_quote(&norm);
+        let check_cmd = format!(
+            "if [ -e {q} ] || [ -L {q} ]; then echo '__EXISTS__'; else echo '__MISSING__'; fi",
+            q = q
+        );
+        let (stdout, stderr, code) =
+            exec_once(&cli, &container_id, &check_cmd, Duration::from_secs(10)).await?;
+        if code != 0 {
+            return Err(if stderr.trim().is_empty() {
+                format!("检查目标文件是否存在失败 (exit {})", code)
+            } else {
+                format!("检查目标文件是否存在失败: {}", stderr.trim())
+            });
+        }
+        if stdout.trim() == "__EXISTS__" {
+            return Err(format!("目标文件已存在，已拒绝覆盖: {}", norm));
+        }
+    }
     upload_container_file_bytes(&cli, &container_id, &norm, &[]).await
 }
 
@@ -343,8 +381,22 @@ pub async fn docker_rename_container_path(
     let cli = state.docker.get_client(&id).await?;
     let old_norm = normalize_container_path(&old_path);
     let new_norm = normalize_container_path(&new_path);
-    let cmd = format!("mv {} {}", shell_quote(&old_norm), shell_quote(&new_norm));
+    if old_norm == new_norm {
+        return Ok(());
+    }
+    let q_old = shell_quote(&old_norm);
+    let q_new = shell_quote(&new_norm);
+    let cmd = format!(
+        "if [ -e {q_new} ] || [ -L {q_new} ]; then echo '__DEST_EXISTS__' >&2; exit 17; fi; \
+         mv -n -- {q_old} {q_new} && \
+         if [ -e {q_old} ] || [ -L {q_old} ]; then echo '__DEST_EXISTS__' >&2; exit 17; fi",
+        q_old = q_old,
+        q_new = q_new
+    );
     let (_, stderr, code) = exec_once(&cli, &container_id, &cmd, Duration::from_secs(10)).await?;
+    if code == 17 || stderr.contains("__DEST_EXISTS__") {
+        return Err(format!("目标路径已存在，已拒绝覆盖: {}", new_norm));
+    }
     if code != 0 {
         return Err(if stderr.trim().is_empty() {
             format!("重命名失败 (exit {})", code)

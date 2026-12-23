@@ -231,7 +231,7 @@ pub async fn postgres_create_role(
     } else {
         "NOCREATEROLE".to_string()
     });
-    if conn_limit > 0 {
+    if conn_limit >= 0 {
         opts.push(format!("CONNECTION LIMIT {}", conn_limit));
     }
     if !password.trim().is_empty() {

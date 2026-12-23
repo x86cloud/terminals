@@ -17,6 +17,24 @@ export interface ParsedMongoRow extends Record<string, any> {
 const DEFAULT_LIMIT = 50
 const EMPTY_CONFIRM: ConfirmState = { open: false, title: '', message: '' }
 
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+function extractDocIdFilter(raw?: string, fallbackId?: any): string | null {
+    if (fallbackId !== undefined) {
+        return JSON.stringify({ _id: fallbackId })
+    }
+    if (!raw) return null
+    try {
+        const obj = JSON.parse(raw)
+        if (obj && typeof obj === 'object' && obj._id !== undefined) {
+            return JSON.stringify({ _id: obj._id })
+        }
+    } catch {
+        return null
+    }
+    return null
+}
+
 export function useMongoDocuments(
     id: string,
     db: string,
@@ -90,16 +108,16 @@ export function useMongoDocuments(
                     conds[col] = { $ne: val !== '' && !isNaN(Number(val)) ? Number(val) : val }
                     break
                 case 'contains':
-                    conds[col] = { $regex: val, $options: 'i' }
+                    conds[col] = { $regex: escapeRegex(val), $options: 'i' }
                     break
                 case 'not_contains':
-                    conds[col] = { $not: { $regex: val, $options: 'i' } }
+                    conds[col] = { $not: { $regex: escapeRegex(val), $options: 'i' } }
                     break
                 case 'starts_with':
-                    conds[col] = { $regex: `^${val}`, $options: 'i' }
+                    conds[col] = { $regex: `^${escapeRegex(val)}`, $options: 'i' }
                     break
                 case 'ends_with':
-                    conds[col] = { $regex: `${val}$`, $options: 'i' }
+                    conds[col] = { $regex: `${escapeRegex(val)}$`, $options: 'i' }
                     break
                 case 'gt':
                     conds[col] = { $gt: isNaN(Number(val)) ? val : Number(val) }
@@ -184,9 +202,11 @@ export function useMongoDocuments(
         const timer = setTimeout(() => {
             void runQuery(1, pageSize)
         }, 300)
-        return () => clearTimeout(timer)
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [collection, db, combinedFilterJSON])
+        return () => {
+            clearTimeout(timer)
+            runQueryReqIdRef.current++
+        }
+    }, [collection, combinedFilterJSON, db, id, pageSize, projectionText, runQuery, sortText])
 
     const parsedRows = useMemo((): ParsedMongoRow[] => {
         return docs.map((raw, idx) => {
@@ -247,26 +267,27 @@ export function useMongoDocuments(
                 return
             }
 
-            let filterSpec = '{}'
-            if (cellModal.docId !== undefined) {
-                filterSpec = JSON.stringify({ _id: cellModal.docId })
-            } else if (cellModal.rawRow) {
-                try {
-                    const obj = JSON.parse(cellModal.rawRow.__raw || '{}')
-                    filterSpec = obj._id !== undefined ? JSON.stringify({ _id: obj._id }) : cellModal.rawRow.__raw
-                } catch {
-                    filterSpec = '{}'
-                }
+            const filterSpec = extractDocIdFilter(cellModal.rawRow?.__raw, cellModal.docId)
+            if (!filterSpec) {
+                setCellModalError(
+                    t('mongo.data.actions.missingDocId', {
+                        defaultValue: '文档缺少 _id 字段，无法安全执行单文档更新',
+                    })
+                )
+                setCellModalBusy(false)
+                return
             }
 
             const updateSpec = JSON.stringify({ $set: { [cellModal.colKey]: parsedVal } })
             const res = await API.mongoUpdateOne(id, db, collection, filterSpec, updateSpec, false)
+            const matched = res.matchedCount ?? res.matched ?? 0
+            const modified = res.modifiedCount ?? res.modified ?? 0
             toast.success(
                 t('mongo.data.actions.updatedField', {
                     col: cellModal.colKey,
-                    matched: res.matchedCount ?? 1,
-                    modified: res.modifiedCount ?? 1,
-                    defaultValue: `已更新字段 ${cellModal.colKey}（匹配 ${res.matchedCount ?? 1} 条，更新 ${res.modifiedCount ?? 1} 条）`,
+                    matched,
+                    modified,
+                    defaultValue: `已更新字段 ${cellModal.colKey}（匹配 ${matched} 条，更新 ${modified} 条）`,
                 })
             )
             setCellModal(null)
@@ -279,24 +300,29 @@ export function useMongoDocuments(
     }
 
     const deleteDoc = useCallback((raw: string) => {
-        let idVal: any
+        const filterSpec = extractDocIdFilter(raw)
+        if (!filterSpec) {
+            toast.error(
+                t('mongo.data.actions.missingDocIdDelete', {
+                    defaultValue: '文档缺少 _id 字段，无法安全执行单文档删除',
+                })
+            )
+            return
+        }
+        let idStr = ''
         try {
-            const obj = JSON.parse(raw)
-            if (obj._id !== undefined) idVal = obj._id
-        } catch {}
-
-        const idStr = idVal !== undefined ? JSON.stringify(idVal) : ''
+            idStr = JSON.stringify(JSON.parse(filterSpec)._id)
+        } catch {
+            idStr = filterSpec
+        }
         setConfirm({
             open: true,
             title: t('mongo.data.actions.deleteDocTitle', '删除文档'),
-            message: idStr
-                ? t('mongo.data.actions.deleteDocConfirmId', { id: idStr, defaultValue: `确定要删除 _id 为 ${idStr} 的文档吗？` })
-                : t('mongo.data.actions.deleteDocConfirm', '确定要删除选中的文档吗？'),
+            message: t('mongo.data.actions.deleteDocConfirmId', { id: idStr, defaultValue: `确定要删除 _id 为 ${idStr} 的文档吗？` }),
             danger: true,
             onConfirm: async () => {
                 setConfirm(EMPTY_CONFIRM)
                 try {
-                    const filterSpec = idStr ? `{"_id":${idStr}}` : raw
                     const deletedCount = await API.mongoDeleteOne(id, db, collection, filterSpec)
                     toast.success(t('mongo.data.actions.deletedCount', { count: deletedCount, defaultValue: `已删除 ${deletedCount} 条文档` }))
                     void runQuery(page, pageSize)
@@ -345,19 +371,24 @@ export function useMongoDocuments(
                 await API.mongoInsertOne(id, db, collection, editorText)
                 toast.success(t('mongo.data.actions.insertSuccess', '文档插入成功'))
             } else if (editOpen?.mode === 'update' || editOpen?.mode === 'replace') {
-                let filterSpec = '{}'
-                if (editOpen.raw) {
-                    try {
-                        const obj = JSON.parse(editOpen.raw)
-                        if (obj._id !== undefined) filterSpec = JSON.stringify({ _id: obj._id })
-                    } catch {}
+                const filterSpec = extractDocIdFilter(editOpen.raw)
+                if (!filterSpec) {
+                    setEditorError(
+                        t('mongo.data.actions.missingDocId', {
+                            defaultValue: '文档缺少 _id 字段，无法安全执行单文档更新/替换',
+                        })
+                    )
+                    setEditorBusy(false)
+                    return
                 }
                 if (editOpen.mode === 'update') {
                     const res = await API.mongoUpdateOne(id, db, collection, filterSpec, editorText, false)
-                    toast.success(t('mongo.data.actions.updateSuccess', { matched: res.matchedCount ?? 1, defaultValue: `已更新文档（匹配 ${res.matchedCount ?? 1} 条）` }))
+                    const matched = res.matchedCount ?? res.matched ?? 0
+                    toast.success(t('mongo.data.actions.updateSuccess', { matched, defaultValue: `已更新文档（匹配 ${matched} 条）` }))
                 } else {
                     const res = await API.mongoReplaceOne(id, db, collection, filterSpec, editorText, false)
-                    toast.success(t('mongo.data.actions.replaceSuccess', { matched: res.matchedCount ?? 1, defaultValue: `已替换文档（匹配 ${res.matchedCount ?? 1} 条）` }))
+                    const matched = res.matchedCount ?? res.matched ?? 0
+                    toast.success(t('mongo.data.actions.replaceSuccess', { matched, defaultValue: `已替换文档（匹配 ${matched} 条）` }))
                 }
             }
             setEditOpen(null)

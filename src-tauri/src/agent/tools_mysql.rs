@@ -1,11 +1,11 @@
-use crate::agent::approval::authorize_mysql_sql;
+use crate::agent::approval::{authorize_mysql_sql, classify_sql_risk, RiskLevel};
 use crate::agent::model::ModelProfile;
 use crate::agent::table_fmt::{format_mysql_table, sql_row_limit, MAX_SQL_ROWS};
 use crate::agent::tool::{AgentTool, ToolCtx, ToolResult};
 use crate::agent::tools_ssh::truncate_head_tail;
 use crate::agent::types::{emit_agent_event, StepNode};
 use crate::agent::AgentRuntime;
-use crate::db::mysql::{is_read_query, quote_ident, MysqlManager};
+use crate::db::mysql::{quote_ident, split_sql_statements, MysqlManager};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::{Arc, RwLock};
@@ -430,7 +430,11 @@ impl AgentTool for MysqlSqlTool {
         }
 
         let start = Instant::now();
-        let is_read = is_read_query(&sql);
+        // Route strictly by the full risk classifier (comment/literal stripping, writable CTE,
+        // multi-statement, INTO OUTFILE, danger patterns) and verify a single SQL statement.
+        let classified_risk = classify_sql_risk(&sql, &risk_self);
+        let is_read =
+            classified_risk == RiskLevel::Read && split_sql_statements(&sql).len() == 1;
 
         if is_read {
             let max_rows = sql_row_limit(&args);

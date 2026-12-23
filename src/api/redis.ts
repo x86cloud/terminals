@@ -23,8 +23,8 @@ export const redisApi = {
         invoke<RedisKeysResult>('redis_keys', { id, pattern, cursor }),
     redisGet: (id: string, key: string): Promise<RedisValue> =>
         invoke<RedisValue>('redis_get', { id, key }),
-    redisSet: (id: string, key: string, typ: string, val: string, ttl: number): Promise<void> =>
-        invoke<void>('redis_set', { id, key, typ, val, ttl }),
+    redisSet: (id: string, key: string, typ: string, val: string, ttl: number, overwrite = false): Promise<void> =>
+        invoke<void>('redis_set', { id, key, typ, val, ttl, overwrite }),
     redisDelete: (id: string, key: string): Promise<void> =>
         invoke<void>('redis_delete', { id, key }),
     redisExpire: (id: string, key: string, ttl: number): Promise<void> =>
@@ -48,6 +48,8 @@ export const redisApi = {
         invoke<number>('redis_list_push', { id, key, value, left }),
     redisListPop: (id: string, key: string, left: boolean): Promise<string> =>
         invoke<string>('redis_list_pop', { id, key, left }),
+    redisListRemoveAt: (id: string, key: string, index: number, expectedValue: string): Promise<void> =>
+        invoke<void>('redis_list_remove_at', { id, key, index, expectedValue }),
     redisSetAdd: (id: string, key: string, members: string[]): Promise<number> =>
         invoke<number>('redis_set_add', { id, key, members }),
     redisSetRem: (id: string, key: string, members: string[]): Promise<number> =>
@@ -66,12 +68,12 @@ export const redisApi = {
         invoke<void>('redis_subscribe', { id, channel }),
     redisPSubscribe: (id: string, pattern: string): Promise<void> =>
         invoke<void>('redis_psubscribe', { id, pattern }),
-    redisUnsubscribe: (id: string, channel: string): Promise<void> =>
-        invoke<void>('redis_unsubscribe', { id, channel }),
+    redisUnsubscribe: (id: string, channel: string, isPattern?: boolean): Promise<void> =>
+        invoke<void>('redis_unsubscribe', { id, channel, isPattern }),
     redisSubscriptions: (id: string): Promise<string[]> =>
         invoke<string[]>('redis_subscriptions', { id }).then((r) => r || []),
-    redisKeyspaceNotify: (id: string, db: number, event: string): Promise<void> =>
-        invoke<void>('redis_keyspace_notify', { id, db, event }),
+    redisKeyspaceNotify: (id: string, db: number, event: string, confirmConfigSet = false): Promise<void> =>
+        invoke<void>('redis_keyspace_notify', { id, db, event, confirmConfigSet }),
     redisQueueEnqueue: (id: string, queue: string, payload: string, mode: string): Promise<string> =>
         invoke<string>('redis_queue_enqueue', { id, queue, payload, mode }),
     redisQueueDequeue: (id: string, queue: string, mode: string, timeout: number): Promise<RedisQueueItem | null> =>

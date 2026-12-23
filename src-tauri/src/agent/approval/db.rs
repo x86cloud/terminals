@@ -313,9 +313,10 @@ pub async fn authorize_redis_command(
     let cmd_word = split_redis_tokens(command_line).into_iter().next().unwrap_or_default().to_ascii_uppercase();
     let prefix = format!("redis:{}", cmd_word);
     let session_key = format!("redis:{}", server_id);
+    let allow_always = risk == RiskLevel::Read;
     authorize_guarded_action(
         runtime, Some(main_profile), user_goal, plan_summary, ctx,
-        db_guarded_action("redis_cmd", "Redis 命令", risk, &session_key, &prefix, command_line, "redis", None, reason, true, "用户拒绝执行该 Redis 命令".to_string()),
+        db_guarded_action("redis_cmd", "Redis 命令", risk, &session_key, &prefix, command_line, "redis", None, reason, allow_always, "用户拒绝执行该 Redis 命令".to_string()),
     ).await
 }
 
@@ -367,6 +368,18 @@ pub async fn authorize_postgres_sql(
     ).await
 }
 
+fn is_empty_mongo_filter(filter_json: Option<&str>) -> bool {
+    let trimmed = filter_json.unwrap_or("{}").trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
+        return matches!(val, serde_json::Value::Object(map) if map.is_empty());
+    }
+    let compact: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
+    compact == "{}"
+}
+
 pub fn classify_mongo_op_risk(
     op: &str,
     filter_json: Option<&str>,
@@ -385,10 +398,8 @@ pub fn classify_mongo_op_risk(
             }
         }
         "drop_index" | "drop_collection" | "drop_database" => RiskLevel::Danger,
-        "delete_many" => {
-            let trimmed = filter_json.unwrap_or("{}").trim();
-            let compact: String = trimmed.chars().filter(|c| !c.is_whitespace()).collect();
-            if compact.is_empty() || compact == "{}" {
+        "delete_one" | "delete_many" | "update_one" | "update_many" | "replace_one" => {
+            if is_empty_mongo_filter(filter_json) {
                 RiskLevel::Danger
             } else {
                 RiskLevel::Modify
@@ -410,8 +421,29 @@ pub async fn authorize_mongo_op(
     let session_key = format!("mongo:{}:{}", server_id, database);
     let target = if collection.is_empty() { database.to_string() } else { format!("{}.{}", database, collection) };
     let cmd_display = format!("db.{}.{}({})", target, op, filter_json.unwrap_or(""));
+    let allow_always = risk == RiskLevel::Read;
     authorize_guarded_action(
         runtime, Some(main_profile), user_goal, plan_summary, ctx,
-        db_guarded_action("mongo_query", "MongoDB 操作", risk, &session_key, &prefix, &cmd_display, &target, payload_preview, reason, true, format!("用户拒绝执行 MongoDB {} 操作", op)),
+        db_guarded_action("mongo_query", "MongoDB 操作", risk, &session_key, &prefix, &cmd_display, &target, payload_preview, reason, allow_always, format!("用户拒绝执行 MongoDB {} 操作", op)),
     ).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mongo_empty_filter_mutations_are_danger() {
+        for op in ["delete_one", "delete_many", "update_one", "update_many", "replace_one"] {
+            assert_eq!(classify_mongo_op_risk(op, None, None, "modify"), RiskLevel::Danger);
+            assert_eq!(classify_mongo_op_risk(op, Some(""), None, "modify"), RiskLevel::Danger);
+            assert_eq!(classify_mongo_op_risk(op, Some("   "), None, "modify"), RiskLevel::Danger);
+            assert_eq!(classify_mongo_op_risk(op, Some("{ }"), None, "modify"), RiskLevel::Danger);
+            assert_eq!(
+                classify_mongo_op_risk(op, Some(r#"{"status":"old"}"#), None, "modify"),
+                RiskLevel::Modify
+            );
+        }
+        assert_eq!(classify_mongo_op_risk("find", Some("{}"), None, "read"), RiskLevel::Read);
+    }
 }

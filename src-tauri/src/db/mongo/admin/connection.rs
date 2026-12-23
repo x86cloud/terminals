@@ -64,7 +64,7 @@ pub async fn mongo_parse_uri(uri: String) -> Result<serde_json::Value, String> {
 
 #[tauri::command]
 pub async fn mongo_test_connection(cfg: ServerConfig) -> Result<serde_json::Value, String> {
-    let opts = build_mongo_options(&cfg).await?;
+    let (opts, _temp_pem) = build_mongo_options(&cfg).await?;
     let start = Instant::now();
     let client = Client::with_options(opts).map_err(|e| format!("连接失败: {}", e))?;
 

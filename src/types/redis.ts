@@ -19,6 +19,8 @@ export interface RedisValue {
     value: any
     ttl: number
     size?: number
+    truncated?: boolean
+    loadedCount?: number
     rawJson?: any
 }
 

@@ -179,6 +179,31 @@ fn build_main_system_prompt(
     sections.join("\n\n")
 }
 
+struct RunReservationGuard {
+    runtime: Arc<AgentRuntime>,
+    conversation_id: String,
+    run_id: String,
+}
+
+impl RunReservationGuard {
+    fn new(runtime: Arc<AgentRuntime>, conversation_id: String, run_id: String) -> Self {
+        Self {
+            runtime,
+            conversation_id,
+            run_id,
+        }
+    }
+}
+
+impl Drop for RunReservationGuard {
+    fn drop(&mut self) {
+        self.runtime
+            .release_pending_for_run(&self.conversation_id, &self.run_id);
+        self.runtime
+            .clear_conv_cancel(&self.conversation_id, &self.run_id);
+    }
+}
+
 pub async fn start_chat_run(
     app: AppHandle,
     runtime: Arc<AgentRuntime>,
@@ -208,8 +233,21 @@ pub async fn start_chat_run(
         Vec::new()
     };
 
-    let store = runtime.store();
+    let store = runtime.require_store()?;
+    let run_id = format!("run_{}", Uuid::new_v4());
     let req_conv_id = req.conversation_id.clone();
+    let reservation = if let Some(existing_id) = req_conv_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let c = runtime.try_register_conv_cancel_for_run(existing_id, &run_id)?;
+        let g = RunReservationGuard::new(runtime.clone(), existing_id.to_string(), run_id.clone());
+        Some((c, g))
+    } else {
+        None
+    };
+
     let req_workspace_dir = req.workspace_dir.clone();
     let main_model_id = main_profile.id.clone();
     let mode_clone = mode.clone();
@@ -319,8 +357,20 @@ pub async fn start_chat_run(
         &wiki_index_summary,
     );
 
-    let run_id = format!("run_{}", Uuid::new_v4());
-    let cancel = runtime.register_conv_cancel_for_run(&conversation_id, &run_id);
+    let (cancel, run_guard) = match reservation {
+        Some((c, g)) if g.conversation_id == conversation_id => (c, g),
+        Some((_, g)) => {
+            drop(g);
+            let c = runtime.try_register_conv_cancel_for_run(&conversation_id, &run_id)?;
+            let g = RunReservationGuard::new(runtime.clone(), conversation_id.clone(), run_id.clone());
+            (c, g)
+        }
+        None => {
+            let c = runtime.try_register_conv_cancel_for_run(&conversation_id, &run_id)?;
+            let g = RunReservationGuard::new(runtime.clone(), conversation_id.clone(), run_id.clone());
+            (c, g)
+        }
+    };
     let collector = Arc::new(StepCollector::new());
     let plan_summary = Arc::new(RwLock::new(String::new()));
 
@@ -352,8 +402,14 @@ pub async fn start_chat_run(
     registry.register(Arc::new(WikiIndexTool { wiki: wiki.clone() }));
     registry.register(Arc::new(WikiSearchTool { wiki: wiki.clone() }));
     registry.register(Arc::new(WikiReadTool { wiki: wiki.clone() }));
-    registry.register(Arc::new(WikiWriteTool { wiki: wiki.clone() }));
-    registry.register(Arc::new(WikiIngestRawTool { wiki: wiki.clone() }));
+    registry.register(Arc::new(WikiWriteTool {
+        wiki: wiki.clone(),
+        runtime: runtime.clone(),
+    }));
+    registry.register(Arc::new(WikiIngestRawTool {
+        wiki: wiki.clone(),
+        runtime: runtime.clone(),
+    }));
     registry.register(Arc::new(WikiLintTool { wiki }));
 
     registry.register(Arc::new(ConnListTool {
@@ -390,6 +446,7 @@ pub async fn start_chat_run(
     let run_id_bg = run_id.clone();
 
     tokio::spawn(async move {
+        let _run_guard = run_guard;
         let cfg = ReactRunConfig {
             app: Some(app),
             conversation_id: conv_id_bg.clone(),
@@ -410,25 +467,28 @@ pub async fn start_chat_run(
         )
         .await;
 
-        let store = runtime.store();
         match run_res {
             Ok(out) => {
                 let conv_id_save = conv_id_bg.clone();
-                if let Err(e) = tokio::task::spawn_blocking(move || {
-                    store.append_message(
-                        &conv_id_save,
-                        "assistant",
-                        &out.content,
-                        &out.reasoning_content,
-                        &out.steps,
-                        &[],
-                    )
-                })
-                .await
-                .map_err(|e| format!("{}", e))
-                .and_then(|r| r)
-                {
-                    storage::log_error(format!("[Agent] 保存助手回复失败: {}", e));
+                if let Ok(store) = runtime.require_store() {
+                    if let Err(e) = tokio::task::spawn_blocking(move || {
+                        store.append_message(
+                            &conv_id_save,
+                            "assistant",
+                            &out.content,
+                            &out.reasoning_content,
+                            &out.steps,
+                            &[],
+                        )
+                    })
+                    .await
+                    .map_err(|e| format!("{}", e))
+                    .and_then(|r| r)
+                    {
+                        storage::log_error(format!("[Agent] 保存助手回复失败: {}", e));
+                    }
+                } else {
+                    storage::log_error("[Agent] 保存助手回复失败: 本地数据库不可用");
                 }
             }
             Err(err) => {
@@ -439,27 +499,28 @@ pub async fn start_chat_run(
                     format!("执行中断：{}", err)
                 };
                 let conv_id_save = conv_id_bg.clone();
-                if let Err(e) = tokio::task::spawn_blocking(move || {
-                    store.append_message(
-                        &conv_id_save,
-                        "assistant",
-                        &fallback_text,
-                        "",
-                        &partial_steps,
-                        &[],
-                    )
-                })
-                .await
-                .map_err(|e| format!("{}", e))
-                .and_then(|r| r)
-                {
-                    storage::log_error(format!("[Agent] 保存中断记录失败: {}", e));
+                if let Ok(store) = runtime.require_store() {
+                    if let Err(e) = tokio::task::spawn_blocking(move || {
+                        store.append_message(
+                            &conv_id_save,
+                            "assistant",
+                            &fallback_text,
+                            "",
+                            &partial_steps,
+                            &[],
+                        )
+                    })
+                    .await
+                    .map_err(|e| format!("{}", e))
+                    .and_then(|r| r)
+                    {
+                        storage::log_error(format!("[Agent] 保存中断记录失败: {}", e));
+                    }
+                } else {
+                    storage::log_error("[Agent] 保存中断记录失败: 本地数据库不可用");
                 }
             }
         }
-
-        runtime.release_pending_for_run(&conv_id_bg, &run_id_bg);
-        runtime.clear_conv_cancel(&conv_id_bg, &run_id_bg);
     });
 
     Ok(ChatSendResult {

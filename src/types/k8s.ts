@@ -81,6 +81,7 @@ export interface K8sOverview {
     podsRunning: number
     deploymentsTotal: number
     servicesTotal: number
+    errors?: string[]
 }
 
 export interface K8sPVCInfo {

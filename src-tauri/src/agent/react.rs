@@ -14,6 +14,20 @@ pub const DEFAULT_SUBAGENT_MAX_TURNS: usize = 20;
 
 const COALESCE_FLUSH_INTERVAL: Duration = Duration::from_millis(30);
 const COALESCE_FLUSH_BYTES: usize = 512;
+const MAX_PARALLEL_TOOL_CALLS: usize = 4;
+
+fn is_main_mutating_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "local_write"
+            | "wiki_write"
+            | "wiki_ingest_raw"
+            | "conn_create"
+            | "conn_activate"
+            | "ask_user"
+            | "update_plan"
+    )
+}
 
 struct ChunkCoalescer<'a> {
     cfg: &'a ReactRunConfig,
@@ -249,14 +263,51 @@ pub async fn run_react_loop(
                 turn_out.tool_calls.clone(),
             ));
 
-            let serial = cfg.parent_run_id.is_some() && turn_out.tool_calls.iter().any(|tc| {
-                !matches!(tc.name.as_str(), "mysql_schema" | "postgres_schema" | "mongo_schema" | "docker_cli" | "k8s_cli")
-            });
+            let mutating_count = turn_out
+                .tool_calls
+                .iter()
+                .filter(|tc| is_main_mutating_tool(&tc.name))
+                .count();
+            let serial = if cfg.parent_run_id.is_some() {
+                turn_out.tool_calls.iter().any(|tc| {
+                    !matches!(
+                        tc.name.as_str(),
+                        "mysql_schema" | "postgres_schema" | "mongo_schema" | "docker_cli" | "k8s_cli"
+                    )
+                })
+            } else {
+                mutating_count > 1
+                    || (mutating_count == 1
+                        && turn_out.tool_calls.iter().any(|tc| {
+                            matches!(
+                                tc.name.as_str(),
+                                "local_read"
+                                    | "local_list"
+                                    | "local_tree"
+                                    | "wiki_read"
+                                    | "wiki_search"
+                                    | "wiki_index"
+                                    | "wiki_lint"
+                            )
+                        }))
+            };
+            let tool_sem = Arc::new(tokio::sync::Semaphore::new(MAX_PARALLEL_TOOL_CALLS));
             let futs = turn_out.tool_calls.into_iter().map(|tc| {
                 let cfg_ref = cfg;
                 let cancel_clone = cancel.clone();
                 let collector_clone = collector.clone();
+                let tool_sem_clone = tool_sem.clone();
                 async move {
+                    let _permit = if serial {
+                        None
+                    } else {
+                        tokio::select! {
+                            _ = cancel_clone.cancelled() => {
+                                return (tc.id, "Error: 任务已取消".to_string());
+                            }
+                            p = tool_sem_clone.acquire_owned() => p.ok(),
+                        }
+                    };
                     let step_id = tc.id.clone();
                     let action_start = Instant::now();
                     let tool_opt = tool_registry.get(&tc.name);

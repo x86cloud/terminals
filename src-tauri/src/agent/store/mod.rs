@@ -131,15 +131,17 @@ impl AgentBrainStore {
     pub(crate) fn sync_markdown_file(&self, note: &KnowledgeNote) -> Result<String, String> {
         let md_path = self.note_md_path(&note.id);
         let tags_yaml = serde_json::to_string(&note.tags).unwrap_or_else(|_| "[]".to_string());
-        let title_escaped = note.title.replace('"', "\\\"");
-        let summary_escaped = note.summary.replace('\n', " ").replace('"', "\\\"");
+        let id_escaped = escape_yaml_double_quoted(&note.id);
+        let title_escaped = escape_yaml_double_quoted(&note.title);
+        let summary_escaped = escape_yaml_double_quoted(&note.summary);
+        let source_type_escaped = escape_yaml_double_quoted(&note.source_type);
         let markdown = format!(
-            "---\nid: {}\ntitle: \"{}\"\nsummary: \"{}\"\ntags: {}\nsourceType: {}\ncreatedAt: {}\nupdatedAt: {}\n---\n\n# {}\n\n{}\n",
-            note.id,
+            "---\nid: \"{}\"\ntitle: \"{}\"\nsummary: \"{}\"\ntags: {}\nsourceType: \"{}\"\ncreatedAt: {}\nupdatedAt: {}\n---\n\n# {}\n\n{}\n",
+            id_escaped,
             title_escaped,
             summary_escaped,
             tags_yaml,
-            note.source_type,
+            source_type_escaped,
             note.created_at,
             note.updated_at,
             note.title,
@@ -150,6 +152,21 @@ impl AgentBrainStore {
     }
 }
 
+pub(crate) fn escape_yaml_double_quoted(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\r' => out.push_str("\\r"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 pub(crate) fn truncate_chars(text: &str, max_chars: usize) -> String {
     let trimmed = text.trim();
     if trimmed.chars().count() <= max_chars {
@@ -157,4 +174,19 @@ pub(crate) fn truncate_chars(text: &str, max_chars: usize) -> String {
     }
     let prefix: String = trimmed.chars().take(max_chars).collect();
     format!("{}...", prefix.trim_end())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn yaml_double_quoted_escapes_special_chars() {
+        let raw = "Line 1\\path \"quoted\"\r\nLine\t2";
+        let escaped = escape_yaml_double_quoted(raw);
+        assert_eq!(escaped, "Line 1\\\\path \\\"quoted\\\"\\r\\nLine\\t2");
+        let parsed: serde_yaml::Value =
+            serde_yaml::from_str(&format!("title: \"{}\"", escaped)).unwrap();
+        assert_eq!(parsed["title"].as_str(), Some(raw));
+    }
 }

@@ -1,6 +1,8 @@
 use crate::container::k8s::manager::K8sClient;
 use crate::container::k8s::types::{K8sIngressInfo, K8sServiceInfo};
-use crate::container::k8s::utils::{extract_k8s_error, format_k8s_time, i32_at, map_at, str_at};
+use crate::container::k8s::utils::{
+    encode_k8s_segment, extract_k8s_error, format_k8s_time, i32_at, map_at, str_at,
+};
 use crate::AppState;
 use serde_json::Value;
 use tauri::State;
@@ -10,7 +12,8 @@ impl K8sClient {
         let path = if namespace.is_empty() || namespace == "_all" {
             "/api/v1/services".to_string()
         } else {
-            format!("/api/v1/namespaces/{}/services", namespace)
+            let enc_ns = encode_k8s_segment(namespace, "namespace")?;
+            format!("/api/v1/namespaces/{}/services", enc_ns)
         };
         let v = self.get_json(&path).await?;
         let mut res = Vec::new();
@@ -67,7 +70,9 @@ impl K8sClient {
     }
 
     pub async fn delete_service(&self, namespace: &str, name: &str) -> Result<(), String> {
-        let path = format!("/api/v1/namespaces/{}/services/{}", namespace, name);
+        let enc_ns = encode_k8s_segment(namespace, "namespace")?;
+        let enc_name = encode_k8s_segment(name, "name")?;
+        let path = format!("/api/v1/namespaces/{}/services/{}", enc_ns, enc_name);
         let (code, text) = self.delete_path(&path).await?;
         if (200..300).contains(&code) {
             Ok(())
@@ -80,7 +85,8 @@ impl K8sClient {
         let path = if namespace.is_empty() || namespace == "_all" {
             "/apis/networking.k8s.io/v1/ingresses".to_string()
         } else {
-            format!("/apis/networking.k8s.io/v1/namespaces/{}/ingresses", namespace)
+            let enc_ns = encode_k8s_segment(namespace, "namespace")?;
+            format!("/apis/networking.k8s.io/v1/namespaces/{}/ingresses", enc_ns)
         };
         let v = self.get_json(&path).await?;
         let mut res = Vec::new();
@@ -132,9 +138,11 @@ impl K8sClient {
     }
 
     pub async fn delete_ingress(&self, namespace: &str, name: &str) -> Result<(), String> {
+        let enc_ns = encode_k8s_segment(namespace, "namespace")?;
+        let enc_name = encode_k8s_segment(name, "name")?;
         let path = format!(
             "/apis/networking.k8s.io/v1/namespaces/{}/ingresses/{}",
-            namespace, name
+            enc_ns, enc_name
         );
         let (code, text) = self.delete_path(&path).await?;
         if (200..300).contains(&code) {

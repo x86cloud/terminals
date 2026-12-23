@@ -108,5 +108,6 @@ pub struct MongoCloneCollReq {
     pub target_db: String,
     pub target_coll: String,
     pub copy_data: bool,
+    pub overwrite: bool,
 }
 

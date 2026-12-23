@@ -54,7 +54,7 @@
             &.active {
                 color: @accent;
                 background: @accent-soft;
-                font-weight: 600;
+                text-shadow: 0 0 0.4px currentColor;
                 box-shadow: none;
             }
         }
@@ -121,7 +121,7 @@
     &.active {
         color: @accent;
         background: @stage-bg;
-        font-weight: 600;
+        text-shadow: 0 0 0.4px currentColor;
         box-shadow: 0 -2px 0 @accent inset;
     }
 
@@ -157,7 +157,7 @@
         position: relative;
         height: 30px;
         margin: 0 4px 6px 0;
-        padding: 0 11px 0 13px;
+        padding: 0 12px 0 14px;
         gap: 7px;
         border-radius: @radius;
         font-size: 13px;
@@ -199,7 +199,8 @@
             border-radius: 10px 10px 0 0;
             background: @stage-bg;
             color: @text;
-            font-weight: 600;
+            font-weight: 500;
+            text-shadow: 0 0 0.4px currentColor;
             border: none;
             box-shadow: none;
 

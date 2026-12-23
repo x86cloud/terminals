@@ -130,6 +130,14 @@ impl ChatMessage {
     }
 
     pub fn to_openai_payload(&self, enable_multimodal: bool) -> Value {
+        self.to_openai_payload_with_options(enable_multimodal, true)
+    }
+
+    pub fn to_openai_payload_with_options(
+        &self,
+        enable_multimodal: bool,
+        include_reasoning_content: bool,
+    ) -> Value {
         let role = self.role.to_lowercase();
         match role.as_str() {
             "assistant" => {
@@ -137,9 +145,11 @@ impl ChatMessage {
                     "role": "assistant",
                     "content": self.content,
                 });
-                if let Some(ref reasoning) = self.reasoning_content {
-                    if !reasoning.is_empty() {
-                        obj["reasoning_content"] = json!(reasoning);
+                if include_reasoning_content {
+                    if let Some(ref reasoning) = self.reasoning_content {
+                        if !reasoning.is_empty() {
+                            obj["reasoning_content"] = json!(reasoning);
+                        }
                     }
                 }
                 if !self.tool_calls.is_empty() {
@@ -227,15 +237,48 @@ fn build_chat_completions_url(base_url: &str) -> String {
     }
 }
 
+/// Only strip a prefix when `accumulated` is long enough to look like a full cumulative
+/// snapshot echoed by non-standard SSE servers. Short legitimate deltas such as `"1"`
+/// followed by `"1. step"` or `"a"` followed by `"a test"` must never be stripped.
+const CUMULATIVE_SNAPSHOT_MIN_BYTES: usize = 16;
+
 fn normalize_chunk_delta<'a>(accumulated: &str, chunk: &'a str) -> &'a str {
-    if !accumulated.is_empty()
-        && chunk.len() > accumulated.len()
+    if accumulated.len() >= CUMULATIVE_SNAPSHOT_MIN_BYTES
+        && chunk.len() >= accumulated.len()
         && chunk.as_bytes().starts_with(accumulated.as_bytes())
+        && chunk.is_char_boundary(accumulated.len())
     {
         &chunk[accumulated.len()..]
     } else {
         chunk
     }
+}
+
+fn should_send_reasoning_content(profile: &ModelProfile) -> bool {
+    let url = profile.base_url.to_lowercase();
+    let model = profile.model.to_lowercase();
+    url.contains("deepseek.com")
+        || url.contains("volces.com")
+        || url.contains("bigmodel.cn")
+        || url.contains("moonshot.cn")
+        || url.contains("dashscope.aliyuncs.com")
+        || url.contains("siliconflow.")
+        || model.contains("deepseek")
+        || model.contains("doubao")
+        || model.contains("glm-")
+        || model.contains("kimi")
+        || model.contains("qwen")
+        || model.contains("qwq")
+}
+
+fn is_retryable_status(status: reqwest::StatusCode) -> bool {
+    matches!(status.as_u16(), 429 | 502 | 503 | 504)
+}
+
+fn parse_retry_after(resp: &reqwest::Response) -> Option<Duration> {
+    let raw = resp.headers().get(reqwest::header::RETRY_AFTER)?.to_str().ok()?.trim();
+    let secs = raw.parse::<u64>().ok()?;
+    Some(Duration::from_secs(secs.clamp(1, 15)))
 }
 
 /// Returns the byte length of the longest trailing prefix of `s` that is a proper prefix of `tag`.
@@ -398,9 +441,10 @@ where
     }
 
     let endpoint = build_chat_completions_url(&profile.base_url);
+    let send_reasoning = should_send_reasoning_content(profile);
     let payload_messages: Vec<Value> = messages
         .iter()
-        .map(|m| m.to_openai_payload(profile.enable_multimodal))
+        .map(|m| m.to_openai_payload_with_options(profile.enable_multimodal, send_reasoning))
         .collect();
 
     let mut body = json!({
@@ -418,29 +462,48 @@ where
 
     let client = shared_llm_client()?;
 
-    let mut req = client
-        .post(&endpoint)
-        .header("Content-Type", "application/json")
-        .header("Accept", "text/event-stream");
+    const MAX_RETRIES: u32 = 2;
+    let mut attempt: u32 = 0;
+    let resp = loop {
+        let mut req = client
+            .post(&endpoint)
+            .header("Content-Type", "application/json")
+            .header("Accept", "text/event-stream");
 
-    if !profile.api_key.trim().is_empty() {
-        req = req.bearer_auth(profile.api_key.trim());
-    }
-
-    let resp = tokio::select! {
-        _ = cancel.cancelled() => {
-            return Err("用户手动停止了推导".to_string());
+        if !profile.api_key.trim().is_empty() {
+            req = req.bearer_auth(profile.api_key.trim());
         }
-        res = req.json(&body).send() => {
-            res.map_err(|e| format!("大模型请求异常: {}", e))?
-        }
-    };
 
-    if !resp.status().is_success() {
+        let resp = tokio::select! {
+            _ = cancel.cancelled() => {
+                return Err("用户手动停止了推导".to_string());
+            }
+            res = req.json(&body).send() => {
+                res.map_err(|e| format!("大模型请求异常: {}", e))?
+            }
+        };
+
+        if resp.status().is_success() {
+            break resp;
+        }
+
         let status = resp.status();
+        if is_retryable_status(status) && attempt < MAX_RETRIES {
+            let backoff_secs = (1u64 << attempt).min(15);
+            let delay = parse_retry_after(&resp).unwrap_or_else(|| Duration::from_secs(backoff_secs));
+            attempt += 1;
+            tokio::select! {
+                _ = cancel.cancelled() => {
+                    return Err("用户手动停止了推导".to_string());
+                }
+                _ = tokio::time::sleep(delay) => {}
+            }
+            continue;
+        }
+
         let err_body = resp.text().await.unwrap_or_default();
         return Err(format!("大模型接口返回错误 ({}): {}", status, err_body));
-    }
+    };
 
     let mut stream = resp.bytes_stream();
     let mut raw_byte_buf: Vec<u8> = Vec::new();
@@ -675,6 +738,45 @@ mod tests {
         let mut oai_off = json!({});
         apply_thinking_params(&mut oai_off, &make_profile("https://api.openai.com/v1", "o3-mini", false, "high"));
         assert!(oai_off.get("reasoning_effort").is_none());
+    }
+
+    #[test]
+    fn normalize_chunk_delta_preserves_short_legitimate_deltas() {
+        assert_eq!(normalize_chunk_delta("", "hello"), "hello");
+        assert_eq!(normalize_chunk_delta("1", "1. step"), "1. step");
+        assert_eq!(normalize_chunk_delta("a", "a test"), "a test");
+        assert_eq!(normalize_chunk_delta("**", "**bold"), "**bold");
+
+        let acc = "Hello, world! This is a test";
+        let snap = "Hello, world! This is a test stream";
+        assert_eq!(normalize_chunk_delta(acc, snap), " stream");
+        assert_eq!(normalize_chunk_delta(acc, acc), "");
+
+        let cjk_acc = "这是一段足够长的累积测试文本";
+        let cjk_snap = "这是一段足够长的累积测试文本，继续输出";
+        assert_eq!(normalize_chunk_delta(cjk_acc, cjk_snap), "，继续输出");
+    }
+
+    #[test]
+    fn reasoning_content_payload_guarded_per_provider() {
+        let msg = ChatMessage::assistant("ok", Some("thought".to_string()), Vec::new());
+        let with_r = msg.to_openai_payload_with_options(false, true);
+        let without_r = msg.to_openai_payload_with_options(false, false);
+        assert_eq!(with_r["reasoning_content"], "thought");
+        assert!(without_r.get("reasoning_content").is_none());
+
+        assert!(should_send_reasoning_content(&make_profile(
+            "https://api.deepseek.com",
+            "deepseek-chat",
+            true,
+            "medium"
+        )));
+        assert!(!should_send_reasoning_content(&make_profile(
+            "https://api.openai.com/v1",
+            "gpt-4o",
+            false,
+            "none"
+        )));
     }
 }
 

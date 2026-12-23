@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use tokio::sync::{Mutex, RwLock};
+use tokio_util::sync::CancellationToken;
 
 #[derive(Clone)]
 pub struct DockerClient {
@@ -18,7 +19,7 @@ pub struct DockerClient {
     pub endpoint_type: String,
     pub(crate) conn_token: u64,
     pub(crate) ssh_tunnel: Option<Arc<Mutex<SshTunnel>>>,
-    pub(crate) tls_bridge_abort: Option<tokio::task::AbortHandle>,
+    pub(crate) tls_bridge_cancel: Option<CancellationToken>,
 }
 
 impl DockerClient {
@@ -42,7 +43,7 @@ impl DockerClient {
         }
 
         let mut ssh_tunnel_holder = None;
-        let mut tls_bridge_abort = None;
+        let mut tls_bridge_cancel = None;
         let target_info: String;
 
         let cli = match ep_type.as_str() {
@@ -83,9 +84,9 @@ impl DockerClient {
                 if use_tls {
                     target_info = format!("https://{}:{}", clean_host, port);
                     let tls_cfg = build_docker_tls_config(&cfg).await?;
-                    let (local_addr, abort_handle) =
+                    let (local_addr, cancel_token) =
                         spawn_docker_tls_bridge(clean_host, port, tls_cfg).await?;
-                    tls_bridge_abort = Some(abort_handle);
+                    tls_bridge_cancel = Some(cancel_token);
                     let local_url = format!("http://{}", local_addr);
                     Docker::connect_with_http(&local_url, 120, bollard::API_DEFAULT_VERSION)
                         .map_err(|e| format!("连接 Docker HTTPS ({}) 失败: {}", target_info, e))?
@@ -203,15 +204,21 @@ impl DockerClient {
             endpoint_type: ep_type,
             conn_token,
             ssh_tunnel: ssh_tunnel_holder,
-            tls_bridge_abort,
+            tls_bridge_cancel,
         };
 
-        tokio::time::timeout(Duration::from_secs(10), client.cli.ping())
-            .await
-            .map_err(|_| "Docker Ping 超时".to_string())?
-            .map_err(|e| format!("Docker Ping 失败: {}", e))?;
-
-        Ok(client)
+        let ping_res = tokio::time::timeout(Duration::from_secs(10), client.cli.ping()).await;
+        match ping_res {
+            Ok(Ok(_)) => Ok(client),
+            Ok(Err(e)) => {
+                client.close().await;
+                Err(format!("Docker Ping 失败: {}", e))
+            }
+            Err(_) => {
+                client.close().await;
+                Err("Docker Ping 超时".to_string())
+            }
+        }
     }
 
     pub async fn close(&self) {
@@ -219,8 +226,8 @@ impl DockerClient {
             let mut guard = t.lock().await;
             guard.close();
         }
-        if let Some(abort) = &self.tls_bridge_abort {
-            abort.abort();
+        if let Some(cancel) = &self.tls_bridge_cancel {
+            cancel.cancel();
         }
     }
 
@@ -375,12 +382,38 @@ impl DockerClient {
     }
 }
 
+fn docker_cfg_changed(a: &ServerConfig, b: &ServerConfig) -> bool {
+    a.host != b.host
+        || a.port != b.port
+        || a.username != b.username
+        || a.auth_type != b.auth_type
+        || a.password != b.password
+        || a.private_key != b.private_key
+        || a.passphrase != b.passphrase
+        || a.docker_endpoint_type != b.docker_endpoint_type
+        || a.docker_socket_path != b.docker_socket_path
+        || a.docker_tls_enabled != b.docker_tls_enabled
+        || a.docker_tls_insecure != b.docker_tls_insecure
+        || a.docker_tls_ca_cert != b.docker_tls_ca_cert
+        || a.docker_tls_client_cert != b.docker_tls_client_cert
+        || a.docker_tls_client_key != b.docker_tls_client_key
+        || a.docker_ssh_host != b.docker_ssh_host
+        || a.docker_ssh_port != b.docker_ssh_port
+        || a.docker_ssh_user != b.docker_ssh_user
+        || a.docker_ssh_auth_type != b.docker_ssh_auth_type
+        || a.docker_ssh_password != b.docker_ssh_password
+        || a.docker_ssh_key_path != b.docker_ssh_key_path
+        || a.docker_ssh_key_data != b.docker_ssh_key_data
+        || a.docker_ssh_passphrase != b.docker_ssh_passphrase
+}
+
 pub struct DockerManager {
     pub(crate) clients: RwLock<HashMap<String, DockerClient>>,
     pub(crate) configs: RwLock<HashMap<String, ServerConfig>>,
     pub(crate) exec_sessions: Arc<RwLock<HashMap<String, Arc<crate::container::docker::exec::DockerExecSession>>>>,
     pub(crate) log_streams: Arc<RwLock<HashMap<String, (String, tokio::task::AbortHandle)>>>,
     pub(crate) compose_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    pub(crate) connect_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 impl Default for DockerManager {
@@ -397,12 +430,27 @@ impl DockerManager {
             exec_sessions: Arc::new(RwLock::new(HashMap::new())),
             log_streams: Arc::new(RwLock::new(HashMap::new())),
             compose_locks: Mutex::new(HashMap::new()),
+            connect_locks: Mutex::new(HashMap::new()),
         }
+    }
+
+    async fn acquire_connect_lock(&self, id: &str) -> Arc<Mutex<()>> {
+        let mut guard = self.connect_locks.lock().await;
+        if guard.len() > 64 {
+            guard.retain(|_, v| Arc::strong_count(v) > 1);
+        }
+        guard
+            .entry(id.to_string())
+            .or_insert_with(|| Arc::new(Mutex::new(())))
+            .clone()
     }
 
     pub async fn acquire_compose_lock(&self, server_id: &str, project_key: &str) -> Arc<Mutex<()>> {
         let key = format!("{}::{}", server_id, project_key.trim().to_lowercase());
         let mut guard = self.compose_locks.lock().await;
+        if guard.len() > 64 {
+            guard.retain(|_, v| Arc::strong_count(v) > 1);
+        }
         guard
             .entry(key)
             .or_insert_with(|| Arc::new(Mutex::new(())))
@@ -419,13 +467,28 @@ impl DockerManager {
         app: Option<AppHandle>,
     ) -> Result<DockerClient, String> {
         let id = cfg.id.clone();
-        self.configs.write().await.insert(id.clone(), cfg.clone());
+        let lock = self.acquire_connect_lock(&id).await;
+        let _guard = lock.lock().await;
+
+        let changed = self
+            .configs
+            .read()
+            .await
+            .get(&id)
+            .map(|old_cfg| docker_cfg_changed(old_cfg, &cfg))
+            .unwrap_or(false);
+
         if let Some(existing) = self.clients.read().await.get(&id).cloned() {
-            if existing.ping().await.is_ok() {
+            if !changed && existing.ping().await.is_ok() {
+                self.configs.write().await.insert(id, cfg);
                 return Ok(existing);
             }
+            if let Some(old) = self.clients.write().await.remove(&id) {
+                old.close().await;
+            }
         }
-        let client = DockerClient::connect_with_app(cfg, app).await?;
+        let client = DockerClient::connect_with_app(cfg.clone(), app).await?;
+        self.configs.write().await.insert(id.clone(), cfg);
         if let Some(old) = self.clients.write().await.insert(id, client.clone()) {
             old.close().await;
         }
@@ -485,6 +548,19 @@ impl DockerManager {
         }
         if let Some(cli) = self.clients.write().await.remove(server_id) {
             cli.close().await;
+        }
+        let prefix = format!("{}::", server_id);
+        self.compose_locks
+            .lock()
+            .await
+            .retain(|k, v| !(k.starts_with(&prefix) && Arc::strong_count(v) == 1));
+        {
+            let mut locks = self.connect_locks.lock().await;
+            if let Some(l) = locks.get(server_id) {
+                if Arc::strong_count(l) == 1 {
+                    locks.remove(server_id);
+                }
+            }
         }
         Ok(())
     }
@@ -562,6 +638,14 @@ impl DockerManager {
             c.close().await;
         }
         self.configs.write().await.clear();
+        self.compose_locks
+            .lock()
+            .await
+            .retain(|_, v| Arc::strong_count(v) > 1);
+        self.connect_locks
+            .lock()
+            .await
+            .retain(|_, v| Arc::strong_count(v) > 1);
     }
 }
 
@@ -732,7 +816,7 @@ async fn spawn_docker_tls_bridge(
     remote_host: String,
     remote_port: u16,
     tls_cfg: Arc<rustls::ClientConfig>,
-) -> Result<(std::net::SocketAddr, tokio::task::AbortHandle), String> {
+) -> Result<(std::net::SocketAddr, CancellationToken), String> {
     let server_name = rustls::pki_types::ServerName::try_from(remote_host.clone())
         .map_err(|e| format!("无效的 Docker TLS 主机名 ({}): {}", remote_host, e))?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -742,22 +826,52 @@ async fn spawn_docker_tls_bridge(
         .local_addr()
         .map_err(|e| format!("获取本地 Docker TLS 代理地址失败: {}", e))?;
     let connector = tokio_rustls::TlsConnector::from(tls_cfg);
+    let cancel = CancellationToken::new();
+    let loop_cancel = cancel.clone();
 
-    let handle = tokio::spawn(async move {
-        while let Ok((mut inbound, _)) = listener.accept().await {
+    tokio::spawn(async move {
+        loop {
+            let accept_res = tokio::select! {
+                _ = loop_cancel.cancelled() => break,
+                res = listener.accept() => res,
+            };
+            let Ok((mut inbound, _)) = accept_res else {
+                break;
+            };
             let conn = connector.clone();
             let host = remote_host.clone();
             let sname = server_name.clone();
+            let conn_cancel = loop_cancel.child_token();
             tokio::spawn(async move {
-                if let Ok(tcp) = tokio::net::TcpStream::connect((host.as_str(), remote_port)).await {
-                    if let Ok(mut tls_stream) = conn.connect(sname, tcp).await {
-                        let _ = tokio::io::copy_bidirectional(&mut inbound, &mut tls_stream).await;
-                    }
+                let tcp_res = tokio::select! {
+                    _ = conn_cancel.cancelled() => return,
+                    res = tokio::time::timeout(
+                        Duration::from_secs(10),
+                        tokio::net::TcpStream::connect((host.as_str(), remote_port)),
+                    ) => res,
+                };
+                let Ok(Ok(tcp)) = tcp_res else {
+                    return;
+                };
+                let _ = tcp.set_nodelay(true);
+                let tls_res = tokio::select! {
+                    _ = conn_cancel.cancelled() => return,
+                    res = tokio::time::timeout(Duration::from_secs(10), conn.connect(sname, tcp)) => res,
+                };
+                let Ok(Ok(mut tls_stream)) = tls_res else {
+                    return;
+                };
+                tokio::select! {
+                    _ = conn_cancel.cancelled() => {}
+                    _ = tokio::time::timeout(
+                        Duration::from_secs(600),
+                        tokio::io::copy_bidirectional(&mut inbound, &mut tls_stream),
+                    ) => {}
                 }
             });
         }
     });
 
-    Ok((local_addr, handle.abort_handle()))
+    Ok((local_addr, cancel))
 }
 
