@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 pub struct SshManager {
     pub sessions: RwLock<HashMap<String, Arc<SshSession>>>,
+    disconnected_meta: RwLock<HashMap<String, (ServerConfig, String)>>,
     pub transfers: StdMutex<TransferInner>,
     pub drop_uploads: TokioMutex<HashMap<String, Arc<DropUploadSession>>>,
 }
@@ -38,6 +39,7 @@ impl SshManager {
     pub fn new() -> Self {
         Self {
             sessions: RwLock::new(HashMap::new()),
+            disconnected_meta: RwLock::new(HashMap::new()),
             transfers: StdMutex::new(TransferInner {
                 items: HashMap::new(),
                 order: Vec::new(),
@@ -61,11 +63,13 @@ impl SshManager {
     }
 
     pub async fn get_session_cfg(&self, id: &str) -> Result<ServerConfig, String> {
-        let guard = self.sessions.read().await;
-        guard
-            .get(id)
-            .map(|s| s.cfg.clone())
-            .ok_or_else(|| format!("会话不存在: {}", id))
+        if let Some(cfg) = self.sessions.read().await.get(id).map(|s| s.cfg.clone()) {
+            return Ok(cfg);
+        }
+        if let Some((cfg, _)) = self.disconnected_meta.read().await.get(id) {
+            return Ok(cfg.clone());
+        }
+        Err(format!("会话不存在: {}", id))
     }
 
     pub async fn list_sessions(&self) -> Vec<SessionInfo> {
@@ -78,6 +82,7 @@ impl SshManager {
             let mut guard = self.sessions.write().await;
             guard.remove(id)
         };
+        self.disconnected_meta.write().await.remove(id);
         self.cancel_transfers_for_session(id);
         self.cleanup_stale_drop_uploads(id).await;
         if let Some(s) = removed {
@@ -93,7 +98,13 @@ impl SshManager {
                 _ => None,
             }
         };
-        if removed.is_some() {
+        if let Some(evicted) = removed {
+            if !evicted.is_user_closed() {
+                self.disconnected_meta
+                    .write()
+                    .await
+                    .insert(evicted.id.clone(), (evicted.cfg.clone(), evicted.home_dir.clone()));
+            }
             self.cancel_transfers_for_session(&session.id);
             self.cleanup_stale_drop_uploads(&session.id).await;
         }
@@ -119,6 +130,7 @@ impl SshManager {
             }
             let _ = inner.sftp.close().await;
         }
+        self.disconnected_meta.write().await.clear();
         let all: Vec<Arc<SshSession>> = {
             let mut guard = self.sessions.write().await;
             guard.drain().map(|(_, v)| v).collect()
@@ -279,14 +291,25 @@ impl SshManager {
             let guard = self.sessions.read().await;
             guard.get(session_id).cloned()
         };
-        let fallback_home = old_session.as_ref().map(|s| s.home_dir.clone());
+        let fallback_home = if let Some(home) = old_session.as_ref().map(|s| s.home_dir.clone()) {
+            Some(home)
+        } else {
+            self.disconnected_meta
+                .read()
+                .await
+                .get(session_id)
+                .map(|(_, home)| home.clone())
+        };
         self.cancel_transfers_for_session(session_id);
         self.cleanup_stale_drop_uploads(session_id).await;
         if let Some(old) = old_session {
             old.close().await;
         }
-        self.establish_session(app, session_id.to_string(), cfg, cols, rows, fallback_home)
-            .await
+        let info = self
+            .establish_session(app, session_id.to_string(), cfg, cols, rows, fallback_home)
+            .await?;
+        self.disconnected_meta.write().await.remove(session_id);
+        Ok(info)
     }
 
     pub async fn check_connection(&self, session_id: &str) -> Result<bool, String> {
